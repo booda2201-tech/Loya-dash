@@ -1,0 +1,7 @@
+<app-page-header [title]="title" [subtitle]="subtitle"></app-page-header>
+<section>
+  <p class="lead">{{ description }}</p>
+  <p>
+    <code class="endpoint" *ngFor="let item of endpoints">{{ item }}</code>
+  </p>
+</section>

@@ -1,0 +1,9 @@
+<div class="shell">
+  <app-sidebar></app-sidebar>
+  <div class="workspace" [class.is-collapsed]="sidebar.collapsed">
+    <app-header></app-header>
+    <main>
+      <router-outlet></router-outlet>
+    </main>
+  </div>
+</div>

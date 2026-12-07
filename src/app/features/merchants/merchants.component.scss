@@ -1,0 +1,141 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.store-grid.rich {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr));
+  align-items: stretch;
+}
+
+.store-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1.4rem;
+  padding: 1.35rem;
+}
+
+.sc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.sc-title {
+  min-width: 0;
+  flex: 1;
+}
+
+.sc-title h3 {
+  margin: 0 0 0.3rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.state {
+  align-self: flex-start;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.state.off {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+.store-card .lead {
+  margin: 0;
+  flex: 0;
+  color: var(--muted);
+}
+
+.sc-branches {
+  min-width: 0;
+  padding: 1rem;
+  border-radius: 1.3rem;
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+}
+
+.sc-branches h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.sc-branches h4 em {
+  padding: 0.05rem 0.55rem;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 0.72rem;
+  font-style: normal;
+}
+
+.pins {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pins li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+}
+
+.pins strong {
+  display: block;
+  font-size: 0.9rem;
+}
+
+.pins small {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.ghost {
+  flex-shrink: 0;
+  padding: 0.25rem 0.7rem;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.profile form {
+  grid-template-columns: 1fr;
+}
+
+.profile .wide,
+.profile .actions,
+.profile .err {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 800px) {
+  .profile form {
+    grid-template-columns: 1fr 1fr;
+  }
+}

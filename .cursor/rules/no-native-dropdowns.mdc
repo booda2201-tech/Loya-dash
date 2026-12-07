@@ -1,0 +1,22 @@
+---
+description: Never use native HTML select dropdowns. Use app-pick.
+alwaysApply: true
+---
+
+# No native dropdowns
+
+Do not use `<select>`, `<optgroup>`, or `<datalist>` for user-facing UI.
+
+Use the shared `app-pick` listbox (`src/app/shared/pick`) with a trigger button and styled options panel. Keyboard support and click-outside close are already built in.
+
+```html
+<!-- BAD -->
+<select [(ngModel)]="role">
+  <option value="admin">أدمن</option>
+</select>
+
+<!-- GOOD -->
+<app-pick [(ngModel)]="role" [options]="roleOptions"></app-pick>
+```
+
+If a new dropdown is needed, add options to `app-pick` — do not invent a second native select.

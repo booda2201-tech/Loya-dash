@@ -1,0 +1,210 @@
+<div class="stage">
+  <app-page-header [title]="meta.title" [subtitle]="meta.subtitle"></app-page-header>
+
+  <div class="filters" *ngIf="categoryChips.length">
+    <button
+      type="button"
+      *ngFor="let category of categoryChips; trackBy: trackChip"
+      class="chip"
+      [class.is-on]="isCategoryOn(category)"
+      [attr.aria-pressed]="isCategoryOn(category)"
+      (click)="selectCategory(category)"
+    >
+      {{ category.label }}
+    </button>
+  </div>
+
+  <article class="card form-card profile" *ngIf="auth.isMerchant">
+    <h2>{{ hasProfile ? 'ملف المتجر' : 'إنشاء ملف المتجر' }}</h2>
+    <p>
+      {{
+        hasProfile
+          ? 'حدّث بيانات المتجر الظاهرة للعملاء.'
+          : 'أنشئ الملف أولاً عشان تقدر تضيف فروع.'
+      }}
+    </p>
+    <form (ngSubmit)="saveProfile()">
+      <label>
+        الاسم بالعربي
+        <input name="nameAr" [(ngModel)]="profile.nameAr" required />
+      </label>
+      <label>
+        الاسم بالإنجليزي
+        <input name="nameEn" [(ngModel)]="profile.name" dir="ltr" required />
+      </label>
+      <label>
+        التصنيف
+        <app-pick
+          name="categoryId"
+          [(ngModel)]="profile.categoryId"
+          [options]="categoryOptions"
+          placeholder="اختَر التصنيف"
+        ></app-pick>
+      </label>
+      <label>
+        المدينة
+        <app-pick
+          name="profileCityId"
+          [(ngModel)]="profile.cityId"
+          [options]="cityOptions"
+          placeholder="اختَر المدينة"
+        ></app-pick>
+      </label>
+      <label class="wide">
+        الوصف بالعربي
+        <textarea name="descriptionAr" rows="3" [(ngModel)]="profile.descriptionAr"></textarea>
+      </label>
+      <label class="wide">
+        الوصف بالإنجليزي
+        <textarea name="descriptionEn" rows="3" [(ngModel)]="profile.descriptionEn" dir="ltr"></textarea>
+      </label>
+      <label>
+        الهاتف
+        <input name="phone" [(ngModel)]="profile.phone" dir="ltr" />
+      </label>
+      <label>
+        البريد
+        <input name="businessEmail" [(ngModel)]="profile.businessEmail" dir="ltr" />
+      </label>
+      <label>
+        الموقع
+        <input name="website" [(ngModel)]="profile.website" dir="ltr" />
+      </label>
+      <label>
+        التطبيق
+        <input name="application" [(ngModel)]="profile.application" dir="ltr" />
+      </label>
+      <label>
+        إنستغرام
+        <input name="instagram" [(ngModel)]="profile.instagram" dir="ltr" />
+      </label>
+      <label>
+        فيسبوك
+        <input name="facebook" [(ngModel)]="profile.facebook" dir="ltr" />
+      </label>
+      <label class="wide">
+        شعار (رابط)
+        <input name="logoUrl" [(ngModel)]="profile.logoUrl" dir="ltr" />
+      </label>
+      <label class="wide">
+        غلاف (رابط)
+        <input name="coverImageUrl" [(ngModel)]="profile.coverImageUrl" dir="ltr" />
+      </label>
+      <p class="err wide" *ngIf="profileError">{{ profileError }}</p>
+      <div class="actions wide">
+        <button type="submit" class="btn" [disabled]="profileSaving">
+          {{ profileSaving ? 'جارٍ الحفظ...' : hasProfile ? 'حفظ الملف' : 'إنشاء الملف' }}
+        </button>
+      </div>
+    </form>
+  </article>
+
+  <section class="mini-stats" *ngIf="partners.length">
+    <article class="card mini-stat hl">
+      <b>{{ visible.length | arNumber }}</b>
+      <span>{{ auth.isMerchant ? 'متجري' : 'متاجر' }}</span>
+    </article>
+    <article class="card mini-stat">
+      <b>{{ branches.length | arNumber }}</b>
+      <span>فروع</span>
+    </article>
+    <article class="card mini-stat">
+      <b>{{ activeCount | arNumber }}</b>
+      <span>نشطة</span>
+    </article>
+  </section>
+
+  <section class="store-grid rich" *ngIf="visible.length; else emptyStores">
+    <article class="card store-card" *ngFor="let merchant of visible" [class.paused]="!merchant.isActive">
+      <div class="sc-main">
+        <header class="id">
+          <span class="mark" aria-hidden="true">{{ (merchant.nameAr || merchant.name || 'م')[0] }}</span>
+          <div class="sc-title">
+            <h3>{{ merchant.nameAr || merchant.name }}</h3>
+            <p class="tag">{{ merchant.category || 'شريك' }}</p>
+          </div>
+          <span class="state" [class.off]="!merchant.isActive">{{ merchant.isActive ? 'نشط' : 'متوقف' }}</span>
+        </header>
+        <p class="lead" *ngIf="merchant.descriptionAr || merchant.discountRule">
+          {{ merchant.descriptionAr || merchant.discountRule }}
+        </p>
+        <div class="tiles">
+          <div>
+            <span>المدينة</span>
+            <b>{{ cityName(merchant.cityId) }}</b>
+          </div>
+          <div>
+            <span>الهاتف</span>
+            <b dir="ltr">{{ merchant.phone || '—' }}</b>
+          </div>
+          <div>
+            <span>الفروع</span>
+            <b>{{ storeBranches(merchant.id).length | arNumber }}</b>
+          </div>
+          <div>
+            <span>العروض</span>
+            <b>{{ merchant.isActive ? (merchant.activeOffers | arNumber) : 'مغلق' }}</b>
+          </div>
+        </div>
+      </div>
+
+      <div class="sc-branches" *ngIf="storeBranches(merchant.id).length">
+        <h4>الفروع <em>{{ storeBranches(merchant.id).length | arNumber }}</em></h4>
+        <ul class="pins">
+          <li *ngFor="let branch of storeBranches(merchant.id)">
+            <div>
+              <strong>{{ branch.name }}</strong>
+              <small>{{ branch.address || cityName(branch.cityId) }}</small>
+              <small *ngIf="branch.phone" dir="ltr">{{ branch.phone }}</small>
+            </div>
+            <button *ngIf="auth.isMerchant" type="button" class="ghost" (click)="removeBranch(branch)">حذف</button>
+          </li>
+        </ul>
+      </div>
+    </article>
+  </section>
+
+  <ng-template #emptyStores>
+    <article class="card empty">
+      {{ activeCategoryLabel !== 'الكل' ? 'مفيش متاجر في التصنيف ده.' : 'لا متاجر حالياً.' }}
+    </article>
+  </ng-template>
+
+  <article class="card form-card" *ngIf="auth.isMerchant">
+    <h2>فرع جديد</h2>
+    <p *ngIf="hasProfile">الاسم والعنوان والمدينة بيتبعتوا للسيرفر على طول.</p>
+    <p *ngIf="!hasProfile">أنشئ ملف المتجر فوق قبل إضافة فرع.</p>
+    <form (ngSubmit)="addBranch()">
+      <label>
+        الاسم بالعربي
+        <input name="name" [(ngModel)]="draft.name" [disabled]="!hasProfile" required />
+      </label>
+      <label>
+        الاسم بالإنجليزي
+        <input name="nameEn" [(ngModel)]="draft.nameEn" [disabled]="!hasProfile" />
+      </label>
+      <label>
+        العنوان
+        <input name="address" [(ngModel)]="draft.address" [disabled]="!hasProfile" />
+      </label>
+      <label>
+        الهاتف
+        <input name="phone" [(ngModel)]="draft.phone" [disabled]="!hasProfile" />
+      </label>
+      <label>
+        المدينة
+        <app-pick
+          name="cityId"
+          [(ngModel)]="draft.cityId"
+          [options]="cityOptions"
+          [disabled]="!hasProfile"
+          placeholder="اختَر المدينة"
+        ></app-pick>
+      </label>
+      <p class="err" *ngIf="formError">{{ formError }}</p>
+      <button type="submit" class="btn" [disabled]="saving || !hasProfile">
+        {{ saving ? 'جارٍ الحفظ...' : 'إضافة فرع' }}
+      </button>
+    </form>
+  </article>
+</div>

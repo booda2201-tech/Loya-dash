@@ -1,0 +1,226 @@
+﻿<div class="stage">
+  <app-page-header [title]="meta.title" [subtitle]="meta.subtitle"></app-page-header>
+
+  <section class="card branch-bar">
+    <span class="bar-label">الفرع اللي شغال دلوقتي</span>
+    <div class="chips" role="group" aria-label="اختيار الفرع">
+      <button
+        *ngFor="let item of branches"
+        type="button"
+        class="chip"
+        [class.on]="branch === item.id"
+        [attr.aria-pressed]="branch === item.id"
+        (click)="selectBranch(item.id)"
+      >
+        {{ item.label }}
+      </button>
+    </div>
+  </section>
+
+  <div class="mini-stats">
+    <div class="card mini-stat hl">
+      <b>{{ loading || loadError ? '—' : (members.length | arNumber) }}</b>
+      <span>عضو في النادي</span>
+    </div>
+    <div class="card mini-stat">
+      <b>{{ loading || loadError ? '—' : (redemptions.length | arNumber) }}</b>
+      <span>فطار النهارده</span>
+    </div>
+  </div>
+
+  <div class="desk">
+    <section class="card form-card redeem">
+      <h2>تسجيل فطار</h2>
+      <p>اكتب رقم الكارت واضغط Enter، أو امسحه بالكاميرا.</p>
+
+      <form (ngSubmit)="redeem()">
+        <input
+          #redeemInput
+          class="big wide"
+          name="redeemCard"
+          dir="ltr"
+          placeholder="BH0001"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          enterkeyhint="done"
+          aria-label="رقم الكارت"
+          [(ngModel)]="redeemCard"
+        />
+        <div class="actions">
+          <button type="submit" class="btn" [disabled]="redeeming">
+            {{ redeeming ? 'جارٍ التسجيل...' : 'سجّل الفطار' }}
+          </button>
+          <button *ngIf="canScan && !scanning" type="button" class="btn btn-ghost" (click)="startScan()">
+            <app-icon name="camera"></app-icon>
+            امسح بالكاميرا
+          </button>
+        </div>
+      </form>
+
+      <p class="err" *ngIf="redeemError">{{ redeemError }}</p>
+      <p class="err" *ngIf="scanError">{{ scanError }}</p>
+
+      <div class="scanner" *ngIf="scanning">
+        <video #video playsinline muted></video>
+        <span class="aim" aria-hidden="true"></span>
+        <button type="button" class="btn btn-ghost" (click)="stopScan()">قفل الكاميرا</button>
+      </div>
+
+      <div
+        class="result"
+        *ngIf="result as r"
+        role="status"
+        aria-live="polite"
+        [class.good]="r.status === 'REDEEMED'"
+        [class.bad]="r.status !== 'REDEEMED'"
+      >
+        <span class="glyph"><app-icon [name]="r.status === 'REDEEMED' ? 'check' : 'x'"></app-icon></span>
+        <div class="copy">
+          <h3>{{ headline(r) }}</h3>
+          <p class="who" *ngIf="r.customerName">
+            {{ r.customerName }} · <bdi dir="ltr">{{ r.cardId }}</bdi>
+          </p>
+          <p class="when">{{ detail(r) }}</p>
+        </div>
+      </div>
+    </section>
+
+    <article class="card form-card" #formCard>
+      <h2>{{ editing ? 'تعديل عميل' : 'عميل جديد' }}</h2>
+      <p>
+        {{
+          editing
+            ? 'عدّل الاسم أو الموبايل. رقم الكارت وتاريخ الاشتراك ثابتين.'
+            : 'الكارت ساري ٣٠ يوم من تاريخ الشراء.'
+        }}
+      </p>
+
+      <form (ngSubmit)="save()">
+        <label class="wide">
+          اسم العميل
+          <input name="name" [(ngModel)]="name" placeholder="أحمد محمد" autocomplete="off" required />
+        </label>
+        <label>
+          الموبايل
+          <input
+            name="mobile"
+            type="tel"
+            dir="ltr"
+            inputmode="tel"
+            placeholder="01012345678"
+            autocomplete="off"
+            required
+            [(ngModel)]="mobile"
+          />
+        </label>
+        <label>
+          رقم الكارت
+          <input
+            name="cardId"
+            dir="ltr"
+            placeholder="BH0001"
+            autocomplete="off"
+            autocapitalize="characters"
+            required
+            [disabled]="editing"
+            [(ngModel)]="cardId"
+          />
+        </label>
+        <p class="err" *ngIf="formError">{{ formError }}</p>
+        <p class="ok" *ngIf="notice && !formError">{{ notice }}</p>
+        <div class="actions">
+          <button type="submit" class="btn" [disabled]="saving">
+            {{ saving ? 'جارٍ الحفظ...' : editing ? 'حفظ التعديل' : 'سجّل واربط الكارت' }}
+          </button>
+          <button *ngIf="editing" type="button" class="btn btn-ghost" (click)="cancel()" [disabled]="saving">
+            إلغاء
+          </button>
+        </div>
+      </form>
+    </article>
+  </div>
+
+  <div class="empty fail" *ngIf="loadError">
+    <p>{{ loadError }}</p>
+    <button type="button" class="btn btn-ghost" (click)="load()">جرّب تاني</button>
+  </div>
+
+  <ng-container *ngIf="!loadError">
+    <label class="card search">
+      <app-icon name="search"></app-icon>
+      <input
+        name="query"
+        placeholder="دوّر بالاسم أو الموبايل أو رقم الكارت"
+        autocomplete="off"
+        aria-label="بحث"
+        [(ngModel)]="query"
+      />
+    </label>
+
+    <div class="lists">
+      <section class="list">
+        <header class="list-head">
+          <h2>فطار النهارده</h2>
+          <span class="count">{{ visibleRedemptions.length | arNumber }}</span>
+          <button type="button" class="link" (click)="refreshToday()">تحديث</button>
+        </header>
+
+        <p class="empty" *ngIf="loading">جارٍ التحميل...</p>
+        <p class="empty" *ngIf="!loading && !redemptions.length">لسه مفيش فطار اتسجّل النهارده.</p>
+        <p class="empty" *ngIf="!loading && redemptions.length && !visibleRedemptions.length">مفيش نتيجة للبحث.</p>
+
+        <div class="rows">
+          <article class="card line" *ngFor="let item of visibleRedemptions">
+            <span class="mark" aria-hidden="true">{{ item.customerName[0] }}</span>
+            <div class="names">
+              <h3>{{ item.customerName }}</h3>
+              <small>
+                <bdi dir="ltr">{{ item.cardId }}</bdi> · {{ label(item.branch) }}
+              </small>
+            </div>
+            <time class="stamp">{{ time(item.redeemedAt) }}</time>
+          </article>
+        </div>
+      </section>
+
+      <section class="list">
+        <header class="list-head">
+          <h2>كل الأعضاء</h2>
+          <span class="count">{{ visibleMembers.length | arNumber }}</span>
+        </header>
+
+        <p class="empty" *ngIf="loading">جارٍ التحميل...</p>
+        <p class="empty" *ngIf="!loading && !members.length">لسه مفيش أعضاء. سجّل أول عميل من الفورم.</p>
+        <p class="empty" *ngIf="!loading && members.length && !visibleMembers.length">مفيش نتيجة للبحث.</p>
+
+        <div class="rows">
+          <article
+            class="card line member"
+            *ngFor="let member of visibleMembers"
+            [class.on]="editingId === member.cardId"
+            (click)="edit(member)"
+          >
+            <span class="mark" aria-hidden="true">{{ member.name[0] }}</span>
+            <div class="names">
+              <h3>{{ member.name }}</h3>
+              <small>
+                <bdi dir="ltr">{{ member.mobile }}</bdi> · <bdi dir="ltr">{{ member.cardId }}</bdi>
+              </small>
+              <small>ينتهي {{ day(member.expiryDate) }}</small>
+            </div>
+            <span class="state" [class.off]="member.isExpired">{{ member.isExpired ? 'منتهي' : 'ساري' }}</span>
+            <button
+              type="button"
+              class="del"
+              [class.sure]="pendingId === member.cardId"
+              (click)="pendingId === member.cardId ? confirmRemove(member, $event) : askRemove(member, $event)"
+            >
+              {{ pendingId === member.cardId ? 'تأكيد الحذف' : 'حذف' }}
+            </button>
+          </article>
+        </div>
+      </section>
+    </div>
+  </ng-container>
+</div>

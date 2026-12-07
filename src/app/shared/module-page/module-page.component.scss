@@ -1,0 +1,22 @@
+.module {
+  padding: 1.25rem;
+}
+
+.lead {
+  margin: 0 0 1rem;
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+}
+
+.endpoints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.module p:last-child {
+  margin: 0;
+  line-height: 1.75;
+  font-size: 0.9rem;
+}

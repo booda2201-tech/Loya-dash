@@ -1,0 +1,45 @@
+<div class="stage">
+  <app-page-header [title]="meta.title" [subtitle]="meta.subtitle"></app-page-header>
+
+  <article class="card form-card" *ngIf="auth.isMerchant">
+    <h2>برنامج طوابع جديد</h2>
+    <p>الاسم والمكافأة وعدد الطوابع بيتبعتوا للسيرفر على طول.</p>
+    <form (ngSubmit)="addCard()">
+      <label>
+        الاسم بالعربي
+        <input name="titleAr" [(ngModel)]="draft.titleAr" required />
+      </label>
+      <label>
+        الاسم بالإنجليزي
+        <input name="title" [(ngModel)]="draft.title" />
+      </label>
+      <label>
+        المكافأة
+        <input name="reward" [(ngModel)]="draft.reward" />
+      </label>
+      <label>
+        عدد الطوابع
+        <input name="stampsRequired" type="number" min="1" [(ngModel)]="draft.stampsRequired" />
+      </label>
+      <label class="check">
+        <input name="isActive" type="checkbox" [(ngModel)]="draft.isActive" />
+        البرنامج ظاهر للعملاء
+      </label>
+      <p class="err" *ngIf="formError">{{ formError }}</p>
+      <button type="submit" class="btn" [disabled]="saving">{{ saving ? 'جارٍ الحفظ...' : 'إضافة برنامج' }}</button>
+    </form>
+  </article>
+
+  <section class="desk">
+    <app-stamp-sheet
+      *ngFor="let card of cards"
+      [class.off]="!card.isActive"
+      [title]="card.titleAr"
+      [reward]="(card.reward || 'مكافأة') + (partnerName(card.merchantId) ? ' · ' + partnerName(card.merchantId) : '')"
+      [total]="card.stampsRequired"
+      [filled]="filled(card)"
+      [kind]="card.kind"
+    ></app-stamp-sheet>
+    <p class="empty" *ngIf="!cards.length">لا برامج ولاء على السيرفر حالياً.</p>
+  </section>
+</div>

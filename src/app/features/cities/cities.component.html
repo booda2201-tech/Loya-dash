@@ -1,0 +1,65 @@
+<div class="stage">
+  <app-page-header [title]="meta.title" [subtitle]="meta.subtitle"></app-page-header>
+
+  <div class="layout">
+    <article class="card form-card side">
+      <h2>{{ editing ? 'تعديل مدينة' : 'مدينة جديدة' }}</h2>
+      <p>{{ editing ? 'حدّث الاسم العربي والإنجليزي للمدينة المختارة.' : 'المدن هنا تظهر لاحقاً في المتاجر والفروع.' }}</p>
+
+      <form (ngSubmit)="save()">
+        <label>
+          الاسم بالعربي
+          <input name="nameAr" [(ngModel)]="nameAr" placeholder="الرياض" required />
+        </label>
+        <label>
+          الاسم بالإنجليزي
+          <input name="nameEn" [(ngModel)]="nameEn" placeholder="Riyadh" dir="ltr" required />
+        </label>
+        <p class="err" *ngIf="error">{{ error }}</p>
+        <div class="actions">
+          <button type="submit" class="btn" [disabled]="busy">
+            {{ busy ? 'جارٍ الحفظ...' : editing ? 'حفظ التعديل' : 'إضافة مدينة' }}
+          </button>
+          <button *ngIf="editing" type="button" class="btn btn-ghost" (click)="cancel()" [disabled]="busy">
+            إلغاء
+          </button>
+        </div>
+      </form>
+    </article>
+
+    <section class="list">
+      <header class="list-head">
+        <h2>المدن المسجلة</h2>
+        <span class="count">{{ cities.length }}</span>
+      </header>
+
+      <div class="rows" *ngIf="cities.length; else emptyCities">
+        <article
+          class="card city"
+          *ngFor="let city of cities"
+          [class.on]="editingId === city.id"
+          (click)="edit(city)"
+        >
+          <span class="mark" aria-hidden="true">{{ city.nameAr[0] }}</span>
+          <div class="names">
+            <h3>{{ city.nameAr }}</h3>
+            <small>{{ city.name }}</small>
+          </div>
+          <span class="editing-tag" *ngIf="editingId === city.id">قيد التعديل</span>
+          <button
+            type="button"
+            class="del"
+            [class.sure]="pendingId === city.id"
+            (click)="pendingId === city.id ? confirmRemove(city, $event) : askRemove(city, $event)"
+          >
+            {{ pendingId === city.id ? 'تأكيد الحذف' : 'حذف' }}
+          </button>
+        </article>
+      </div>
+    </section>
+  </div>
+
+  <ng-template #emptyCities>
+    <p class="empty">لا مدن بعد. أضف أول مدينة من النموذج.</p>
+  </ng-template>
+</div>

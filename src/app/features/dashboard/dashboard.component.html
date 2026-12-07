@@ -1,0 +1,129 @@
+<div class="bento">
+  <div class="top">
+    <p class="sub">{{ auth.isMerchant ? 'فروعك وبرامجك وعملاءك في لوحة واحدة.' : 'ملخص الشركاء والولاء وحركة الأعضاء.' }}</p>
+    <div class="seg" role="tablist" aria-label="العرض">
+      <button type="button" [class.on]="lens === 'all'" (click)="lens = 'all'">الكل</button>
+      <button type="button" [class.on]="lens === 'stores'" (click)="lens = 'stores'">المتاجر</button>
+      <button type="button" [class.on]="lens === 'moves'" (click)="lens = 'moves'">الحركة</button>
+    </div>
+  </div>
+
+  <section class="hero" *ngIf="lens !== 'moves'">
+    <div class="hero-copy">
+      <span class="eyebrow"><i></i>{{ auth.isMerchant ? 'لوحة المتجر' : 'نظرة عامة' }}</span>
+      <h1>مرحباً، <em>{{ firstName || 'لويا' }}</em></h1>
+      <p>شوف أداء البرامج والمتاجر، وحدّد الخطوة الجاية من غير تخمين.</p>
+      <div class="hero-actions">
+        <a class="btn-solid" routerLink="/loyalty">
+          <app-icon name="spark"></app-icon>
+          استكشف الرؤى
+        </a>
+        <a class="btn-line" routerLink="/merchants">{{ auth.isMerchant ? 'متجري' : 'المتاجر' }}</a>
+      </div>
+    </div>
+    <div class="hero-score">
+      <span>إجمالي النقاط</span>
+      <b>{{ loading ? '—' : (holding | arNumber) }}</b>
+      <small>رصيد الأعضاء الحالي</small>
+    </div>
+    <i class="orb o1" aria-hidden="true"></i>
+    <i class="orb o2" aria-hidden="true"></i>
+  </section>
+
+  <section class="pulse" *ngIf="lens !== 'moves'">
+    <article class="card kpi">
+      <span class="ico"><app-icon name="store"></app-icon></span>
+      <div>
+        <small>{{ auth.isMerchant ? 'متجري' : 'المتاجر' }}</small>
+        <b>{{ loading ? '—' : (partners.length | arNumber) }}</b>
+      </div>
+      <em>{{ activeStores | arNumber }} نشط</em>
+    </article>
+    <article class="card kpi">
+      <span class="ico"><app-icon name="gift"></app-icon></span>
+      <div>
+        <small>برامج الولاء</small>
+        <b>{{ loading ? '—' : (cards.length | arNumber) }}</b>
+      </div>
+      <em>{{ activeCards | arNumber }} فعّال</em>
+    </article>
+    <article class="card kpi">
+      <span class="ico"><app-icon name="users"></app-icon></span>
+      <div>
+        <small>{{ auth.isMerchant ? 'العملاء' : 'الأعضاء' }}</small>
+        <b>{{ loading ? '—' : (memberCount | arNumber) }}</b>
+      </div>
+    </article>
+  </section>
+
+  <article class="card stores" [class.wide]="lens === 'stores'" *ngIf="lens !== 'moves'">
+    <div class="panel-head">
+      <h2>{{ auth.isMerchant ? 'متجري' : 'المتاجر' }}</h2>
+      <a routerLink="/merchants">عرض الكل <app-icon name="arrow"></app-icon></a>
+    </div>
+    <ul class="rows" *ngIf="partners.length; else emptyStores">
+      <li *ngFor="let merchant of partners | slice:0:5" [class.paused]="!merchant.isActive">
+        <span class="logo">{{ (merchant.nameAr || merchant.name || 'م')[0] }}</span>
+        <div>
+          <b>{{ merchant.nameAr || merchant.name }}</b>
+          <small>{{ merchant.category || 'شريك' }}</small>
+        </div>
+        <span class="tag" [class.off]="!merchant.isActive">
+          {{ merchant.isActive ? ((merchant.activeOffers | arNumber) + ' عروض') : 'متوقف' }}
+        </span>
+      </li>
+    </ul>
+    <ng-template #emptyStores>
+      <p class="blank">{{ loading ? 'جارٍ التحميل...' : 'لا متاجر راجعة من السيرفر حالياً.' }}</p>
+    </ng-template>
+  </article>
+
+  <article class="card network" [class.wide]="lens === 'moves'" *ngIf="lens !== 'stores'">
+    <div class="panel-head">
+      <h2>حالة الشبكة</h2>
+      <span>من السيرفر مباشرة</span>
+    </div>
+    <div class="rings">
+      <div class="gauge">
+        <div class="ring" [style.--p]="storePct">
+          <b>{{ storePct | arNumber }}٪</b>
+        </div>
+        <strong>متاجر نشطة</strong>
+        <small>{{ activeStores | arNumber }} من {{ partners.length | arNumber }}</small>
+      </div>
+      <div class="gauge">
+        <div class="ring alt" [style.--p]="cardPct">
+          <b>{{ cardPct | arNumber }}٪</b>
+        </div>
+        <strong>برامج فعّالة</strong>
+        <small>{{ activeCards | arNumber }} من {{ cards.length | arNumber }}</small>
+      </div>
+    </div>
+  </article>
+
+  <article class="card moves" *ngIf="lens !== 'stores'">
+    <div class="panel-head">
+      <h2>آخر الحركة</h2>
+      <div class="seg mini">
+        <button type="button" [class.on]="watchFilter === 'all'" (click)="watchFilter = 'all'">الكل</button>
+        <button type="button" [class.on]="watchFilter === 'in'" (click)="watchFilter = 'in'">دخل</button>
+        <button type="button" [class.on]="watchFilter === 'out'" (click)="watchFilter = 'out'">خرج</button>
+      </div>
+    </div>
+    <ul class="rows" *ngIf="watchRows.length; else emptyMoves">
+      <li *ngFor="let row of watchRows">
+        <span class="logo">{{ row.mark }}</span>
+        <div>
+          <b>{{ row.title }}</b>
+          <small>{{ row.ticker }}</small>
+        </div>
+        <strong class="amt" [class.up]="row.up" [class.down]="!row.up">
+          {{ row.up ? '+' : '' }}{{ row.amount | arNumber }}
+        </strong>
+      </li>
+    </ul>
+    <ng-template #emptyMoves>
+      <p class="blank">{{ loading ? 'جارٍ التحميل...' : 'مفيش حركة معاملات راجعة من السيرفر.' }}</p>
+    </ng-template>
+  </article>
+</div>

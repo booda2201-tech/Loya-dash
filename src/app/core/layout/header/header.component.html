@@ -1,0 +1,27 @@
+<header class="header">
+  <button type="button" class="btn btn-icon menu" aria-label="القائمة" (click)="sidebar.setMobileOpen(true)">
+    <app-icon name="menu"></app-icon>
+  </button>
+
+  <p class="title">{{ meta.title }}</p>
+
+  <label class="search">
+    <app-icon name="search"></app-icon>
+    <input type="search" [placeholder]="searchHint" />
+  </label>
+
+  <div class="tools">
+    <button type="button" class="btn btn-icon theme-toggle" aria-label="المظهر" (click)="flipTheme($event)">
+      <span class="theme-spark" aria-hidden="true"></span>
+      <app-icon [name]="theme.theme === 'dark' ? 'sun' : 'moon'"></app-icon>
+    </button>
+
+    <div class="who" *ngIf="auth.user as user">
+      <span class="avatar">{{ user.avatarInitials }}</span>
+      <div class="who-meta">
+        <strong>{{ user.name }}</strong>
+        <small>{{ auth.roleLabel }}</small>
+      </div>
+    </div>
+  </div>
+</header>

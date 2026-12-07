@@ -1,0 +1,28 @@
+.shell {
+  min-height: 100svh;
+}
+
+.workspace {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+
+main {
+  flex: 1;
+  padding: 0.85rem 1rem 2rem;
+}
+
+@media (min-width: 1024px) {
+  .workspace {
+    margin-inline-start: calc(var(--sidebar-width) + 1.35rem);
+  }
+
+  .workspace.is-collapsed {
+    margin-inline-start: calc(var(--sidebar-width-collapsed) + 1.35rem);
+  }
+
+  main {
+    padding: 0.55rem 1.45rem 2.25rem 1.2rem;
+  }
+}

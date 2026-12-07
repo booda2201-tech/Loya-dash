@@ -1,0 +1,63 @@
+<section class="gate">
+  <div class="shell card">
+    <aside class="brand-pane">
+      <span class="logo">ل</span>
+      <h2>لويا</h2>
+      <p class="lead">لوحة تحكم واحدة لإدارة المتاجر وبرامج الولاء.</p>
+      <ul>
+        <li><i></i>المتاجر والفروع والمدن</li>
+        <li><i></i>بطاقات الطوابع والمكافآت</li>
+        <li><i></i>مربوطة بالسيرفر مباشرة</li>
+      </ul>
+      <i class="orb o1" aria-hidden="true"></i>
+      <i class="orb o2" aria-hidden="true"></i>
+    </aside>
+
+    <div class="form-pane">
+      <header>
+        <h1>{{ mode === 'register' ? 'إنشاء حساب' : 'دخول لوحة التحكم' }}</h1>
+        <p>{{ mode === 'register' ? 'سجّل أدمن أو شريك على السيرفر الحي.' : 'ادخل بالبريد أو رقم الهاتف.' }}</p>
+      </header>
+
+      <div class="tabs">
+        <button type="button" [class.on]="mode === 'login'" (click)="mode = 'login'; error = ''">دخول</button>
+        <button type="button" [class.on]="mode === 'register'" (click)="mode = 'register'; error = ''">حساب جديد</button>
+      </div>
+
+      <form (ngSubmit)="submit()">
+        <label *ngIf="mode === 'register'">
+          الاسم
+          <input name="fullName" [(ngModel)]="fullName" required />
+        </label>
+        <label>
+          {{ mode === 'register' ? 'البريد' : 'البريد أو رقم الهاتف' }}
+          <input name="email" [(ngModel)]="email" autocomplete="username" required />
+        </label>
+        <label *ngIf="mode === 'register'">
+          رقم الهاتف
+          <input name="phoneNumber" [(ngModel)]="phoneNumber" autocomplete="tel" required />
+        </label>
+        <label>
+          كلمة المرور
+          <input type="password" name="password" [(ngModel)]="password" autocomplete="current-password" required />
+        </label>
+        <label *ngIf="mode === 'register'">
+          الدور
+          <app-pick name="role" [(ngModel)]="role" [options]="roleOptions" placeholder="اختَر الدور"></app-pick>
+        </label>
+        <p class="err" *ngIf="error">{{ error }}</p>
+        <button
+          type="submit"
+          class="btn"
+          [disabled]="busy || !email || !password || (mode === 'register' && (!fullName || !phoneNumber))"
+        >
+          {{ busy ? 'جارٍ التنفيذ...' : mode === 'register' ? 'إنشاء ودخول' : 'دخول' }}
+        </button>
+      </form>
+
+      <button type="button" class="theme-btn" (click)="theme.toggle($event)">
+        {{ theme.theme === 'dark' ? 'وضع فاتح' : 'وضع داكن' }}
+      </button>
+    </div>
+  </div>
+</section>

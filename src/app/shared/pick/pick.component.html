@@ -1,0 +1,34 @@
+<div class="pick" [class.open]="open" [class.off]="disabled">
+  <button
+    type="button"
+    class="face"
+    [disabled]="disabled"
+    [attr.aria-expanded]="open"
+    aria-haspopup="listbox"
+    (click)="toggle()"
+  >
+    <span [class.mute]="!selected">{{ selected?.label || placeholder }}</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </button>
+  <ul *ngIf="open" class="menu" role="listbox">
+    <li
+      *ngFor="let option of options; let i = index"
+      role="option"
+      [class.on]="option.value === value"
+      [class.hot]="i === activeIndex"
+      [attr.aria-selected]="option.value === value"
+      (click)="choose(option)"
+      (mouseenter)="activeIndex = i"
+    >
+      <span>
+        <b>{{ option.label }}</b>
+        <small *ngIf="option.hint">{{ option.hint }}</small>
+      </span>
+      <svg *ngIf="option.value === value" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 12.5 9.5 17 19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </li>
+  </ul>
+</div>

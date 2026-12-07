@@ -1,0 +1,24 @@
+<div class="stage">
+  <app-page-header title="المجتمعات" subtitle="المجموعات وعدد الأعضاء والفعاليات."></app-page-header>
+  <section class="store-grid">
+    <article class="card store-card" *ngFor="let group of groups" [class.paused]="!group.isActive">
+      <header class="id">
+        <span class="mark" aria-hidden="true">{{ (group.nameAr || group.name || 'م')[0] }}</span>
+        <div>
+          <p class="tag">{{ group.isActive ? 'نشط' : 'متوقف' }}</p>
+          <h3>{{ group.nameAr }}</h3>
+        </div>
+      </header>
+      <div class="tiles">
+        <div>
+          <span>الأعضاء</span>
+          <b>{{ group.members | arNumber }}</b>
+        </div>
+        <div>
+          <span>هذا الشهر</span>
+          <b>{{ group.events | arNumber }} فعالية</b>
+        </div>
+      </div>
+    </article>
+  </section>
+</div>

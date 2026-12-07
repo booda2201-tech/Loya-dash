@@ -1,0 +1,17 @@
+.member {
+  appearance: none;
+  width: 100%;
+  text-align: start;
+  color: inherit;
+  cursor: pointer;
+}
+
+.member.on {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft), var(--shadow);
+}
+
+.empty {
+  margin-top: 0.5rem;
+}
