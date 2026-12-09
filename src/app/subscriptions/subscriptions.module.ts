@@ -1,0 +1,147 @@
+import { NgModule } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterModule, Routes } from '@angular/router';
+import { SharedModule } from '../shared/shared.module';
+import { ActionsPipe, SubActionRunner } from './core/actions';
+import { SubscriptionsApi } from './core/api';
+import { CanDirective } from './core/can.directive';
+import { DialogService } from './core/dialog.service';
+import { subAccessGuard, subPermissionGuard } from './core/guards';
+import { I18nService } from './core/i18n.service';
+import { SubLookupsService } from './core/lookups.service';
+import { SubscriptionsMockApi } from './core/mock/mock-api';
+import { SubOpsService } from './core/ops.service';
+import { LocPipe, MoneyPipe, SDatePipe, SDateTimePipe, SNumPipe, TPipe } from './core/pipes';
+import { SubScopeService } from './core/scope.service';
+import { SubSessionService } from './core/session.service';
+import { ToastService } from './core/toast.service';
+import { ActivatePageComponent } from './pages/activate/activate.component';
+import { BatchesPageComponent } from './pages/batches/batches.component';
+import { CardsPageComponent } from './pages/cards/cards.component';
+import { CashiersPageComponent } from './pages/cashiers/cashiers.component';
+import { CustomerDetailPageComponent, CustomersPageComponent } from './pages/customers/customers.components';
+import { ErrorPageComponent } from './pages/error/error-page.component';
+import { AdminOverviewComponent, CashierOverviewComponent, OverviewPageComponent } from './pages/overview/overview.components';
+import { DigitalPaymentsPageComponent, PaymentsPageComponent } from './pages/payments/payments.components';
+import { PlansPageComponent } from './pages/plans/plans.component';
+import { AuditPageComponent, PhoneReviewPageComponent, RedemptionsPageComponent, TransactionsPageComponent } from './pages/records/records.components';
+import { RenewPageComponent } from './pages/renew/renew.component';
+import { ReportsPageComponent } from './pages/reports/reports.component';
+import { ScanPageComponent } from './pages/scan/scan.component';
+import { SubscriptionDetailPageComponent, SubscriptionsPageComponent } from './pages/subscriptions/subscriptions.components';
+import { SubShellComponent } from './shell/shell.component';
+import { PageHeadComponent, ModalComponent, StatCardComponent, StateViewComponent, StatusBadgeComponent } from './ui/basic.components';
+import { CompareChartComponent, LineChartComponent } from './ui/charts.component';
+import { OverlaysComponent } from './ui/dialogs.component';
+import { FinderComponent } from './ui/finder.component';
+import { SxIconComponent } from './ui/icon.component';
+import { ActionMenuComponent } from './ui/menu.component';
+import { QrScannerComponent } from './ui/qr-scanner.component';
+import { ScopeBarComponent } from './ui/scope-bar.component';
+import { DataTableComponent } from './ui/table.component';
+
+const guarded = (perm: string | string[], title: string, extra: Record<string, unknown> = {}) => ({
+  canActivate: [subPermissionGuard],
+  data: { perm, title, ...extra },
+});
+
+const routes: Routes = [
+  // Outside the shell on purpose: the shell itself needs a working session, this page explains when there is none.
+  { path: 'error', component: ErrorPageComponent, data: { code: 'UNKNOWN', standalone: true } },
+  {
+    path: '',
+    component: SubShellComponent,
+    canActivate: [subAccessGuard],
+    children: [
+      { path: '', pathMatch: 'full', component: OverviewPageComponent, ...guarded(['overview.admin', 'overview.cashier'], 'nav.overview') },
+      { path: 'scan', component: ScanPageComponent, ...guarded('scan.use', 'nav.scan', { cashierTitle: 'nav.scanRedeem' }) },
+      { path: 'activate', component: ActivatePageComponent, ...guarded('cashier.activate', 'nav.activate') },
+      { path: 'renew', component: RenewPageComponent, ...guarded('cashier.renew', 'nav.renew') },
+      { path: 'digital-payments', component: DigitalPaymentsPageComponent, ...guarded('cashier.digital', 'nav.digital') },
+      { path: 'transactions', component: TransactionsPageComponent, ...guarded('cashier.transactions', 'nav.transactions') },
+      { path: 'customers', component: CustomersPageComponent, ...guarded(['customers.list', 'customers.lookup'], 'nav.customers', { cashierTitle: 'nav.lookup' }) },
+      { path: 'customers/:id', component: CustomerDetailPageComponent, ...guarded('customers.list', 'nav.customers') },
+      { path: 'plans', component: PlansPageComponent, ...guarded('plans.view', 'nav.plans', { cashierTitle: 'nav.availablePlans' }) },
+      { path: 'subscriptions', component: SubscriptionsPageComponent, ...guarded('subscriptions.list', 'nav.subscriptions') },
+      { path: 'subscriptions/:id', component: SubscriptionDetailPageComponent, ...guarded('subscriptions.list', 'nav.subscriptions') },
+      { path: 'cards', component: CardsPageComponent, ...guarded('cards.list', 'nav.cards') },
+      { path: 'batches', component: BatchesPageComponent, ...guarded('batches.manage', 'nav.batches') },
+      { path: 'payments', component: PaymentsPageComponent, ...guarded('payments.list', 'nav.payments') },
+      { path: 'redemptions', component: RedemptionsPageComponent, ...guarded('redemptions.list', 'nav.redemptions') },
+      { path: 'cashiers', component: CashiersPageComponent, ...guarded('cashiers.manage', 'nav.cashiers') },
+      { path: 'reports', component: ReportsPageComponent, ...guarded('reports.view', 'nav.reports') },
+      { path: 'reports/:type', component: ReportsPageComponent, ...guarded('reports.view', 'nav.reports') },
+      { path: 'audit', component: AuditPageComponent, ...guarded('audit.view', 'nav.audit') },
+      { path: 'phone-review', component: PhoneReviewPageComponent, ...guarded('phones.review', 'nav.phoneReview') },
+      { path: 'forbidden', component: ErrorPageComponent, data: { code: 'FORBIDDEN', title: 'state.FORBIDDEN.title' } },
+      { path: '**', component: ErrorPageComponent, data: { code: 'NOT_FOUND', title: 'state.NOT_FOUND.title' } },
+    ],
+  },
+];
+
+@NgModule({
+  declarations: [
+    // shell + shared UI
+    SubShellComponent,
+    SxIconComponent,
+    PageHeadComponent,
+    StatusBadgeComponent,
+    StatCardComponent,
+    StateViewComponent,
+    ModalComponent,
+    DataTableComponent,
+    ScopeBarComponent,
+    OverlaysComponent,
+    QrScannerComponent,
+    FinderComponent,
+    LineChartComponent,
+    CompareChartComponent,
+    ActionMenuComponent,
+    // helpers
+    TPipe,
+    LocPipe,
+    SNumPipe,
+    MoneyPipe,
+    SDatePipe,
+    SDateTimePipe,
+    ActionsPipe,
+    CanDirective,
+    // pages
+    OverviewPageComponent,
+    AdminOverviewComponent,
+    CashierOverviewComponent,
+    PlansPageComponent,
+    CardsPageComponent,
+    BatchesPageComponent,
+    SubscriptionsPageComponent,
+    SubscriptionDetailPageComponent,
+    CustomersPageComponent,
+    CustomerDetailPageComponent,
+    ScanPageComponent,
+    ActivatePageComponent,
+    RenewPageComponent,
+    PaymentsPageComponent,
+    DigitalPaymentsPageComponent,
+    RedemptionsPageComponent,
+    TransactionsPageComponent,
+    CashiersPageComponent,
+    ReportsPageComponent,
+    AuditPageComponent,
+    PhoneReviewPageComponent,
+    ErrorPageComponent,
+  ],
+  imports: [SharedModule, FormsModule, RouterModule.forChild(routes)],
+  providers: [
+    // Swap point: replace the mock with an HTTP implementation once the Backend contract is final.
+    { provide: SubscriptionsApi, useClass: SubscriptionsMockApi },
+    I18nService,
+    SubSessionService,
+    SubScopeService,
+    SubLookupsService,
+    DialogService,
+    ToastService,
+    SubOpsService,
+    SubActionRunner,
+  ],
+})
+export class SubscriptionsModule {}

@@ -1,0 +1,307 @@
+import { Component, DestroyRef, OnInit } from '@angular/core';
+import { forkJoin } from 'rxjs';
+import { PickOption } from '../../../shared/pick/pick.component';
+import { ApiError, SubscriptionsApi, asApiError } from '../../core/api';
+import { I18nService } from '../../core/i18n.service';
+import { SubLookupsService } from '../../core/lookups.service';
+import { Branch, CashierAccount, Payment, Redemption } from '../../core/models';
+import { SubOpsService } from '../../core/ops.service';
+import { PagedList } from '../../core/paged-list';
+import { SubScopeService } from '../../core/scope.service';
+import { ToastService } from '../../core/toast.service';
+import { TableCol } from '../../ui/table.component';
+
+type FormMode = 'create' | 'edit' | 'branches';
+
+@Component({
+  selector: 'sx-cashiers-page',
+  template: `
+    <div class="sx-page">
+      <sx-head [title]="'cashiers.title' | t" [subtitle]="'cashiers.subtitle' | t">
+        <button type="button" class="btn" (click)="openCreate()"><sx-icon name="plus"></sx-icon>{{ 'cashiers.add' | t }}</button>
+      </sx-head>
+
+      <div class="sx-filters">
+        <label class="sx-search">
+          <sx-icon name="search"></sx-icon>
+          <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'cashiers.search' | t" />
+        </label>
+        <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)"></app-pick></div>
+      </div>
+
+      <sx-table [list]="list" [cols]="cols">
+        <ng-template #cell let-row let-col="col">
+          <ng-container [ngSwitch]="col.key">
+            <ng-container *ngSwitchCase="'name'"><strong>{{ row.name }}</strong><small class="sx-sub" dir="ltr">{{ row.login }}</small></ng-container>
+            <ng-container *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</ng-container>
+            <ng-container *ngSwitchCase="'branches'">
+              <span class="sx-tags"><span class="sx-tag" *ngFor="let b of row.branches">{{ b.name | loc }}</span></span>
+              <small *ngIf="!row.branches.length">—</small>
+            </ng-container>
+            <ng-container *ngSwitchCase="'account'"><sx-badge kind="account" [value]="row.accountStatus"></sx-badge></ng-container>
+            <ng-container *ngSwitchCase="'assignment'"><sx-badge kind="assignment" [value]="row.assignmentStatus"></sx-badge></ng-container>
+            <ng-container *ngSwitchCase="'created'">{{ row.createdAt | sdate }}</ng-container>
+          </ng-container>
+        </ng-template>
+        <ng-template #actions let-row>
+          <div class="sx-row-actions">
+            <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openEdit(row)"><sx-icon name="edit"></sx-icon></button>
+            <button type="button" class="btn btn-icon" [attr.title]="'cashiers.assign' | t" [attr.aria-label]="'cashiers.assign' | t" (click)="openBranches(row)"><sx-icon name="store"></sx-icon></button>
+            <button type="button" class="btn btn-icon" [attr.title]="'cashiers.transactions' | t" [attr.aria-label]="'cashiers.transactions' | t" (click)="openTransactions(row)"><sx-icon name="history"></sx-icon></button>
+            <button type="button" class="btn btn-icon" [attr.title]="'ops.resetPassword.confirm' | t" [attr.aria-label]="'ops.resetPassword.confirm' | t" (click)="reset(row)"><sx-icon name="key"></sx-icon></button>
+            <button type="button" class="btn btn-icon" [ngClass]="row.accountStatus === 'enabled' ? 'tone-danger' : ''" [attr.title]="(row.accountStatus === 'enabled' ? 'ops.disableCashier.confirm' : 'ops.enableCashier.confirm') | t" [attr.aria-label]="(row.accountStatus === 'enabled' ? 'ops.disableCashier.confirm' : 'ops.enableCashier.confirm') | t" (click)="toggle(row)"><sx-icon [name]="row.accountStatus === 'enabled' ? 'ban' : 'checkCircle'"></sx-icon></button>
+          </div>
+        </ng-template>
+      </sx-table>
+
+      <!-- Create / edit / assign branches -->
+      <sx-modal [open]="mode !== null" [title]="modalTitle" size="md" [busy]="saving" (closed)="closeForm()">
+        <form class="sx-form" id="cashier-form" (ngSubmit)="save()" novalidate>
+          <div class="sx-field" *ngIf="mode !== 'branches'">
+            <label for="c-name">{{ 'cashiers.name' | t }} *</label>
+            <input id="c-name" class="sx-input" name="name" [(ngModel)]="form.name" [disabled]="saving" autocomplete="off" />
+            <small class="sx-error" *ngIf="errors['name']">{{ errors['name'] }}</small>
+          </div>
+          <div class="sx-field" *ngIf="mode !== 'branches'">
+            <label for="c-login">{{ 'cashiers.login' | t }} *</label>
+            <input id="c-login" class="sx-input" dir="ltr" name="login" [(ngModel)]="form.login" [disabled]="saving" autocomplete="off" />
+            <small class="sx-error" *ngIf="errors['login']">{{ errors['login'] }}</small>
+          </div>
+          <div class="sx-field" *ngIf="mode === 'create'">
+            <label>{{ 'common.merchant' | t }} *</label>
+            <app-pick [options]="merchantOptions" [(ngModel)]="form.merchantId" name="merchant" (ngModelChange)="onMerchant()" [disabled]="saving" [placeholder]="'common.choose' | t"></app-pick>
+            <small class="sx-error" *ngIf="errors['merchantId']">{{ errors['merchantId'] }}</small>
+          </div>
+          <fieldset class="sx-field" *ngIf="mode !== null">
+            <legend>{{ 'cashiers.branches' | t }} *</legend>
+            <div class="sx-checks">
+              <label class="sx-check" *ngFor="let b of branchChoices">
+                <input type="checkbox" [name]="'b-' + b.id" [checked]="form.branchIds.includes(b.id)" [disabled]="saving" (change)="toggleBranch(b.id)" />
+                <span>{{ b.name | loc }}</span>
+              </label>
+              <small *ngIf="!branchChoices.length">{{ 'cashiers.noBranches' | t }}</small>
+            </div>
+            <small class="sx-error" *ngIf="errors['branchIds']">{{ errors['branchIds'] }}</small>
+          </fieldset>
+          <div class="sx-banner tone-bad" *ngIf="saveError as err" role="alert"><sx-icon name="xCircle"></sx-icon><span>{{ err.message }}</span></div>
+          <div class="sx-banner tone-info" *ngIf="mode === 'create'"><sx-icon name="key"></sx-icon><span>{{ 'cashiers.passwordNote' | t }}</span></div>
+        </form>
+        <div sx-footer>
+          <button type="button" class="btn btn-ghost" (click)="closeForm()" [disabled]="saving">{{ 'common.cancel' | t }}</button>
+          <button type="submit" form="cashier-form" class="btn" [disabled]="saving"><i class="sx-spinner" *ngIf="saving"></i>{{ saving ? ('common.working' | t) : ('common.save' | t) }}</button>
+        </div>
+      </sx-modal>
+
+      <!-- Transactions of one cashier -->
+      <sx-modal [open]="!!txFor" [title]="txFor ? (('cashiers.transactionsOf' | t) + ' ' + txFor.name) : ''" size="xl" (closed)="txFor = null">
+        <div *ngIf="txLoading" class="sx-skel-stack"><i class="sx-skel sx-skel-chart"></i></div>
+        <sx-state *ngIf="txError as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="txFor && openTransactions(txFor)"></sx-state>
+        <ng-container *ngIf="!txLoading && !txError">
+          <h3 class="sx-section-title">{{ 'nav.payments' | t }}</h3>
+          <div class="sx-scroll">
+            <table class="sx-table" *ngIf="txPayments.length; else noPay">
+              <thead><tr><th>{{ 'common.reference' | t }}</th><th>{{ 'common.customer' | t }}</th><th>{{ 'common.operation' | t }}</th><th class="align-end">{{ 'common.amount' | t }}</th><th>{{ 'common.status' | t }}</th><th>{{ 'common.dateTime' | t }}</th></tr></thead>
+              <tbody><tr *ngFor="let p of txPayments"><td><code class="sx-code">{{ p.reference }}</code></td><td>{{ p.customerName }}</td><td><sx-badge kind="operation" [value]="p.operation"></sx-badge></td><td class="align-end">{{ p.amount | money }}</td><td><sx-badge kind="payment" [value]="p.status"></sx-badge></td><td>{{ p.date | sdatetime }}</td></tr></tbody>
+            </table>
+            <ng-template #noPay><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
+          </div>
+          <h3 class="sx-section-title">{{ 'nav.redemptions' | t }}</h3>
+          <div class="sx-scroll">
+            <table class="sx-table" *ngIf="txRedemptions.length; else noRed">
+              <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'common.customer' | t }}</th><th>{{ 'common.cardNumber' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
+              <tbody><tr *ngFor="let r of txRedemptions"><td>{{ r.at | sdatetime }}</td><td>{{ r.customerName }}</td><td><code class="sx-code">{{ r.cardNumber }}</code></td><td>{{ r.branch | loc }}</td><td><sx-badge kind="redemption" [value]="r.status"></sx-badge></td></tr></tbody>
+            </table>
+            <ng-template #noRed><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
+          </div>
+        </ng-container>
+        <div sx-footer><button type="button" class="btn" (click)="txFor = null">{{ 'common.close' | t }}</button></div>
+      </sx-modal>
+    </div>
+  `,
+})
+export class CashiersPageComponent implements OnInit {
+  readonly list: PagedList<CashierAccount>;
+  cols: TableCol[] = [];
+  statusOptions: PickOption[] = [];
+  merchantOptions: PickOption[] = [];
+  branchChoices: Branch[] = [];
+
+  mode: FormMode | null = null;
+  editing: CashierAccount | null = null;
+  form = { name: '', login: '', merchantId: '', branchIds: [] as string[] };
+  errors: Record<string, string> = {};
+  saving = false;
+  saveError: ApiError | null = null;
+
+  txFor: CashierAccount | null = null;
+  txLoading = false;
+  txError: ApiError | null = null;
+  txPayments: Payment[] = [];
+  txRedemptions: Redemption[] = [];
+
+  constructor(
+    private readonly api: SubscriptionsApi,
+    private readonly ops: SubOpsService,
+    private readonly toast: ToastService,
+    private readonly lookups: SubLookupsService,
+    private readonly scope: SubScopeService,
+    private readonly i18n: I18nService,
+    destroyRef: DestroyRef,
+  ) {
+    this.list = new PagedList((query) => this.api.cashiers(query), destroyRef, scope, { merchant: true }, { status: 'all' });
+  }
+
+  get modalTitle(): string {
+    switch (this.mode) {
+      case 'create':
+        return this.i18n.t('cashiers.add');
+      case 'edit':
+        return this.i18n.t('cashiers.edit');
+      case 'branches':
+        return this.i18n.t('cashiers.assign');
+      default:
+        return '';
+    }
+  }
+
+  ngOnInit(): void {
+    const t = (key: string) => this.i18n.t(key);
+    this.statusOptions = [
+      { value: 'all', label: t('common.allStatuses') },
+      { value: 'enabled', label: t('status.account.enabled') },
+      { value: 'disabled', label: t('status.account.disabled') },
+    ];
+    this.cols = [
+      { key: 'name', label: t('cashiers.name') },
+      { key: 'merchant', label: t('common.merchant'), hide: 'lg' },
+      { key: 'branches', label: t('cashiers.branches'), hide: 'md' },
+      { key: 'account', label: t('cashiers.account') },
+      { key: 'assignment', label: t('cashiers.assignment'), hide: 'lg' },
+      { key: 'created', label: t('common.created'), hide: 'lg' },
+    ];
+    this.lookups.ready().subscribe(() => {
+      this.merchantOptions = this.lookups.merchantOptions(false);
+    });
+    this.list.start();
+  }
+
+  openCreate(): void {
+    this.begin('create', null);
+    this.form.merchantId = this.scope.merchantId !== 'all' ? this.scope.merchantId : (this.merchantOptions[0]?.value ?? '');
+    this.onMerchant();
+  }
+
+  openEdit(row: CashierAccount): void {
+    this.begin('edit', row);
+    this.form = { name: row.name, login: row.login, merchantId: row.merchantId, branchIds: row.branches.map((b) => b.id) };
+    this.branchChoices = this.lookups.branchesOf(row.merchantId).filter((b) => b.active || this.form.branchIds.includes(b.id));
+  }
+
+  openBranches(row: CashierAccount): void {
+    this.begin('branches', row);
+    this.form = { name: row.name, login: row.login, merchantId: row.merchantId, branchIds: row.branches.map((b) => b.id) };
+    this.branchChoices = this.lookups.branchesOf(row.merchantId).filter((b) => b.active || this.form.branchIds.includes(b.id));
+  }
+
+  private begin(mode: FormMode, row: CashierAccount | null): void {
+    this.mode = mode;
+    this.editing = row;
+    this.errors = {};
+    this.saveError = null;
+    this.saving = false;
+    this.form = { name: '', login: '', merchantId: '', branchIds: [] };
+    this.branchChoices = [];
+  }
+
+  onMerchant(): void {
+    this.form.branchIds = [];
+    this.branchChoices = this.lookups.branchesOf(this.form.merchantId).filter((b) => b.active);
+  }
+
+  toggleBranch(id: string): void {
+    this.form.branchIds = this.form.branchIds.includes(id) ? this.form.branchIds.filter((x) => x !== id) : [...this.form.branchIds, id];
+  }
+
+  closeForm(): void {
+    if (!this.saving) {
+      this.mode = null;
+    }
+  }
+
+  private validate(): boolean {
+    const t = (key: string) => this.i18n.t(key);
+    const errors: Record<string, string> = {};
+    if (this.mode !== 'branches') {
+      if (this.form.name.trim().length < 2) {
+        errors['name'] = t('validation.required');
+      }
+      if (this.form.login.trim().length < 3) {
+        errors['login'] = t('validation.required');
+      }
+    }
+    if (this.mode === 'create' && !this.form.merchantId) {
+      errors['merchantId'] = t('validation.required');
+    }
+    if (!this.form.branchIds.length) {
+      errors['branchIds'] = t('cashiers.branchRequired');
+    }
+    this.errors = errors;
+    return Object.keys(errors).length === 0;
+  }
+
+  save(): void {
+    if (this.saving || !this.validate()) {
+      return;
+    }
+    this.saving = true;
+    this.saveError = null;
+    const done = (message: string | undefined, fallback: string, secret?: string) => {
+      this.saving = false;
+      this.mode = null;
+      this.toast.success(message || this.i18n.t(fallback));
+      this.list.reload();
+      void this.ops.revealPassword(secret);
+    };
+    const fail = (error: unknown) => {
+      this.saving = false;
+      this.saveError = asApiError(error);
+    };
+    if (this.mode === 'branches' && this.editing) {
+      this.api.assignBranches(this.editing.id, this.form.branchIds).subscribe({ next: (r) => done(r.message, 'toast.branchesAssigned'), error: fail });
+      return;
+    }
+    const input = { name: this.form.name.trim(), login: this.form.login.trim(), merchantId: this.form.merchantId, branchIds: this.form.branchIds };
+    this.api.saveCashier(this.editing?.id ?? null, input).subscribe({
+      next: (r) => done(r.message, this.editing ? 'toast.cashierUpdated' : 'toast.cashierCreated', r.tempPassword),
+      error: fail,
+    });
+  }
+
+  async toggle(row: CashierAccount): Promise<void> {
+    if (await this.ops.setCashierEnabled(row.id, row.name, row.accountStatus !== 'enabled')) {
+      this.list.reload();
+    }
+  }
+
+  async reset(row: CashierAccount): Promise<void> {
+    await this.ops.resetPassword(row.id, row.name);
+  }
+
+  openTransactions(row: CashierAccount): void {
+    this.txFor = row;
+    this.txLoading = true;
+    this.txError = null;
+    const query = { page: 1, pageSize: 15, staffId: row.id, merchantId: row.merchantId };
+    forkJoin([this.api.payments(query), this.api.redemptions(query)]).subscribe({
+      next: ([payments, redemptions]) => {
+        this.txPayments = payments.items;
+        this.txRedemptions = redemptions.items;
+        this.txLoading = false;
+      },
+      error: (error: unknown) => {
+        this.txLoading = false;
+        this.txError = asApiError(error);
+      },
+    });
+  }
+}

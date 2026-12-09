@@ -847,3 +847,7 @@ a {
   color: var(--accent);
   font-size: 0.75rem;
 }
+
+// Subscription Module (Super Admin + Cashier)
+@import "app/subscriptions/styles/subscriptions";
+

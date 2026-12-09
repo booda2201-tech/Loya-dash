@@ -1,0 +1,199 @@
+import { Component, EventEmitter, HostListener, Input, Output } from '@angular/core';
+import { ApiErrorCode } from '../core/api';
+import { I18nService } from '../core/i18n.service';
+
+/* ───────────── Page header ───────────── */
+
+@Component({
+  selector: 'sx-head',
+  template: `
+    <header class="sx-head">
+      <div class="sx-head-copy">
+        <h1>{{ title }}</h1>
+        <p *ngIf="subtitle">{{ subtitle }}</p>
+      </div>
+      <div class="sx-head-actions"><ng-content></ng-content></div>
+    </header>
+  `,
+})
+export class PageHeadComponent {
+  @Input() title = '';
+  @Input() subtitle = '';
+}
+
+/* ───────────── Status badge ───────────── */
+
+type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'mute' | 'brand';
+
+const TONES: Record<string, Record<string, Tone>> = {
+  card: { unassigned: 'mute', active: 'ok', expired: 'warn', disabled: 'mute', blocked: 'bad', replaced: 'info', revoked: 'bad' },
+  subscription: { notStarted: 'info', active: 'ok', expired: 'warn', suspended: 'warn', terminated: 'bad' },
+  plan: { active: 'ok', inactive: 'mute' },
+  payment: { confirmed: 'ok', pending: 'warn' },
+  operation: { activation: 'brand', renewal: 'info' },
+  redemption: { completed: 'ok', cancelled: 'bad' },
+  today: { available: 'ok', redeemed: 'info', unavailable: 'mute' },
+  account: { enabled: 'ok', disabled: 'mute' },
+  assignment: { assigned: 'ok', unassigned: 'warn' },
+  period: { current: 'ok', future: 'info', previous: 'mute' },
+  issue: { conflicting: 'bad', invalid: 'warn', review: 'info' },
+  channel: { cash: 'mute', digital: 'info' },
+  tx: { activation: 'brand', paymentConfirmation: 'info', renewal: 'info', redemption: 'ok' },
+  scan: {
+    unassigned: 'mute', active: 'ok', redeemable: 'ok', redeemedToday: 'info', notStarted: 'info', expired: 'warn',
+    blocked: 'bad', suspended: 'warn', replaced: 'info', terminated: 'bad', disabled: 'mute', revoked: 'bad', invalid: 'bad',
+  },
+};
+
+@Component({
+  selector: 'sx-badge',
+  template: `<span class="sx-badge" [ngClass]="'tone-' + tone"><i></i>{{ label }}</span>`,
+})
+export class StatusBadgeComponent {
+  @Input() kind = 'card';
+  @Input() value: string | null | undefined = '';
+
+  constructor(private readonly i18n: I18nService) {}
+
+  get tone(): Tone {
+    return TONES[this.kind]?.[this.value ?? ''] ?? 'mute';
+  }
+
+  get label(): string {
+    return this.i18n.t(`status.${this.kind}.${this.value ?? ''}`);
+  }
+}
+
+/* ───────────── KPI ───────────── */
+
+@Component({
+  selector: 'sx-stat',
+  template: `
+    <article class="sx-stat card" [class.is-hero]="hero">
+      <span class="sx-stat-icon"><sx-icon [name]="icon"></sx-icon></span>
+      <div class="sx-stat-body">
+        <small>{{ label }}</small>
+        <b *ngIf="!loading; else skeleton">{{ value }}</b>
+        <ng-template #skeleton><i class="sx-skel sx-skel-num"></i></ng-template>
+      </div>
+      <em *ngIf="hint && !loading">{{ hint }}</em>
+    </article>
+  `,
+})
+export class StatCardComponent {
+  @Input() label = '';
+  @Input() value: string | number = '';
+  @Input() icon = 'overview';
+  @Input() hint = '';
+  @Input() loading = false;
+  @Input() hero = false;
+}
+
+/* ───────────── State (empty / error / forbidden / ...) ───────────── */
+
+const STATE_ICON: Record<string, [string, Tone]> = {
+  UNAUTHORIZED: ['lock', 'warn'],
+  FORBIDDEN: ['shield', 'bad'],
+  NOT_FOUND: ['search', 'mute'],
+  CONFLICT: ['alert', 'warn'],
+  VALIDATION: ['alert', 'warn'],
+  INVALID_CARD: ['xCircle', 'bad'],
+  INVALID_PHONE: ['phone', 'bad'],
+  CONFLICTING_PHONE: ['phone', 'bad'],
+  INACTIVE_PLAN: ['ban', 'warn'],
+  INACTIVE_BRANCH: ['ban', 'warn'],
+  INACTIVE_CASHIER: ['ban', 'warn'],
+  ALREADY_REDEEMED_TODAY: ['checkCircle', 'info'],
+  SUBSCRIPTION_EXPIRED: ['calendar', 'warn'],
+  SUBSCRIPTION_SUSPENDED: ['pause', 'warn'],
+  SUBSCRIPTION_TERMINATED: ['stop', 'bad'],
+  CARD_BLOCKED: ['lock', 'bad'],
+  CARD_REPLACED: ['swap', 'info'],
+  NETWORK: ['cloudOff', 'warn'],
+  UNKNOWN: ['alert', 'bad'],
+  EMPTY: ['inbox', 'mute'],
+  EMPTY_FILTERED: ['filter', 'mute'],
+  SUCCESS: ['checkCircle', 'ok'],
+};
+
+@Component({
+  selector: 'sx-state',
+  template: `
+    <div class="sx-state" [class.is-compact]="compact" [ngClass]="'tone-' + tone" role="status">
+      <span class="sx-state-icon"><sx-icon [name]="icon"></sx-icon></span>
+      <h3>{{ title }}</h3>
+      <p>{{ text }}</p>
+      <div class="sx-state-actions">
+        <button *ngIf="retryable" type="button" class="btn btn-ghost" (click)="retry.emit()">
+          <sx-icon name="renew"></sx-icon>{{ 'common.retry' | t }}
+        </button>
+        <ng-content></ng-content>
+      </div>
+    </div>
+  `,
+})
+export class StateViewComponent {
+  @Input() code: ApiErrorCode | 'EMPTY' | 'EMPTY_FILTERED' | 'SUCCESS' = 'UNKNOWN';
+  /** Message from the Backend; shown first when present. */
+  @Input() message = '';
+  @Input() compact = false;
+  @Input() retryable = false;
+  @Output() retry = new EventEmitter<void>();
+
+  constructor(private readonly i18n: I18nService) {}
+
+  get icon(): string {
+    return (STATE_ICON[this.code] ?? STATE_ICON['UNKNOWN'])[0];
+  }
+
+  get tone(): Tone {
+    return (STATE_ICON[this.code] ?? STATE_ICON['UNKNOWN'])[1];
+  }
+
+  get title(): string {
+    return this.i18n.t(`state.${this.code}.title`);
+  }
+
+  get text(): string {
+    return this.message || this.i18n.t(`state.${this.code}.msg`);
+  }
+}
+
+/* ───────────── Modal ───────────── */
+
+@Component({
+  selector: 'sx-modal',
+  template: `
+    <div class="sx-modal-wrap" *ngIf="open">
+      <div class="sx-backdrop" (click)="dismiss()"></div>
+      <section class="sx-modal card" [ngClass]="'size-' + size" role="dialog" aria-modal="true" [attr.aria-label]="title">
+        <header>
+          <h2>{{ title }}</h2>
+          <button type="button" class="btn btn-icon" [attr.aria-label]="'common.close' | t" (click)="dismiss()" [disabled]="busy">
+            <sx-icon name="x"></sx-icon>
+          </button>
+        </header>
+        <div class="sx-modal-body"><ng-content></ng-content></div>
+        <footer><ng-content select="[sx-footer]"></ng-content></footer>
+      </section>
+    </div>
+  `,
+})
+export class ModalComponent {
+  @Input() open = false;
+  @Input() title = '';
+  @Input() size: 'md' | 'lg' | 'xl' = 'md';
+  @Input() busy = false;
+  @Output() closed = new EventEmitter<void>();
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    this.dismiss();
+  }
+
+  dismiss(): void {
+    if (this.open && !this.busy) {
+      this.closed.emit();
+    }
+  }
+}

@@ -54,8 +54,14 @@ export class ThemeService {
 
   private paint(theme: ThemeMode): void {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    document.documentElement.setAttribute('dir', 'rtl');
-    document.documentElement.setAttribute('lang', 'ar');
+    // Direction and language are owned by index.html (Arabic) and, inside /subscriptions, by its I18nService.
+    const root = document.documentElement;
+    if (!root.hasAttribute('dir')) {
+      root.setAttribute('dir', 'rtl');
+    }
+    if (!root.hasAttribute('lang')) {
+      root.setAttribute('lang', 'ar');
+    }
   }
 
   private commit(theme: ThemeMode): void {

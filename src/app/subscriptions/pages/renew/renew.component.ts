@@ -1,0 +1,256 @@
+import { Component, OnInit, ViewChild } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { PickOption } from '../../../shared/pick/pick.component';
+import { ApiError, SubscriptionsApi, asApiError } from '../../core/api';
+import { I18nService } from '../../core/i18n.service';
+import { newIdempotencyKey } from '../../core/idempotency';
+import { SubLookupsService } from '../../core/lookups.service';
+import { RenewalQuote, RenewalResult, ScanResult, SubscriptionRow } from '../../core/models';
+import { SubScopeService } from '../../core/scope.service';
+import { SubSessionService } from '../../core/session.service';
+import { ToastService } from '../../core/toast.service';
+import { FinderComponent } from '../../ui/finder.component';
+
+type Step = 1 | 2 | 3 | 4;
+
+@Component({
+  selector: 'sx-renew-page',
+  template: `
+    <div class="sx-page">
+      <sx-head [title]="'renew.title' | t" [subtitle]="'renew.subtitle' | t"></sx-head>
+
+      <ol class="sx-steps" aria-label="steps">
+        <li *ngFor="let label of stepLabels; let i = index" [class.is-current]="step === i + 1" [class.is-done]="step > i + 1">
+          <span>{{ step > i + 1 ? '✓' : i + 1 }}</span>{{ label | t }}
+        </li>
+      </ol>
+
+      <!-- 1 · Find the subscription -->
+      <ng-container *ngIf="step === 1">
+        <sx-finder #finder [busy]="searching" [label]="'renew.findLabel' | t" [submitLabel]="'renew.find' | t" (search)="find($event)"></sx-finder>
+        <div *ngIf="searching" class="sx-skel-stack" aria-busy="true"><i class="sx-skel sx-skel-chart"></i></div>
+        <sx-state *ngIf="findError as err" [code]="err.code" [message]="err.message" [retryable]="err.code === 'NETWORK' || err.code === 'UNKNOWN'" (retry)="find(query)"></sx-state>
+        <sx-state *ngIf="loadingQuote" [compact]="true" code="EMPTY" [message]="'common.loading' | t"></sx-state>
+
+        <ng-container *ngIf="matches.length">
+          <p class="sx-hint">{{ 'renew.choose' | t }}</p>
+          <div class="sx-cardlist">
+            <button type="button" class="sx-cardrow" *ngFor="let m of matches" (click)="choose(m)" [disabled]="loadingQuote">
+              <code class="sx-code">{{ m.cardNumber }}</code>
+              <span>{{ m.customerName }} · {{ m.plan | loc }}</span>
+              <sx-badge kind="subscription" [value]="m.status"></sx-badge>
+              <small>{{ 'subs.end' | t }}: {{ m.endDate | sdate }}</small>
+              <sx-icon name="chevronEnd"></sx-icon>
+            </button>
+          </div>
+        </ng-container>
+      </ng-container>
+
+      <!-- 2 · Review the renewal the Backend proposes -->
+      <ng-container *ngIf="step === 2 && quote as q">
+        <article class="card sx-panel">
+          <div class="sx-panel-head">
+            <h2>{{ 'renew.review' | t }}</h2>
+            <sx-badge kind="subscription" [value]="q.subscription.status"></sx-badge>
+          </div>
+          <dl class="sx-kv is-grid">
+            <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ q.subscription.customerName }}</dd></div>
+            <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ q.subscription.cardNumber }}</code></dd></div>
+            <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ q.plan.name | loc }}<sx-badge *ngIf="q.plan.status === 'inactive'" kind="plan" value="inactive"></sx-badge></dd></div>
+            <div><dt>{{ 'renew.currentEnd' | t }}</dt><dd>{{ q.subscription.endDate | sdate }}</dd></div>
+            <div><dt>{{ 'renew.newStart' | t }}</dt><dd>{{ q.newStart | sdate }}</dd></div>
+            <div><dt>{{ 'renew.newEnd' | t }}</dt><dd>{{ q.newEnd | sdate }}</dd></div>
+            <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ 'common.days' | t: { n: q.durationDays } }}</dd></div>
+            <div><dt>{{ 'common.price' | t }}</dt><dd class="sx-big">{{ q.price | money }}</dd></div>
+          </dl>
+          <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'activate.readonly' | t }}</span></div>
+          <ul class="sx-messages" *ngIf="q.reasons.length">
+            <li *ngFor="let m of q.reasons"><sx-icon name="info"></sx-icon><span>{{ m.message }}</span></li>
+          </ul>
+          <div class="sx-field" *ngIf="session.isAdmin && q.canRenew">
+            <label>{{ 'common.branch' | t }} *</label>
+            <app-pick [options]="branchOptions" [(ngModel)]="branchId" name="branch" [placeholder]="'common.choose' | t"></app-pick>
+          </div>
+          <div class="sx-form-actions">
+            <button type="button" class="btn btn-ghost" (click)="restart()">{{ 'common.back' | t }}</button>
+            <button type="button" class="btn" [disabled]="!q.canRenew || !branchChosen" (click)="step = 3">{{ 'common.next' | t }}<sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></button>
+          </div>
+        </article>
+      </ng-container>
+
+      <!-- 3 · Confirm payment -->
+      <ng-container *ngIf="step === 3 && quote as q">
+        <article class="card sx-panel">
+          <div class="sx-panel-head"><h2>{{ 'renew.confirm' | t }}</h2></div>
+          <dl class="sx-kv is-grid">
+            <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ q.subscription.customerName }}</dd></div>
+            <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ q.subscription.cardNumber }}</code></dd></div>
+            <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ branchName }}</dd></div>
+            <div><dt>{{ 'renew.newPeriod' | t }}</dt><dd>{{ q.newStart | sdate }} → {{ q.newEnd | sdate }}</dd></div>
+          </dl>
+          <div class="sx-amount-due"><small>{{ 'activate.amountDue' | t }}</small><b>{{ q.price | money }}</b></div>
+          <div class="sx-banner tone-warn"><sx-icon name="info"></sx-icon><span>{{ 'renew.collect' | t }}</span></div>
+          <div class="sx-banner tone-bad" *ngIf="submitError as err" role="alert">
+            <sx-icon name="xCircle"></sx-icon>
+            <span>{{ err.message || ('error.generic' | t) }}<br /><small *ngIf="err.code === 'NETWORK' || err.code === 'UNKNOWN'">{{ 'renew.retrySafe' | t }}</small></span>
+          </div>
+          <div class="sx-form-actions">
+            <button type="button" class="btn btn-ghost" (click)="step = 2" [disabled]="submitting">{{ 'common.back' | t }}</button>
+            <button type="button" class="btn" (click)="submit()" [disabled]="submitting">
+              <i class="sx-spinner" *ngIf="submitting"></i>{{ submitting ? ('common.working' | t) : (submitError ? ('common.retry' | t) : ('renew.confirmBtn' | t)) }}
+            </button>
+          </div>
+        </article>
+      </ng-container>
+
+      <!-- 4 · Result -->
+      <ng-container *ngIf="step === 4 && result as r">
+        <article class="card sx-panel sx-success">
+          <sx-state code="SUCCESS" [message]="r.message"></sx-state>
+          <dl class="sx-kv is-grid">
+            <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ r.subscription.customerName }}</dd></div>
+            <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ r.subscription.cardNumber }}</code></dd></div>
+            <div><dt>{{ 'subs.end' | t }}</dt><dd>{{ r.subscription.endDate | sdate }}</dd></div>
+            <div><dt>{{ 'common.reference' | t }}</dt><dd><code class="sx-code">{{ r.payment.reference }}</code></dd></div>
+            <div><dt>{{ 'common.amount' | t }}</dt><dd>{{ r.payment.amount | money }}</dd></div>
+          </dl>
+          <div class="sx-banner tone-info" *ngIf="r.replayed"><sx-icon name="info"></sx-icon><span>{{ 'renew.replayed' | t }}</span></div>
+          <div class="sx-form-actions">
+            <button type="button" class="btn btn-ghost" *ngIf="session.isAdmin" [routerLink]="['/subscriptions/subscriptions', r.subscription.id]">{{ 'cards.openSubscription' | t }}</button>
+            <button type="button" class="btn" (click)="restart()"><sx-icon name="renew"></sx-icon>{{ 'renew.another' | t }}</button>
+          </div>
+        </article>
+      </ng-container>
+    </div>
+  `,
+})
+export class RenewPageComponent implements OnInit {
+  @ViewChild('finder') private finder?: FinderComponent;
+
+  readonly stepLabels = ['renew.step1', 'renew.step2', 'renew.step3', 'renew.step4'];
+  step: Step = 1;
+
+  query = '';
+  searching = false;
+  findError: ApiError | null = null;
+  matches: SubscriptionRow[] = [];
+
+  loadingQuote = false;
+  quote: RenewalQuote | null = null;
+  branchId = '';
+  branchOptions: PickOption[] = [];
+
+  submitting = false;
+  submitError: ApiError | null = null;
+  result: RenewalResult | null = null;
+  /**
+   * Identifies one intended renewal. It stays the same while the user retries after a timeout or error,
+   * so the Backend can recognise a repeat. It changes only when a different renewal is started.
+   */
+  private key = newIdempotencyKey();
+
+  constructor(
+    private readonly api: SubscriptionsApi,
+    private readonly route: ActivatedRoute,
+    private readonly toast: ToastService,
+    private readonly scope: SubScopeService,
+    private readonly lookups: SubLookupsService,
+    readonly session: SubSessionService,
+    readonly i18n: I18nService,
+  ) {}
+
+  get branchChosen(): boolean {
+    return this.session.isCashier ? this.scope.branchId !== 'all' : !!this.branchId;
+  }
+
+  get branchName(): string {
+    const id = this.session.isCashier ? this.scope.branchId : this.branchId;
+    return this.i18n.loc(this.lookups.data.branches.find((item) => item.id === id)?.name);
+  }
+
+  ngOnInit(): void {
+    this.lookups.load().subscribe();
+    const id = this.route.snapshot.queryParamMap.get('subscription');
+    if (id) {
+      this.loadQuote(id);
+    }
+  }
+
+  find(query: string): void {
+    this.query = query;
+    this.searching = true;
+    this.findError = null;
+    this.matches = [];
+    this.api.scan(query).subscribe({
+      next: (rows: ScanResult[]) => {
+        this.searching = false;
+        this.matches = rows.map((row) => row.subscription).filter((row): row is SubscriptionRow => !!row);
+        if (!this.matches.length) {
+          this.findError = new ApiError('NOT_FOUND', this.i18n.t('renew.noSubscription'));
+        }
+      },
+      error: (error: unknown) => {
+        this.searching = false;
+        this.findError = asApiError(error);
+      },
+    });
+  }
+
+  choose(row: SubscriptionRow): void {
+    this.loadQuote(row.id);
+  }
+
+  private loadQuote(subscriptionId: string): void {
+    this.loadingQuote = true;
+    this.findError = null;
+    this.api.renewalQuote(subscriptionId).subscribe({
+      next: (quote) => {
+        this.loadingQuote = false;
+        this.quote = quote;
+        // A different subscription is a different renewal, so it gets its own key.
+        this.key = newIdempotencyKey();
+        this.submitError = null;
+        this.branchId = '';
+        this.branchOptions = this.lookups.branchOptions(quote.subscription.merchantId, false).filter((option) => !!option.value);
+        this.step = 2;
+      },
+      error: (error: unknown) => {
+        this.loadingQuote = false;
+        this.findError = asApiError(error);
+      },
+    });
+  }
+
+  submit(): void {
+    if (this.submitting || !this.quote) {
+      return;
+    }
+    this.submitting = true;
+    this.submitError = null;
+    this.api.renew(this.quote.subscription.id, this.session.isCashier ? this.scope.branchId : this.branchId, this.key).subscribe({
+      next: (result) => {
+        // Only a success response completes the renewal.
+        this.submitting = false;
+        this.result = result;
+        this.step = 4;
+        this.toast.success(result.message || this.i18n.t('toast.renewed'));
+      },
+      error: (error: unknown) => {
+        this.submitting = false;
+        this.submitError = asApiError(error);
+      },
+    });
+  }
+
+  restart(): void {
+    this.step = 1;
+    this.quote = null;
+    this.result = null;
+    this.matches = [];
+    this.findError = null;
+    this.submitError = null;
+    this.branchId = '';
+    this.key = newIdempotencyKey();
+    setTimeout(() => this.finder?.reset());
+  }
+}

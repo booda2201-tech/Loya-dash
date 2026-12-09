@@ -1,0 +1,112 @@
+<div class="sx-shell" [attr.dir]="i18n.dir">
+  <button type="button" class="sx-side-backdrop" [class.is-open]="sidebar.mobileOpen" (click)="sidebar.setMobileOpen(false)" [attr.aria-label]="'common.close' | t"></button>
+
+  <aside class="sx-side" [class.is-collapsed]="sidebar.collapsed" [class.is-open]="sidebar.mobileOpen" [attr.aria-label]="'nav.title' | t">
+    <div class="sx-brand">
+      <span class="sx-logo">ل</span>
+      <div class="sx-brand-copy" *ngIf="!sidebar.collapsed">
+        <strong>{{ 'brand.name' | t }}</strong>
+        <small>{{ 'brand.module' | t }}</small>
+      </div>
+    </div>
+
+    <nav>
+      <ng-container *ngFor="let group of groups; trackBy: trackGroup">
+        <p class="sx-nav-group" *ngIf="!sidebar.collapsed">{{ group.label | t }}</p>
+        <a
+          *ngFor="let item of group.items"
+          class="sx-nav-item"
+          [routerLink]="item.path ? ['/subscriptions', item.path] : ['/subscriptions']"
+          routerLinkActive="is-active"
+          [routerLinkActiveOptions]="{ exact: item.exact }"
+          [attr.title]="sidebar.collapsed ? (item.label | t) : null"
+        >
+          <sx-icon [name]="item.icon"></sx-icon>
+          <span *ngIf="!sidebar.collapsed">{{ item.label | t }}</span>
+        </a>
+      </ng-container>
+    </nav>
+
+    <div class="sx-side-foot">
+      <button type="button" class="sx-nav-item as-button" (click)="leave()" [attr.title]="sidebar.collapsed ? ('nav.exit' | t) : null">
+        <sx-icon name="logout"></sx-icon>
+        <span *ngIf="!sidebar.collapsed">{{ 'nav.exit' | t }}</span>
+      </button>
+      <button type="button" class="sx-nav-item as-button sx-collapse" (click)="sidebar.toggleCollapsed()" [attr.title]="(sidebar.collapsed ? 'nav.expand' : 'nav.collapse') | t">
+        <sx-icon name="menu"></sx-icon>
+        <span *ngIf="!sidebar.collapsed">{{ 'nav.collapse' | t }}</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="sx-workspace" [class.is-collapsed]="sidebar.collapsed">
+    <header class="sx-top">
+      <button type="button" class="btn btn-icon sx-menu" [attr.aria-label]="'nav.title' | t" (click)="sidebar.setMobileOpen(true)">
+        <sx-icon name="menu"></sx-icon>
+      </button>
+      <h1 class="sx-top-title">{{ titleKey | t }}</h1>
+
+      <div class="sx-top-tools">
+        <button type="button" class="btn btn-icon" [attr.aria-label]="'common.language' | t" [attr.title]="'common.language' | t" (click)="toggleLang()">
+          <span class="sx-lang">{{ i18n.lang === 'ar' ? 'EN' : 'ع' }}</span>
+        </button>
+        <button type="button" class="btn btn-icon" [attr.aria-label]="'common.theme' | t" (click)="flipTheme($event)">
+          <sx-icon [name]="theme.theme === 'dark' ? 'sun' : 'moon'"></sx-icon>
+        </button>
+        <div class="sx-who" *ngIf="session.profile">
+          <span class="sx-avatar">{{ initials }}</span>
+          <div class="sx-who-meta">
+            <strong>{{ profileName }}</strong>
+            <small>{{ (session.isAdmin ? 'role.superAdmin' : 'role.cashier') | t }}</small>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="sx-context card" [attr.aria-label]="'scope.title' | t">
+      <ng-container *ngIf="session.isAdmin; else cashierContext">
+        <div class="sx-context-item">
+          <span class="sx-context-label"><sx-icon name="store"></sx-icon>{{ 'scope.merchant' | t }}</span>
+          <div class="sx-context-pick">
+            <app-pick [options]="merchantOptions" [ngModel]="scope.merchantId" (ngModelChange)="scope.setMerchant($event)" [placeholder]="'scope.allMerchants' | t"></app-pick>
+          </div>
+        </div>
+        <small class="sx-context-note" *ngIf="scope.merchantId === 'all'">{{ 'scope.allNote' | t }}</small>
+      </ng-container>
+
+      <ng-template #cashierContext>
+        <div class="sx-context-item">
+          <span class="sx-context-label"><sx-icon name="store"></sx-icon>{{ 'scope.merchant' | t }}</span>
+          <strong class="sx-context-value">{{ cashierMerchant }}</strong>
+        </div>
+        <div class="sx-context-item">
+          <span class="sx-context-label">{{ 'scope.currentBranch' | t }}</span>
+          <div class="sx-context-pick" *ngIf="!singleBranch; else oneBranch">
+            <app-pick [options]="branchOptions" [ngModel]="scope.branchId" (ngModelChange)="setBranch($event)" [placeholder]="'common.branch' | t"></app-pick>
+          </div>
+          <ng-template #oneBranch><strong class="sx-context-value">{{ singleBranch }}</strong></ng-template>
+        </div>
+      </ng-template>
+
+      <div class="sx-preview" *ngIf="session.isPreview" [attr.title]="'preview.hint' | t">
+        <span class="sx-context-label"><sx-icon name="eye"></sx-icon>{{ 'preview.label' | t }}</span>
+        <div class="sx-seg" role="group">
+          <button type="button" [class.on]="session.isAdmin" [disabled]="switching" (click)="switchRole('superAdmin')">{{ 'role.superAdmin' | t }}</button>
+          <button type="button" [class.on]="session.isCashier" [disabled]="switching" (click)="switchRole('cashier')">{{ 'role.cashier' | t }}</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="sx-banner tone-bad sx-ref-error" *ngIf="refDataError" role="alert">
+      <sx-icon name="cloudOff"></sx-icon>
+      <span>{{ refDataError }}</span>
+      <button type="button" class="btn btn-ghost" (click)="retryReference()">{{ 'common.retry' | t }}</button>
+    </div>
+
+    <main class="sx-main">
+      <router-outlet *ngIf="!rebuilding"></router-outlet>
+    </main>
+  </div>
+
+  <sx-overlays></sx-overlays>
+</div>

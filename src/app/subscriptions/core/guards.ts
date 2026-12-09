@@ -1,0 +1,42 @@
+import { inject } from '@angular/core';
+import { CanActivateFn, Router } from '@angular/router';
+import { catchError, map } from 'rxjs/operators';
+import { of } from 'rxjs';
+import { Permission } from './permissions';
+import { SubLookupsService } from './lookups.service';
+import { SubScopeService } from './scope.service';
+import { SubSessionService } from './session.service';
+
+/** Loads the session profile and reference data once before any page renders. */
+export const subAccessGuard: CanActivateFn = () => {
+  const session = inject(SubSessionService);
+  const scope = inject(SubScopeService);
+  const lookups = inject(SubLookupsService);
+  const router = inject(Router);
+
+  if (!session.allowed) {
+    return router.parseUrl('/login');
+  }
+  return session.ensure().pipe(
+    map(() => {
+      if (session.profile) {
+        scope.init(session.profile);
+      }
+      return true;
+    }),
+    // Reference data is loaded lazily by the shell; a failure there is shown by the shell, not here.
+    catchError(() => {
+      lookups.reset();
+      return of(router.parseUrl('/subscriptions/error'));
+    }),
+  );
+};
+
+/** Route-level permission check (UI only; the Backend enforces the real one). */
+export const subPermissionGuard: CanActivateFn = (route) => {
+  const session = inject(SubSessionService);
+  const router = inject(Router);
+  const needed = (route.data['perm'] as Permission | Permission[] | undefined) ?? [];
+  const list = Array.isArray(needed) ? needed : [needed];
+  return session.can(...list) || router.parseUrl('/subscriptions/forbidden');
+};

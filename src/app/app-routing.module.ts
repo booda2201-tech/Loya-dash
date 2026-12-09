@@ -17,6 +17,11 @@ const routes: Routes = [
     loadChildren: () => import('./features/cashier/cashier.module').then((m) => m.CashierModule),
   },
   {
+    // Subscription Module: own shell (Super Admin + Cashier), outside the dashboard layout.
+    path: 'subscriptions',
+    loadChildren: () => import('./subscriptions/subscriptions.module').then((m) => m.SubscriptionsModule),
+  },
+  {
     path: '',
     component: LayoutComponent,
     canActivate: [AuthGuard],
