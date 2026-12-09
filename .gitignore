@@ -12,3 +12,5 @@ dist
 .DS_Store
 .verify
 .tmp-ui-check
+.vercel
+.env*

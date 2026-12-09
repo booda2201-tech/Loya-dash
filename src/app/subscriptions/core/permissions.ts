@@ -9,6 +9,7 @@ export type Permission =
   | 'overview.admin'
   | 'overview.cashier'
   | 'merchants.switch'
+  | 'merchants.view'
   | 'plans.view'
   | 'plans.manage'
   | 'cards.list'
@@ -37,6 +38,7 @@ export const ROLE_PERMISSIONS: Record<SubRole, Permission[]> = {
   superAdmin: [
     'overview.admin',
     'merchants.switch',
+    'merchants.view',
     'plans.view',
     'plans.manage',
     'cards.list',

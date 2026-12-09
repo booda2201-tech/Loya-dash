@@ -30,6 +30,7 @@ export const SUB_NAV: SubNavItem[] = [
   { path: 'payments', label: 'nav.payments', icon: 'payments', roles: ['superAdmin'], group: 'nav.group.sales' },
   { path: 'redemptions', label: 'nav.redemptions', icon: 'redeem', roles: ['superAdmin'], group: 'nav.group.sales' },
 
+  { path: 'merchants', label: 'nav.merchants', icon: 'store', roles: ['superAdmin'], group: 'nav.group.admin', perm: ['merchants.view'] },
   { path: 'cashiers', label: 'nav.cashiers', icon: 'cashier', roles: ['superAdmin'], group: 'nav.group.admin' },
   { path: 'reports', label: 'nav.reports', icon: 'reports', roles: ['superAdmin'], group: 'nav.group.admin' },
   { path: 'audit', label: 'nav.audit', icon: 'audit', roles: ['superAdmin'], group: 'nav.group.admin' },

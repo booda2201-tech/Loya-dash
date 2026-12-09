@@ -1,6 +1,7 @@
 import { NgModule } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Routes } from '@angular/router';
+import { environment } from '../../environments/environment';
 import { SharedModule } from '../shared/shared.module';
 import { ActionsPipe, SubActionRunner } from './core/actions';
 import { SubscriptionsApi } from './core/api';
@@ -9,6 +10,7 @@ import { DialogService } from './core/dialog.service';
 import { subAccessGuard, subPermissionGuard } from './core/guards';
 import { I18nService } from './core/i18n.service';
 import { SubLookupsService } from './core/lookups.service';
+import { SubscriptionsHttpApi } from './core/http-api';
 import { SubscriptionsMockApi } from './core/mock/mock-api';
 import { SubOpsService } from './core/ops.service';
 import { LocPipe, MoneyPipe, SDatePipe, SDateTimePipe, SNumPipe, StatusTextPipe, TPipe } from './core/pipes';
@@ -19,6 +21,7 @@ import { ActivatePageComponent } from './pages/activate/activate.component';
 import { BatchesPageComponent } from './pages/batches/batches.component';
 import { CardsPageComponent } from './pages/cards/cards.component';
 import { CashiersPageComponent } from './pages/cashiers/cashiers.component';
+import { MerchantsPageComponent } from './pages/merchants/merchants.component';
 import { CustomerDetailPageComponent, CustomersPageComponent } from './pages/customers/customers.components';
 import { ErrorPageComponent } from './pages/error/error-page.component';
 import { AdminOverviewComponent, CashierOverviewComponent, OverviewPageComponent } from './pages/overview/overview.components';
@@ -68,6 +71,7 @@ const routes: Routes = [
       { path: 'batches', component: BatchesPageComponent, ...guarded('batches.manage', 'nav.batches') },
       { path: 'payments', component: PaymentsPageComponent, ...guarded('payments.list', 'nav.payments') },
       { path: 'redemptions', component: RedemptionsPageComponent, ...guarded('redemptions.list', 'nav.redemptions') },
+      { path: 'merchants', component: MerchantsPageComponent, ...guarded('merchants.view', 'nav.merchants') },
       { path: 'cashiers', component: CashiersPageComponent, ...guarded('cashiers.manage', 'nav.cashiers') },
       { path: 'reports', component: ReportsPageComponent, ...guarded('reports.view', 'nav.reports') },
       { path: 'reports/:type', component: ReportsPageComponent, ...guarded('reports.view', 'nav.reports') },
@@ -125,6 +129,7 @@ const routes: Routes = [
     DigitalPaymentsPageComponent,
     RedemptionsPageComponent,
     TransactionsPageComponent,
+    MerchantsPageComponent,
     CashiersPageComponent,
     ReportsPageComponent,
     AuditPageComponent,
@@ -134,7 +139,7 @@ const routes: Routes = [
   imports: [SharedModule, FormsModule, RouterModule.forChild(routes)],
   providers: [
     // Swap point: replace the mock with an HTTP implementation once the Backend contract is final.
-    { provide: SubscriptionsApi, useClass: SubscriptionsMockApi },
+    { provide: SubscriptionsApi, useClass: environment.subscriptionMock ? SubscriptionsMockApi : SubscriptionsHttpApi },
     I18nService,
     SubSessionService,
     SubScopeService,

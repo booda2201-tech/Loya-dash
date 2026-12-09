@@ -1,0 +1,11 @@
+node_modules
+dist
+.angular
+.git
+.cursor
+.tmp-ui-check
+.verify
+.vscode
+.idea
+*.log
+.env*
