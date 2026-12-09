@@ -67,7 +67,8 @@
 
 // ───────────────────────── shell ─────────────────────────
 .sx-shell {
-  --stage-max: 90rem;
+  // Capped so rows on a wide monitor stay readable instead of stretching into far-apart columns.
+  --stage-max: 76rem;
   min-height: 100svh;
   color: var(--ink);
 

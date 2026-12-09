@@ -262,7 +262,7 @@ export class AuditPageComponent implements OnInit {
       <sx-table [list]="list" [cols]="cols">
         <ng-template #cell let-row let-col="col">
           <ng-container [ngSwitch]="col.key">
-            <ng-container *ngSwitchCase="'phone'"><span dir="ltr" class="sx-num">{{ row.phone }}</span></ng-container>
+            <ng-container *ngSwitchCase="'phone'"><strong dir="ltr" class="sx-num sx-phone">{{ row.phone }}</strong><small class="sx-sub">{{ row.detectedAt | sdate }}</small></ng-container>
             <ng-container *ngSwitchCase="'kind'"><sx-badge kind="issue" [value]="row.kind"></sx-badge></ng-container>
             <ng-container *ngSwitchCase="'accounts'">
               <ul class="sx-plain sx-accounts">
@@ -300,11 +300,10 @@ export class PhoneReviewPageComponent implements OnInit {
       ...(['conflicting', 'invalid', 'review'] as const).map((value) => ({ value, label: t(`status.issue.${value}`) })),
     ];
     this.cols = [
-      { key: 'phone', label: t('common.phone') },
+      { key: 'phone', label: `${t('common.phone')} / ${t('phones.detected')}` },
       { key: 'kind', label: t('phones.kind') },
       { key: 'accounts', label: t('phones.accounts') },
-      { key: 'note', label: t('phones.note'), hide: 'md' },
-      { key: 'detected', label: t('phones.detected'), hide: 'lg' },
+      { key: 'note', label: t('phones.note') },
     ];
     this.list.start();
   }
