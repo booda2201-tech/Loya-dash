@@ -15,12 +15,12 @@ const MAX_PER_BATCH = 200;
 @Component({
   selector: 'sx-batches-page',
   template: `
-    <div class="sx-page">
-      <sx-head [title]="'batches.title' | t" [subtitle]="'batches.subtitle' | t"></sx-head>
+    <div class="sx-page page-amber">
+      <sx-head [title]="'batches.title' | t" [subtitle]="'batches.subtitle' | t" icon="batch"></sx-head>
 
       <section class="card sx-panel">
         <div class="sx-panel-head"><h2>{{ 'batches.generate' | t }}</h2><span>{{ 'batches.max' | t: { n: max } }}</span></div>
-        <form class="sx-form sx-form-grid is-3" (ngSubmit)="generate()" novalidate>
+        <form class="sx-form sx-gen" (ngSubmit)="generate()" novalidate>
           <div class="sx-field">
             <label>{{ 'common.merchant' | t }} *</label>
             <app-pick [options]="merchantOptions" [(ngModel)]="merchantId" name="merchant" (ngModelChange)="onMerchant()" [placeholder]="'common.choose' | t"></app-pick>
@@ -40,10 +40,10 @@ const MAX_PER_BATCH = 200;
             <button type="submit" class="btn" [disabled]="busy"><i class="sx-spinner" *ngIf="busy"></i><sx-icon *ngIf="!busy" name="batch"></sx-icon>{{ busy ? ('common.working' | t) : ('batches.generateBtn' | t) }}</button>
           </div>
         </form>
-        <ul class="sx-rules">
-          <li>{{ 'batches.rule.export' | t }}</li>
-          <li>{{ 'batches.rule.reexport' | t }}</li>
-          <li>{{ 'batches.rule.immutable' | t }}</li>
+        <ul class="sx-rules is-chips">
+          <li><sx-icon name="download"></sx-icon>{{ 'batches.rule.export' | t }}</li>
+          <li><sx-icon name="renew"></sx-icon>{{ 'batches.rule.reexport' | t }}</li>
+          <li><sx-icon name="lock"></sx-icon>{{ 'batches.rule.immutable' | t }}</li>
         </ul>
 
         <div class="sx-banner tone-ok" *ngIf="created as batch" role="status">
@@ -53,30 +53,33 @@ const MAX_PER_BATCH = 200;
         </div>
       </section>
 
-      <div class="sx-section-head"><h2>{{ 'batches.previous' | t }}</h2></div>
-      <div class="sx-filters">
-        <label class="sx-search"><sx-icon name="search"></sx-icon><input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'batches.search' | t" /></label>
+      <div class="sx-section-head"><h2>{{ 'batches.previous' | t }}<span class="sx-head-count" *ngIf="list.total">{{ list.total | snum }}</span></h2></div>
+      <div class="sx-toolbar card">
+        <div class="sx-filters">
+          <label class="sx-search"><sx-icon name="search"></sx-icon><input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'batches.search' | t" /></label>
+        </div>
       </div>
 
       <sx-table [list]="list" [cols]="cols">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <ng-container *ngSwitchCase="'code'"><code class="sx-code">{{ row.code }}</code></ng-container>
-            <ng-container *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'plan'">{{ row.plan | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'quantity'">{{ row.quantity | snum }}</ng-container>
-            <ng-container *ngSwitchCase="'eligible'">{{ row.eligibleForPrint | snum }}</ng-container>
-            <ng-container *ngSwitchCase="'created'">{{ row.createdAt | sdatetime }}</ng-container>
-            <ng-container *ngSwitchCase="'by'">{{ row.createdBy }}</ng-container>
-            <ng-container *ngSwitchCase="'exports'">{{ row.exports | snum }}</ng-container>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <div class="sx-row-actions">
-            <button type="button" class="btn btn-ghost" (click)="exportBatch(row)">
-              <sx-icon name="download"></sx-icon>{{ (row.exports ? 'batches.reexport' : 'batches.export') | t }}
-            </button>
-          </div>
+        <ng-template #card let-row>
+          <article class="sx-rec">
+            <div class="sx-rec-top">
+              <span class="sx-rec-mark"><sx-icon name="batch"></sx-icon></span>
+              <div class="sx-rec-title"><b dir="ltr" class="sx-num">{{ row.code }}</b><small>{{ row.plan | loc }} · {{ row.merchant | loc }}</small></div>
+              <span class="sx-chip sx-rec-end" *ngIf="row.exports" [attr.title]="'batches.exports' | t"><sx-icon name="download"></sx-icon>{{ row.exports | snum }}</span>
+            </div>
+            <div class="sx-rec-big"><strong>{{ row.quantity | snum }}</strong><span>{{ 'batches.quantity' | t }}</span></div>
+            <div class="sx-rec-meter">
+              <span class="sx-meter"><i [style.width.%]="row.quantity ? (row.eligibleForPrint / row.quantity) * 100 : 0"></i></span>
+              <div><span>{{ 'batches.eligible' | t }}</span><b dir="ltr">{{ row.eligibleForPrint | snum }} / {{ row.quantity | snum }}</b></div>
+            </div>
+            <footer class="sx-rec-foot is-stack">
+              <span class="sx-rec-meta"><b>{{ row.createdAt | sdatetime }}</b><small>{{ row.createdBy }}</small></span>
+              <button type="button" class="btn btn-ghost" (click)="exportBatch(row)">
+                <sx-icon name="download"></sx-icon>{{ (row.exports ? 'batches.reexport' : 'batches.export') | t }}
+              </button>
+            </footer>
+          </article>
         </ng-template>
       </sx-table>
     </div>
@@ -111,13 +114,11 @@ export class BatchesPageComponent implements OnInit {
     const t = (key: string) => this.i18n.t(key);
     this.cols = [
       { key: 'code', label: t('batches.code'), nowrap: true },
-      { key: 'merchant', label: t('common.merchant'), hide: 'md' },
       { key: 'plan', label: t('common.plan') },
-      { key: 'quantity', label: t('batches.quantity'), align: 'end' },
-      { key: 'eligible', label: t('batches.eligible'), align: 'end', hide: 'md' },
+      { key: 'quantity', label: t('batches.quantity') },
+      { key: 'eligible', label: t('batches.eligible'), hide: 'md' },
       { key: 'created', label: t('common.created'), hide: 'lg' },
-      { key: 'by', label: t('common.by'), hide: 'lg' },
-      { key: 'exports', label: t('batches.exports'), align: 'end', hide: 'md' },
+      { key: 'exports', label: t('batches.exports'), hide: 'md' },
     ];
     this.lookups.load().subscribe(() => {
       this.merchantOptions = this.lookups.merchantOptions(false);

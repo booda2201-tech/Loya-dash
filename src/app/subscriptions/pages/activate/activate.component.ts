@@ -99,7 +99,7 @@ type Step = 1 | 2 | 3 | 4;
             <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ q.card.cardNumber }}</code></dd></div>
             <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ q.plan.name | loc }}</dd></div>
             <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ lookupResult?.customer?.name || customerName }}<span class="sx-tag" *ngIf="!lookupResult?.found">{{ 'activate.newTag' | t }}</span></dd></div>
-            <div><dt>{{ 'common.phone' | t }}</dt><dd dir="ltr" class="sx-num">{{ phone }}</dd></div>
+            <div><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ phone }}</span></dd></div>
             <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ branchName }}</dd></div>
             <div><dt>{{ 'activate.period' | t }}</dt><dd>{{ q.startDate | sdate }} → {{ q.endDate | sdate }}</dd></div>
           </dl>

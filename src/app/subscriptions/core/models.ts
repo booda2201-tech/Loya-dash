@@ -292,6 +292,18 @@ export interface AuditEntry {
   at: string;
 }
 
+export const AUDIT_FAMILY_OPS: Record<string, string[]> = {
+  plans: ['createPlan', 'updatePlan', 'activatePlan', 'deactivatePlan'],
+  cards: ['generateBatch', 'exportBatch', 'reexportBatch', 'activateCard', 'blockCard', 'unblockCard', 'replaceCard'],
+  subscriptions: ['renewSubscription', 'suspendSubscription', 'resumeSubscription', 'terminateSubscription', 'blockAndSuspend'],
+  money: ['registerRedemption', 'cancelRedemption', 'confirmPayment'],
+  staff: ['createCashier', 'updateCashier', 'assignBranches', 'enableCashier', 'disableCashier', 'resetPassword'],
+};
+
+export function auditFamilyOf(operation: string): string {
+  return Object.keys(AUDIT_FAMILY_OPS).find((key) => AUDIT_FAMILY_OPS[key].includes(operation)) ?? 'staff';
+}
+
 export type PhoneIssueKind = 'conflicting' | 'invalid' | 'review';
 
 export interface PhoneIssue {

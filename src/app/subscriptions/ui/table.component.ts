@@ -37,7 +37,7 @@ export interface TableCol {
           <thead>
             <tr>
               <th *ngFor="let col of cols" [ngClass]="classes(col)">{{ col.label }}</th>
-              <th *ngIf="actionsTpl" class="col-actions"><span class="sr-only">{{ 'common.actions' | t }}</span></th>
+              <th *ngIf="actionsTpl" class="col-actions">{{ 'common.actions' | t }}</th>
             </tr>
           </thead>
           <tbody *ngIf="list.loading && !list.items.length">

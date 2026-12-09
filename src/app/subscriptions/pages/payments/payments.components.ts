@@ -20,8 +20,9 @@ function options(i18n: I18nService, kind: string, values: string[], allKey: stri
 @Component({
   selector: 'sx-payments-page',
   template: `
-    <div class="sx-page">
-      <sx-head [title]="'payments.title' | t" [subtitle]="'payments.subtitle' | t"></sx-head>
+    <div class="sx-page page-green">
+      <sx-head [title]="'payments.title' | t" [subtitle]="'payments.subtitle' | t" icon="payments" [count]="list.total ? (list.total | snum) : ''"></sx-head>
+      <div class="sx-toolbar card">
       <sx-scope [branch]="true" [dates]="true"></sx-scope>
 
       <div class="sx-filters">
@@ -32,29 +33,30 @@ function options(i18n: I18nService, kind: string, values: string[], allKey: stri
         <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)"></app-pick></div>
         <div class="sx-field is-inline"><app-pick [options]="operationOptions" [ngModel]="list.filters['operation']" (ngModelChange)="list.setFilter('operation', $event)"></app-pick></div>
         <div class="sx-field is-inline"><app-pick [options]="channelOptions" [ngModel]="list.filters['channel']" (ngModelChange)="list.setFilter('channel', $event)"></app-pick></div>
-      </div>
+      </div></div>
 
-      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="detail = $event">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <ng-container *ngSwitchCase="'reference'"><code class="sx-code">{{ row.reference }}</code></ng-container>
-            <ng-container *ngSwitchCase="'customer'">{{ row.customerName }}</ng-container>
-            <ng-container *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'branch'">{{ row.branch | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'card'"><code class="sx-code">{{ row.cardNumber }}</code></ng-container>
-            <ng-container *ngSwitchCase="'amount'"><span class="sx-num">{{ row.amount | money }}</span></ng-container>
-            <ng-container *ngSwitchCase="'operation'"><sx-badge kind="operation" [value]="row.operation"></sx-badge></ng-container>
-            <ng-container *ngSwitchCase="'channel'"><sx-badge kind="channel" [value]="row.channel"></sx-badge></ng-container>
-            <ng-container *ngSwitchCase="'status'"><sx-badge kind="payment" [value]="row.status"></sx-badge></ng-container>
-            <ng-container *ngSwitchCase="'by'">{{ row.performedBy }}</ng-container>
-            <ng-container *ngSwitchCase="'date'">{{ row.date | sdatetime }}</ng-container>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <div class="sx-row-actions">
-            <button type="button" class="btn btn-icon" [attr.title]="'common.view' | t" [attr.aria-label]="'common.view' | t" (click)="detail = row"><sx-icon name="eye"></sx-icon></button>
-            <button *ngIf="row.canConfirm" type="button" class="btn btn-icon" [attr.title]="'ops.confirmPayment.confirm' | t" [attr.aria-label]="'ops.confirmPayment.confirm' | t" (click)="confirm(row)"><sx-icon name="checkCircle"></sx-icon></button>
-          </div>
+      <sx-table [list]="list" [cols]="cols">
+        <ng-template #card let-row>
+          <article class="sx-rec is-click" [class.is-pending]="row.status === 'pending'" tabindex="0" (click)="detail = row" (keydown.enter)="detail = row">
+            <div class="sx-rec-top">
+              <span class="sx-rec-mark"><sx-icon name="payments"></sx-icon></span>
+              <div class="sx-rec-title"><b><code class="sx-code">{{ row.reference }}</code></b><small>{{ row.date | sdatetime }}</small></div>
+              <sx-badge class="sx-rec-end" kind="payment" [value]="row.status"></sx-badge>
+            </div>
+            <div class="sx-rec-big"><strong>{{ row.amount | money }}</strong></div>
+            <dl class="sx-rec-facts">
+              <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ row.customerName }}</dd></div>
+              <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ row.cardNumber }}</code></dd></div>
+              <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ row.branch | loc }}</dd></div>
+              <div><dt>{{ 'common.merchant' | t }}</dt><dd>{{ row.merchant | loc }}</dd></div>
+            </dl>
+            <footer class="sx-rec-foot">
+              <div class="sx-pair"><sx-badge kind="operation" [value]="row.operation"></sx-badge><sx-badge kind="channel" [value]="row.channel"></sx-badge></div>
+              <div class="sx-row-actions" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
+                <button *ngIf="row.canConfirm" type="button" class="btn" (click)="confirm(row)"><sx-icon name="checkCircle"></sx-icon>{{ 'ops.confirmPayment.confirm' | t }}</button>
+              </div>
+            </footer>
+          </article>
         </ng-template>
       </sx-table>
 
@@ -113,14 +115,10 @@ export class PaymentsPageComponent implements OnInit {
     this.cols = [
       { key: 'reference', label: t('common.reference'), nowrap: true },
       { key: 'customer', label: t('common.customer') },
-      { key: 'merchant', label: t('common.merchant'), hide: 'lg' },
-      { key: 'branch', label: t('common.branch'), hide: 'md' },
-      { key: 'card', label: t('common.cardNumber'), hide: 'md' },
-      { key: 'amount', label: t('common.amount'), align: 'end' },
+      { key: 'place', label: t('common.branch'), hide: 'md' },
+      { key: 'amount', label: t('common.amount') },
       { key: 'operation', label: t('common.operation'), hide: 'md' },
-      { key: 'channel', label: t('payments.channel'), hide: 'lg' },
       { key: 'status', label: t('common.status') },
-      { key: 'date', label: t('common.dateTime'), hide: 'lg' },
     ];
     this.list.start();
   }
@@ -140,26 +138,31 @@ export class PaymentsPageComponent implements OnInit {
 @Component({
   selector: 'sx-digital-payments-page',
   template: `
-    <div class="sx-page">
-      <sx-head [title]="'digital.title' | t" [subtitle]="'digital.subtitle' | t"></sx-head>
+    <div class="sx-page page-green">
+      <sx-head [title]="'digital.title' | t" [subtitle]="'digital.subtitle' | t" icon="digital" [count]="list.total ? (list.total | snum) : ''"></sx-head>
       <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'digital.note' | t }}</span></div>
 
       <sx-table [list]="list" [cols]="cols">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <ng-container *ngSwitchCase="'reference'"><code class="sx-code">{{ row.reference }}</code></ng-container>
-            <ng-container *ngSwitchCase="'customer'">{{ row.customerName }}</ng-container>
-            <ng-container *ngSwitchCase="'card'"><code class="sx-code">{{ row.cardNumber }}</code></ng-container>
-            <ng-container *ngSwitchCase="'plan'">{{ row.plan | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'amount'"><strong class="sx-num">{{ row.amount | money }}</strong></ng-container>
-            <ng-container *ngSwitchCase="'operation'"><sx-badge kind="operation" [value]="row.operation"></sx-badge></ng-container>
-            <ng-container *ngSwitchCase="'date'">{{ row.date | sdatetime }}</ng-container>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <div class="sx-row-actions">
-            <button *ngIf="row.canConfirm" type="button" class="btn" (click)="confirm(row)"><sx-icon name="checkCircle"></sx-icon>{{ 'ops.confirmPayment.confirm' | t }}</button>
-          </div>
+        <ng-template #card let-row>
+          <article class="sx-rec is-pending">
+            <div class="sx-rec-top">
+              <span class="sx-rec-mark"><sx-icon name="digital"></sx-icon></span>
+              <div class="sx-rec-title"><b><code class="sx-code">{{ row.reference }}</code></b><small>{{ row.date | sdatetime }}</small></div>
+              <sx-badge class="sx-rec-end" kind="operation" [value]="row.operation"></sx-badge>
+            </div>
+            <div class="sx-rec-big"><strong>{{ row.amount | money }}</strong></div>
+            <dl class="sx-rec-facts">
+              <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ row.customerName }}</dd></div>
+              <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ row.cardNumber }}</code></dd></div>
+              <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ row.plan | loc }}</dd></div>
+            </dl>
+            <footer class="sx-rec-foot">
+              <span></span>
+              <div class="sx-row-actions">
+                <button *ngIf="row.canConfirm" type="button" class="btn" (click)="confirm(row)"><sx-icon name="checkCircle"></sx-icon>{{ 'ops.confirmPayment.confirm' | t }}</button>
+              </div>
+            </footer>
+          </article>
         </ng-template>
       </sx-table>
     </div>

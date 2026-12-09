@@ -4,6 +4,7 @@ import { addDays, cairoDate } from '../dates';
 import { ApiError, ApiErrorCode, ScopeQuery, SubscriptionsApi, asApiError } from '../api';
 import { I18nService } from '../i18n.service';
 import {
+  AUDIT_FAMILY_OPS,
   ActivationInput,
   ActivationQuote,
   ActivationResult,
@@ -1541,11 +1542,14 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       const merchant = this.db.merchants.find((item) => item.id === text(query, 'merchantId'));
       const branch = this.db.branches.find((item) => item.id === text(query, 'branchId'));
       const operation = text(query, 'operation');
+      const family = text(query, 'family');
+      const familyOps = family ? AUDIT_FAMILY_OPS[family] : undefined;
       const needle = (query.search ?? '').toLowerCase();
       const rows = this.db.audit
         .filter((entry) => !merchant || entry.merchant?.en === merchant.name.en)
         .filter((entry) => !branch || entry.branch?.en === branch.name.en)
         .filter((entry) => !operation || entry.operation === operation)
+        .filter((entry) => !familyOps || familyOps.includes(entry.operation))
         .filter((entry) => between(dayOf(entry.at), query.from, query.to))
         .filter((entry) => !needle || `${entry.customerName ?? ''} ${entry.cardNumber ?? ''} ${entry.subscriptionRef ?? ''} ${entry.performedBy}`.toLowerCase().includes(needle));
       return page(rows, query);

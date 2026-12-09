@@ -61,7 +61,7 @@ const HEADLINE_TONE: Record<ScanState, string> = {
               <div *ngIf="session.isAdmin"><dt>{{ 'common.merchant' | t }}</dt><dd>{{ card.merchant | loc }}</dd></div>
               <ng-container *ngIf="result.subscription as sub">
                 <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ sub.customerName }}</dd></div>
-                <div><dt>{{ 'common.phone' | t }}</dt><dd dir="ltr" class="sx-num">{{ sub.phone }}</dd></div>
+                <div><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ sub.phone }}</span></dd></div>
                 <div><dt>{{ 'subs.subStatus' | t }}</dt><dd><sx-badge kind="subscription" [value]="sub.status"></sx-badge></dd></div>
                 <div><dt>{{ 'subs.today' | t }}</dt><dd><sx-badge kind="today" [value]="sub.todayRedemption"></sx-badge></dd></div>
                 <div><dt>{{ 'subs.start' | t }}</dt><dd>{{ sub.startDate | sdate }}</dd></div>

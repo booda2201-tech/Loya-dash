@@ -1,0 +1,292 @@
+// Toolbar + record cards shared by the list pages (customers, plans, ...).
+// Imported before _subscriptions.scss so anything defined there wins on conflict.
+
+.sx-toolbar {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius);
+}
+
+.sx-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+
+  .sx-field.is-inline {
+    flex: 0 1 13rem;
+    min-width: 10rem;
+  }
+}
+
+.sx-search {
+  position: relative;
+  display: flex;
+  flex: 1 1 16rem;
+  align-items: center;
+  min-width: 0;
+
+  sx-icon {
+    position: absolute;
+    inset-inline-start: 0.95rem;
+    display: grid;
+    width: 1.1rem;
+    height: 1.1rem;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  input {
+    width: 100%;
+    height: 2.6rem;
+    padding-inline: 2.7rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.9rem;
+
+    &::placeholder {
+      color: var(--muted);
+    }
+
+    &:focus {
+      outline: none;
+      border-color: var(--page, var(--primary));
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--page, var(--primary)) 16%, transparent);
+    }
+  }
+}
+
+// ───────────── record card ─────────────
+.sx-rec {
+  --acc: var(--page, var(--primary));
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+  min-width: 0;
+  padding: 1.1rem 1.2rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 1.2rem;
+  background: color-mix(in srgb, var(--acc) 4%, var(--surface));
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+
+  &.is-click {
+    cursor: pointer;
+
+    &:hover {
+      transform: translateY(-2px);
+      border-color: color-mix(in srgb, var(--acc) 38%, var(--line));
+      box-shadow: var(--shadow-lg);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  &.is-quiet {
+    opacity: 0.66;
+  }
+}
+
+.sx-rec-top {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.sx-rec-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 0.95rem;
+  background: color-mix(in srgb, var(--acc) 15%, transparent);
+  color: var(--acc);
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.sx-rec-title {
+  display: grid;
+  flex: 1;
+  gap: 0.1rem;
+  min-width: 0;
+
+  b {
+    overflow: hidden;
+    font-size: 1.02rem;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  small {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.sx-rec-end {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.sx-rec-price {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+
+  b {
+    color: var(--acc);
+    font-family: var(--font-display);
+    font-size: 1.55rem;
+    font-weight: 800;
+    line-height: 1.2;
+  }
+
+  span {
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+}
+
+.sx-rec-note {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.65;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sx-rec-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+
+  > div {
+    display: grid;
+    gap: 0.22rem;
+    min-width: 0;
+    padding: 0.65rem 0.8rem;
+    border-radius: 0.85rem;
+    background: color-mix(in srgb, var(--acc) 8%, transparent);
+
+    &.is-wide {
+      grid-column: 1 / -1;
+    }
+  }
+
+  dt {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  dd {
+    min-width: 0;
+    margin: 0;
+    font-size: 0.92rem;
+    font-weight: 800;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+}
+
+.sx-rec-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: auto;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 0.78rem;
+
+  .sx-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.35rem;
+  }
+}
+
+// ───────────── phone finder (cashier customer lookup) ─────────────
+.sx-finder {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1.2rem 1.25rem;
+  border-radius: var(--radius);
+
+  .sx-field {
+    display: grid;
+    gap: 0.5rem;
+
+    > span {
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+  }
+}
+
+.sx-finder-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+
+  .sx-input {
+    flex: 1 1 14rem;
+  }
+
+  .btn {
+    flex: none;
+    height: 3rem;
+  }
+}
+
+.sx-input {
+  width: 100%;
+  min-height: 2.6rem;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 0.95rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.92rem;
+
+  &::placeholder {
+    color: var(--muted);
+  }
+
+  &:focus {
+    outline: none;
+    border-color: var(--page, var(--primary));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--page, var(--primary)) 16%, transparent);
+  }
+
+  &.sx-input-xl {
+    min-height: 3rem;
+    border-radius: 999px;
+    font-size: 1.02rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+}

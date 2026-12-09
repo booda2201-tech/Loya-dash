@@ -40,12 +40,12 @@ const EMPTY_FORM: PlanForm = {
 @Component({
   selector: 'sx-plans-page',
   template: `
-    <div class="sx-page">
-      <sx-head [title]="(session.isCashier ? 'plans.titleCashier' : 'plans.title') | t" [subtitle]="(session.isCashier ? 'plans.subtitleCashier' : 'plans.subtitle') | t">
+    <div class="sx-page page-blue">
+      <sx-head [title]="(session.isCashier ? 'plans.titleCashier' : 'plans.title') | t" [subtitle]="(session.isCashier ? 'plans.subtitleCashier' : 'plans.subtitle') | t" icon="plans" [count]="list.total ? (list.total | snum) : ''">
         <button *appCan="'plans.manage'" type="button" class="btn" (click)="openForm(null)"><sx-icon name="plus"></sx-icon>{{ 'plans.create' | t }}</button>
       </sx-head>
 
-      <div class="sx-filters">
+      <div class="sx-toolbar card"><div class="sx-filters">
         <label class="sx-search">
           <sx-icon name="search"></sx-icon>
           <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'plans.search' | t" />
@@ -53,29 +53,33 @@ const EMPTY_FORM: PlanForm = {
         <div class="sx-field is-inline" *appCan="'plans.manage'">
           <app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)" [placeholder]="'common.status' | t"></app-pick>
         </div>
-      </div>
+      </div></div>
 
-      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="view($event)">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <ng-container *ngSwitchCase="'name'"><strong>{{ row.name | loc }}</strong></ng-container>
-            <ng-container *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'description'"><span class="sx-clamp">{{ row.description | loc }}</span></ng-container>
-            <ng-container *ngSwitchCase="'duration'">{{ 'common.days' | t: { n: row.durationDays } }}</ng-container>
-            <ng-container *ngSwitchCase="'price'"><b>{{ row.price | money }}</b></ng-container>
-            <ng-container *ngSwitchCase="'benefit'">{{ row.dailyBenefit | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'status'"><sx-badge kind="plan" [value]="row.status"></sx-badge></ng-container>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <div class="sx-row-actions">
-            <button type="button" class="btn btn-icon" [attr.title]="'common.view' | t" [attr.aria-label]="'common.view' | t" (click)="view(row)"><sx-icon name="eye"></sx-icon></button>
-            <ng-container *appCan="'plans.manage'">
-              <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
-              <button *ngIf="row.status === 'active'" type="button" class="btn btn-icon is-warn" [attr.title]="'plans.deactivate' | t" [attr.aria-label]="'plans.deactivate' | t" (click)="toggle(row, false)"><sx-icon name="pause"></sx-icon></button>
-              <button *ngIf="row.status === 'inactive'" type="button" class="btn btn-icon is-ok" [attr.title]="'plans.activate' | t" [attr.aria-label]="'plans.activate' | t" (click)="toggle(row, true)"><sx-icon name="play"></sx-icon></button>
-            </ng-container>
-          </div>
+      <sx-table [list]="list" [cols]="cols">
+        <ng-template #card let-row>
+          <article class="sx-rec is-click" [class.is-quiet]="row.status === 'inactive'" tabindex="0" (click)="view(row)" (keydown.enter)="view(row)">
+            <div class="sx-rec-top">
+              <i class="sx-rec-mark" aria-hidden="true">{{ (row.name | loc).charAt(0) }}</i>
+              <div class="sx-rec-title"><b>{{ row.name | loc }}</b><small>{{ row.merchant | loc }}</small></div>
+              <sx-badge *ngIf="session.isAdmin" class="sx-rec-end" kind="plan" [value]="row.status"></sx-badge>
+            </div>
+            <div class="sx-rec-price"><b class="sx-num">{{ row.price | money }}</b><span>/ {{ 'common.days' | t: { n: row.durationDays } }}</span></div>
+            <p class="sx-rec-note" *ngIf="row.description | loc">{{ row.description | loc }}</p>
+            <dl class="sx-rec-facts">
+              <div class="is-wide"><dt>{{ 'plans.dailyBenefit' | t }}</dt><dd>{{ (row.dailyBenefit | loc) || '—' }}</dd></div>
+            </dl>
+            <footer class="sx-rec-foot">
+              <span>{{ 'common.created' | t }}: {{ row.createdAt | sdate }}</span>
+              <div class="sx-row-actions" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
+                <button type="button" class="btn btn-icon" [attr.title]="'common.view' | t" [attr.aria-label]="'common.view' | t" (click)="view(row)"><sx-icon name="eye"></sx-icon></button>
+                <ng-container *appCan="'plans.manage'">
+                  <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
+                  <button *ngIf="row.status === 'active'" type="button" class="btn btn-icon is-warn" [attr.title]="'plans.deactivate' | t" [attr.aria-label]="'plans.deactivate' | t" (click)="toggle(row, false)"><sx-icon name="pause"></sx-icon></button>
+                  <button *ngIf="row.status === 'inactive'" type="button" class="btn btn-icon is-ok" [attr.title]="'plans.activate' | t" [attr.aria-label]="'plans.activate' | t" (click)="toggle(row, true)"><sx-icon name="play"></sx-icon></button>
+                </ng-container>
+              </div>
+            </footer>
+          </article>
         </ng-template>
       </sx-table>
 

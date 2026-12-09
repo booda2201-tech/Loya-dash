@@ -70,9 +70,14 @@
   list-style: none;
   border: 1px solid var(--line);
   border-radius: 1.2rem;
-  background: color-mix(in srgb, var(--paper) 90%, var(--surface));
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(18px);
+  // Fully opaque: whatever sits behind the list must never show through the options.
+  background: var(--paper);
+  box-shadow: var(--shadow-lg), 0 0 0 1px var(--line);
+  max-height: 21rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
+  overscroll-behavior: contain;
 }
 
 .menu li {

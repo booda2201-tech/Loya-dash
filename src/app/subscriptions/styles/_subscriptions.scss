@@ -1,30 +1,34 @@
-// Subscription Module (Super Admin + Cashier).
+﻿// Subscription Module (Super Admin + Cashier).
 // Every class is prefixed `sx-`. Layout uses logical properties so Arabic (RTL) and English (LTR) share one set of rules.
 // The module reuses the app's global tokens (--primary, --surface, --line, --ink, ...) and `.card`, `.btn`, `.btn-ghost`, `.btn-icon`, `.chip`.
 
 :root {
-  --sx-ok: #4e9a72;
-  --sx-warn: #c08a3a;
+  --sx-ok: #3d9a6a;
+  --sx-warn: #c4842e;
   --sx-bad: #d92d4b;
-  --sx-info: #5a7eb0;
+  --sx-info: #4f84c8;
   --sx-mute: #7b7280;
   --sx-brand: var(--primary);
-  --sx-pink: #c45c7a;
-  --sx-blue: #6d8db8;
-  --sx-green: #5f9d7c;
+  --sx-pink: #dc4a78;
+  --sx-blue: #4f84c8;
+  --sx-green: #3d9a6a;
+  --sx-violet: #7d62c4;
+  --sx-teal: #2f9aa6;
   --sx-gap: 1rem;
   --sx-radius-sm: 0.8rem;
 }
 
 .dark {
-  --sx-ok: #7dbe9a;
+  --sx-ok: #6dba8e;
   --sx-warn: #e0b36a;
   --sx-bad: #ff8aa0;
-  --sx-info: #8eabd4;
+  --sx-info: #7aa3d6;
   --sx-mute: #a39aa8;
-  --sx-pink: #d4a0b4;
-  --sx-blue: #8fa6c9;
-  --sx-green: #86b89d;
+  --sx-pink: #e8789c;
+  --sx-blue: #7aa3d6;
+  --sx-green: #6dba8e;
+  --sx-violet: #a48fe0;
+  --sx-teal: #5fc0cb;
 }
 
 @mixin sx-tone($name, $color) {
@@ -53,7 +57,9 @@
 .sx-toast,
 .sx-dialog-icon,
 .btn,
-.sx-menu-pop button {
+.sx-menu-pop button,
+.sx-audit-card,
+.sx-audit-mark {
   @include sx-tone(ok, var(--sx-ok));
   @include sx-tone(warn, var(--sx-warn));
   @include sx-tone(bad, var(--sx-bad));
@@ -444,6 +450,16 @@
   &.is-narrow {
     max-width: 56rem;
   }
+
+  // Each list page owns one accent colour, so pages that look alike are still told apart at a glance.
+  --page: var(--primary);
+
+  &.page-pink { --page: var(--sx-pink); }
+  &.page-blue { --page: var(--sx-blue); }
+  &.page-amber { --page: var(--sx-warn); }
+  &.page-green { --page: var(--sx-ok); }
+  &.page-violet { --page: var(--sx-violet); }
+  &.page-teal { --page: var(--sx-teal); }
 }
 
 .sx-head {
@@ -454,6 +470,9 @@
   gap: 0.8rem;
 
   h1 {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
     font-size: 1.55rem;
     line-height: 1.25;
   }
@@ -469,6 +488,40 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.sx-head-copy {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.sx-head-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 1rem;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--page) 88%, #fff), color-mix(in srgb, var(--page) 62%, #000 6%));
+  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--page) 70%, transparent);
+  color: #fff;
+
+  sx-icon {
+    display: grid;
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+}
+
+.sx-head-count {
+  padding: 0.12rem 0.65rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--page) 14%, transparent);
+  color: var(--page);
+  font-size: 0.82rem;
+  font-weight: 800;
 }
 
 .sx-back {
@@ -547,7 +600,7 @@
 .sx-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
-  gap: 1rem;
+  gap: 1.15rem;
   padding: 1rem;
 }
 
@@ -571,10 +624,10 @@
   gap: 0.85rem;
   min-width: 0;
   padding: 1.1rem 1.15rem 0.9rem;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--tone) 26%, var(--line));
   border-inline-start: 4px solid var(--tone);
   border-radius: 1.1rem;
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  background: color-mix(in srgb, var(--tone) 9%, var(--surface));
 
   &.is-conflicting {
     --tone: var(--sx-bad);
@@ -625,7 +678,8 @@
   min-width: 0;
   padding: 0.4rem 0.6rem;
   border-radius: 0.8rem;
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone) 12%, var(--line));
+  background: color-mix(in srgb, var(--surface) 88%, #fff);
   color: var(--ink);
   transition: background 0.15s ease;
 
@@ -642,6 +696,14 @@
     margin-inline-start: auto;
     font-size: 0.74rem;
   }
+}
+
+.dark .sx-issue {
+  background: color-mix(in srgb, var(--tone) 14%, var(--surface));
+}
+
+.dark .sx-issue-account {
+  background: color-mix(in srgb, var(--surface) 88%, var(--tone));
 }
 
 .sx-issue-avatar {
@@ -754,219 +816,6 @@
   gap: 0.5rem;
 }
 
-.sx-trio {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sx-gap);
-
-  article {
-    display: grid;
-    gap: 0.45rem;
-    justify-items: start;
-    padding: 1rem 1.15rem;
-
-    small {
-      font-weight: 700;
-    }
-
-    p {
-      color: var(--muted);
-      font-size: 0.78rem;
-    }
-  }
-}
-
-.sx-tabs {
-  display: flex;
-  gap: 0.3rem;
-  padding-bottom: 0.1rem;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--line);
-
-  button {
-    flex: none;
-    height: 2.6rem;
-    padding: 0 1rem;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    color: var(--muted);
-    font-weight: 700;
-    cursor: pointer;
-
-    &:hover {
-      color: var(--primary);
-    }
-
-    &.on {
-      border-bottom-color: var(--primary);
-      color: var(--primary);
-    }
-  }
-}
-
-.sx-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-}
-
-.sx-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  height: 2.3rem;
-  padding: 0 1rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: 0.84rem;
-  font-weight: 700;
-  transition: background 0.15s ease, color 0.15s ease;
-
-  &:hover {
-    background: var(--primary-soft);
-    color: var(--primary);
-  }
-
-  &.on {
-    border-color: transparent;
-    background: var(--grad);
-    color: #fff;
-  }
-}
-
-.sx-timeline {
-  display: grid;
-  gap: 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-
-  li {
-    position: relative;
-    display: flex;
-    gap: 0.8rem;
-    padding-inline-start: 0.2rem;
-  }
-
-  li:not(:last-child)::before {
-    content: '';
-    position: absolute;
-    inset-block: 1.1rem -1rem;
-    inset-inline-start: 0.52rem;
-    width: 2px;
-    background: var(--line);
-  }
-
-  .dot {
-    flex: none;
-    width: 0.8rem;
-    height: 0.8rem;
-    margin-top: 0.35rem;
-    border-radius: 50%;
-    background: var(--grad);
-    box-shadow: 0 0 0 4px var(--primary-soft);
-  }
-
-  div {
-    display: grid;
-    gap: 0.15rem;
-  }
-
-  p {
-    font-size: 0.85rem;
-  }
-}
-
-.sx-reason {
-  padding: 0.4rem 0.7rem;
-  border-inline-start: 3px solid var(--sx-warn);
-  border-radius: 0.4rem;
-  background: color-mix(in srgb, var(--sx-warn) 8%, transparent);
-}
-
-.sx-rules {
-  display: grid;
-  gap: 0.35rem;
-  margin: 0;
-  padding-inline-start: 1.1rem;
-  color: var(--muted);
-  font-size: 0.84rem;
-}
-
-.sx-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-
-  li {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    height: 2.4rem;
-    padding: 0 1rem 0 0.4rem;
-    padding-inline: 0.4rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--muted);
-    font-size: 0.84rem;
-    font-weight: 700;
-
-    span {
-      display: grid;
-      place-items: center;
-      width: 1.7rem;
-      height: 1.7rem;
-      border-radius: 50%;
-      background: color-mix(in srgb, var(--ink) 8%, transparent);
-      font-size: 0.78rem;
-    }
-
-    &.is-current {
-      border-color: transparent;
-      background: var(--grad);
-      color: #fff;
-
-      span {
-        background: rgba(255, 255, 255, 0.25);
-      }
-    }
-
-    &.is-done {
-      color: var(--sx-ok);
-
-      span {
-        background: color-mix(in srgb, var(--sx-ok) 16%, transparent);
-      }
-    }
-  }
-}
-
-.sx-amount-due {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.2rem;
-  border-radius: 1.1rem;
-  background: var(--primary-soft);
-
-  b {
-    color: var(--primary);
-    font-size: 1.7rem;
-    font-weight: 800;
-  }
-}
-
-.sx-success {
-  align-items: stretch;
-}
-
 // ───────────────────────── forms ─────────────────────────
 .sx-form {
   display: grid;
@@ -1020,42 +869,11 @@
   }
 }
 
-.sx-input {
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.55rem 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: var(--sx-radius-sm);
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
-  color: var(--ink);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-
-  &:focus {
-    border-color: var(--primary);
-    outline: 0;
-    box-shadow: 0 0 0 3px var(--primary-soft);
-  }
-
-  &:disabled {
-    opacity: 0.6;
-  }
-
-  &.is-code {
-    direction: ltr;
-    font-family: ui-monospace, Menlo, Consolas, monospace;
-    letter-spacing: 0.03em;
-    text-align: start;
-  }
-}
 
 textarea.sx-input {
   resize: vertical;
 }
 
-.sx-input-xl {
-  min-height: 3.2rem;
-  font-size: 1.1rem;
-}
 
 .sx-error {
   color: var(--sx-bad);
@@ -1091,40 +909,7 @@ textarea.sx-input {
   }
 }
 
-.sx-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-}
 
-.sx-search {
-  display: flex;
-  align-items: center;
-  flex: 1 1 16rem;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  max-width: 28rem;
-  padding: 0 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--muted);
-
-  &:focus-within {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px var(--primary-soft);
-  }
-
-  input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ink);
-    outline: 0;
-  }
-}
 
 .sx-scope {
   display: flex;
@@ -1150,34 +935,7 @@ textarea.sx-input {
 }
 
 // ───────────────────────── finder / scanner ─────────────────────────
-.sx-finder {
-  display: grid;
-  gap: 0.8rem;
-  padding: 1.1rem 1.25rem;
-}
 
-.sx-finder-row {
-  display: flex;
-  gap: 0.6rem;
-
-  .sx-input {
-    flex: 1;
-  }
-
-  .sx-input::placeholder {
-    font-family: inherit;
-    letter-spacing: 0;
-  }
-
-  .btn {
-    flex: none;
-    align-self: stretch;
-    height: auto;
-    min-height: 3.2rem;
-    padding-inline: 1.4rem;
-    box-shadow: none;
-  }
-}
 
 .sx-samples {
   display: grid;
@@ -1429,7 +1187,9 @@ textarea.sx-input {
 
 // ───────────────────────── tables ─────────────────────────
 .sx-table-card {
-  overflow: hidden;
+  // Visible so the fixed kebab menu is never clipped; blur would re-anchor fixed children too.
+  overflow: visible;
+  backdrop-filter: none;
 
   &.is-busy {
     opacity: 0.7;
@@ -1560,12 +1320,28 @@ textarea.sx-input {
   position: relative;
 }
 
+// A labelled ghost pill ("إجراءات ⌄") instead of a bare kebab: anyone can tell what it does.
+.sx-menu-trigger {
+  gap: 0.4rem;
+  min-height: 2.3rem;
+  padding: 0 0.8rem;
+  font-size: 0.82rem;
+
+  sx-icon {
+    transition: transform 0.15s ease;
+  }
+
+  &.is-open sx-icon:last-child {
+    transform: rotate(180deg);
+  }
+}
+
 .sx-menu-pop {
   position: fixed;
   z-index: 70;
   display: grid;
   gap: 0.1rem;
-  width: 232px;
+  width: 15.5rem;
   margin: 0;
   padding: 0.4rem;
   border: 1px solid var(--line);
@@ -1957,6 +1733,690 @@ sx-stat {
   }
 }
 
+// ───────────────────────── subscription profile hero ─────────────────────────
+.sx-hero {
+  --tone: var(--sx-mute);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem);
+  grid-template-areas:
+    'main period'
+    'states period'
+    'actions actions';
+  gap: 1.1rem 2rem;
+  padding: 1.4rem 1.6rem;
+  overflow: hidden;
+
+  // A soft wash of the status colour behind the identity block.
+  &::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 60%;
+    background: linear-gradient(to right, color-mix(in srgb, var(--tone) 13%, transparent), transparent);
+    pointer-events: none;
+  }
+
+  // The wash starts at the identity side, so it flips with the reading direction.
+  [dir='rtl'] &::before {
+    background: linear-gradient(to left, color-mix(in srgb, var(--tone) 13%, transparent), transparent);
+  }
+
+  > * {
+    position: relative;
+  }
+
+  &.is-active {
+    --tone: var(--sx-ok);
+  }
+
+  &.is-expired,
+  &.is-suspended,
+  &.is-notStarted {
+    --tone: var(--sx-warn);
+  }
+
+  &.is-terminated {
+    --tone: var(--sx-bad);
+  }
+}
+
+.sx-hero-main {
+  grid-area: main;
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  min-width: 0;
+}
+
+.sx-hero-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 4.4rem;
+  height: 4.4rem;
+  border-radius: 50%;
+  background: var(--grad);
+  box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--tone), var(--glow);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.sx-hero-id {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.sx-hero-name {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sx-hero-sub {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.sx-hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.sx-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+
+  sx-icon {
+    color: var(--muted);
+  }
+
+  code {
+    font-size: 0.8rem;
+  }
+}
+
+.sx-hero-states {
+  grid-area: states;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+
+  > div {
+    display: grid;
+    gap: 0.3rem;
+    justify-items: start;
+    min-width: 7.5rem;
+    padding: 0.55rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 0.9rem;
+    background: color-mix(in srgb, var(--surface) 70%, transparent);
+  }
+
+  small {
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+}
+
+.sx-hero-period {
+  grid-area: period;
+  align-self: stretch;
+  display: grid;
+  align-content: center;
+  gap: 0.6rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+
+  .sx-meter {
+    height: 0.5rem;
+  }
+}
+
+.sx-hero-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+
+  b {
+    color: var(--tone);
+    font-family: var(--font-display);
+    font-size: 2.3rem;
+    line-height: 1;
+  }
+
+  span {
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+}
+
+.sx-hero-dates {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.sx-hero-paid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--line);
+
+  b {
+    font-size: 1.05rem;
+  }
+}
+
+.sx-hero-actions {
+  grid-area: actions;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 900px) {
+  .sx-hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'main'
+      'states'
+      'period'
+      'actions';
+    padding: 1.1rem;
+  }
+
+  .sx-hero-states > div {
+    flex: 1 1 7.5rem;
+  }
+}
+
+.sx-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sx-gap);
+
+  article {
+    display: grid;
+    gap: 0.45rem;
+    justify-items: start;
+    padding: 1rem 1.15rem;
+
+    small {
+      font-weight: 700;
+    }
+
+    p {
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+  }
+}
+
+.sx-tabs {
+  display: flex;
+  gap: 0.3rem;
+  padding-bottom: 0.1rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+
+  button {
+    flex: none;
+    height: 2.6rem;
+    padding: 0 1rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 700;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--primary);
+    }
+
+    &.on {
+      border-bottom-color: var(--primary);
+      color: var(--primary);
+    }
+  }
+}
+
+.sx-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.sx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.3rem;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.84rem;
+  font-weight: 700;
+  transition: background 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  &.on {
+    border-color: transparent;
+    background: var(--grad);
+    color: #fff;
+  }
+}
+
+.sx-timeline {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    position: relative;
+    display: flex;
+    gap: 0.8rem;
+    padding-inline-start: 0.2rem;
+  }
+
+  li:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    inset-block: 1.1rem -1rem;
+    inset-inline-start: 0.52rem;
+    width: 2px;
+    background: var(--line);
+  }
+
+  .dot {
+    flex: none;
+    width: 0.8rem;
+    height: 0.8rem;
+    margin-top: 0.35rem;
+    border-radius: 50%;
+    background: var(--grad);
+    box-shadow: 0 0 0 4px var(--primary-soft);
+  }
+
+  div {
+    display: grid;
+    gap: 0.15rem;
+  }
+
+  p {
+    font-size: 0.85rem;
+  }
+}
+
+.sx-reason {
+  padding: 0.4rem 0.7rem;
+  border-inline-start: 3px solid var(--sx-warn);
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--sx-warn) 8%, transparent);
+}
+
+// Report picker: one quiet strip; each group is a small label followed by compact chips on the same line.
+.sx-report-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem 1.6rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1.2rem;
+  background: var(--surface);
+}
+
+.sx-report-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.7rem;
+
+  small {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+}
+
+.sx-report-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.sx-report-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.2rem;
+  padding: 0 0.8rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+
+  sx-icon {
+    color: var(--muted);
+  }
+
+  &:hover {
+    background: var(--primary-soft);
+    color: var(--primary);
+
+    sx-icon {
+      color: var(--primary);
+    }
+  }
+
+  &.on {
+    background: var(--grad);
+    color: #fff;
+    box-shadow: var(--glow);
+
+    sx-icon {
+      color: #fff;
+    }
+  }
+}
+
+.sx-kpis-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+// Report summaries have a varying number of cards: they share the full width instead of leaving empty slots.
+.sx-kpis-fit {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+// <sx-stat> is the grid item; without block + full height the card inside would only be as tall as its content.
+sx-stat {
+  display: block;
+  min-width: 0;
+}
+
+.sx-stat {
+  --stat: var(--sx-pink);
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  height: 100%;
+  min-height: 5.25rem;
+  padding: 1rem 1.15rem;
+
+  &.tone-ok { --stat: var(--sx-ok); }
+  &.tone-warn { --stat: var(--sx-warn); }
+  &.tone-info { --stat: var(--sx-info); }
+  &.tone-brand { --stat: var(--sx-pink); }
+  &.tone-mute { --stat: var(--sx-mute); }
+}
+
+.sx-stat-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.9rem;
+  height: 2.9rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--stat) 14%, transparent);
+  color: var(--stat);
+}
+
+.sx-stat-body {
+  display: grid;
+  min-width: 0;
+
+  small,
+  b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+  }
+
+  b {
+    font-size: 1.45rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+  }
+}
+.sx-quick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--sx-gap);
+}
+
+.sx-quick-item {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1.1rem;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-2px);
+  }
+
+  div {
+    display: grid;
+    gap: 0.1rem;
+  }
+
+  small {
+    font-size: 0.78rem;
+  }
+}
+
+.sx-quick-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 1rem;
+  background: var(--grad);
+  color: #fff;
+  box-shadow: var(--glow);
+}
+
+.sx-chart {
+  position: relative;
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.sx-chart-box {
+  position: relative;
+  direction: ltr;
+
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .grid line {
+    stroke: var(--line);
+    stroke-dasharray: 2 5;
+  }
+
+  text {
+    fill: var(--muted);
+    font-size: 11px;
+    // The label is Arabic or Latin text with digits; let it pick its own reading order inside the LTR chart box.
+    unicode-bidi: plaintext;
+  }
+
+  .cursor {
+    stroke: var(--muted);
+    stroke-dasharray: 3 3;
+  }
+
+  .dot {
+    stroke: var(--paper);
+    stroke-width: 2.5;
+  }
+}
+.sx-chart-empty {
+  padding: 2rem 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.sx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+
+  i {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    margin-inline-end: 0.35rem;
+    border-radius: 50%;
+  }
+}
+
+.sx-tip {
+  position: absolute;
+  inset-block-start: 0;
+  z-index: 3;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--paper);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.78rem;
+  pointer-events: none;
+  // Sits just above the hovered point, or below it when the point is near the top edge.
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+
+  &.is-below {
+    transform: translate(-50%, 0);
+  }
+
+  i {
+    display: inline-block;
+    width: 0.55rem;
+    height: 0.55rem;
+    margin-inline-end: 0.35rem;
+    border-radius: 50%;
+  }
+}
+
+.sx-compare {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.sx-compare-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 9rem) 1fr;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.sx-compare-label {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.sx-compare-bars {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.sx-bar {
+  --bar: var(--sx-pink);
+  display: flex;
+  align-items: center;
+  height: 1.55rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--bar) 10%, var(--paper));
+
+  .sx-bar-fill {
+    display: flex;
+    align-items: center;
+    min-width: fit-content;
+    max-width: 100%;
+    height: 100%;
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--bar) 72%, #fff);
+  }
+
+  b {
+    padding-inline: 0.65rem;
+    color: #fff;
+    font-size: 0.74rem;
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
+  }
+}
+
+.dark .sx-bar {
+  background: color-mix(in srgb, var(--bar) 14%, transparent);
+
+  .sx-bar-fill {
+    background: color-mix(in srgb, var(--bar) 78%, #1a161e);
+  }
+}
+
 // ───────────────────────── skeleton / spinner ─────────────────────────
 .sx-skel {
   display: block;
@@ -2258,6 +2718,595 @@ a.btn {
   text-decoration: none;
 }
 
+.sx-rules {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-inline-start: 1.1rem;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+// Batch generator: three fields and the button on one row, rules as small notes underneath.
+.sx-gen {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 1rem;
+  align-items: end;
+
+  .sx-form-actions {
+    justify-content: flex-start;
+
+    .btn {
+      min-height: 2.75rem;
+      white-space: nowrap;
+    }
+  }
+}
+
+.sx-rules.is-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+  margin-top: 1rem;
+  list-style: none;
+
+  li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.4rem 0.8rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--page, var(--primary)) 9%, transparent);
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  sx-icon {
+    display: grid;
+    flex: none;
+    width: 0.95rem;
+    height: 0.95rem;
+    color: var(--page, var(--primary));
+  }
+}
+
+// A footer that stacks: details on top, one full-width button below (no wrapped labels).
+.sx-rec-foot.is-stack {
+  flex-direction: column;
+  align-items: stretch;
+
+  .sx-rec-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.1rem 0.6rem;
+    white-space: normal;
+
+    b {
+      color: var(--ink);
+      font-size: 0.78rem;
+    }
+  }
+
+  .btn {
+    justify-content: center;
+    width: 100%;
+    white-space: nowrap;
+  }
+}
+
+.sx-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2.4rem;
+    padding: 0 1rem 0 0.4rem;
+    padding-inline: 0.4rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 0.84rem;
+    font-weight: 700;
+
+    span {
+      display: grid;
+      place-items: center;
+      width: 1.7rem;
+      height: 1.7rem;
+      border-radius: 50%;
+      background: color-mix(in srgb, var(--ink) 8%, transparent);
+      font-size: 0.78rem;
+    }
+
+    &.is-current {
+      border-color: transparent;
+      background: var(--grad);
+      color: #fff;
+
+      span {
+        background: rgba(255, 255, 255, 0.25);
+      }
+    }
+
+    &.is-done {
+      color: var(--sx-ok);
+
+      span {
+        background: color-mix(in srgb, var(--sx-ok) 16%, transparent);
+      }
+    }
+  }
+}
+
+.sx-amount-due {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.2rem;
+  border-radius: 1.1rem;
+  background: var(--primary-soft);
+
+  b {
+    color: var(--primary);
+    font-size: 1.7rem;
+    font-weight: 800;
+  }
+}
+
+.sx-success {
+  align-items: stretch;
+}
+
+.sx-muted {
+  color: var(--muted);
+}
+
+.sx-pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+// A value with a thin bar under it: shows at a glance how each row compares with the largest one.
+.sx-metric-cell {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 12rem;
+
+  b {
+    font-weight: 800;
+  }
+}
+
+.sx-meter {
+  display: block;
+  height: 0.32rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+
+  i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--grad);
+  }
+}
+
+// A table cell with a main line and a muted detail line: one column carries what used to take two or three.
+.sx-cell {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  line-height: 1.35;
+
+  b {
+    font-weight: 800;
+  }
+
+  small {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+}
+
+.sx-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.7rem;
+  height: 1.7rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+// ───────────────────────── ranked report list ─────────────────────────
+.sx-rank {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+  gap: 0.8rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: 1.9rem minmax(0, 1fr) auto;
+    grid-template-areas:
+      'n who val'
+      'bar bar bar'
+      'ext ext ext';
+    align-items: center;
+    gap: 0.5rem 0.7rem;
+    padding: 0.85rem 0.95rem;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--ink) 2.5%, var(--surface));
+  }
+
+  .is-lead {
+    border-color: color-mix(in srgb, var(--sx-pink) 28%, var(--line));
+    background: color-mix(in srgb, var(--sx-pink) 7%, var(--surface));
+
+    .sx-rank-n {
+      background: color-mix(in srgb, var(--sx-pink) 16%, transparent);
+      color: var(--sx-pink);
+    }
+  }
+
+  .sx-meter {
+    grid-area: bar;
+  }
+}
+
+.sx-rank-n {
+  display: grid;
+  grid-area: n;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.sx-rank-value {
+  grid-area: val;
+  font-size: 0.98rem;
+  white-space: nowrap;
+}
+
+.sx-rank-who {
+  display: grid;
+  grid-area: who;
+  gap: 0.12rem;
+  min-width: 0;
+
+  b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 0.76rem;
+  }
+}
+
+.sx-rank-extras {
+  display: flex;
+  grid-area: ext;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+
+  em {
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-style: normal;
+    font-weight: 600;
+
+    b {
+      margin-inline-start: 0.2rem;
+      color: var(--ink);
+    }
+  }
+}
+
+.sx-panel > .sx-pager {
+  margin-top: 0.9rem;
+  padding-inline: 0.2rem;
+}
+
+// ───────────────────────── audit tiles ─────────────────────────
+// One operation as a compact tile; tiles sit side by side in the shared card grid (10 per page).
+.sx-audit-card {
+  --tone: var(--sx-mute);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--tone) 28%, var(--line));
+  border-inline-start: 4px solid var(--tone);
+  border-radius: 1.05rem;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tone) 13%, var(--surface)), color-mix(in srgb, var(--tone) 4%, var(--surface)));
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease;
+
+  &:hover {
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+.sx-audit-top {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+
+  b {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.92rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  time {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-weight: 700;
+  }
+}
+
+.sx-audit-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.7rem;
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  color: var(--tone);
+
+  sx-icon {
+    display: grid;
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+}
+
+.sx-audit-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.sx-audit-trail {
+  width: fit-content;
+  padding: 0.14rem 0.6rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: var(--tone);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.sx-audit-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: auto;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 0.76rem;
+
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.sx-audit-story {
+  display: grid;
+  gap: 1rem;
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+
+    div {
+      display: grid;
+      gap: 0.1rem;
+    }
+
+    small {
+      color: var(--muted);
+    }
+  }
+
+  .sx-audit-mark {
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 0.9rem;
+  }
+}
+
+// ───────────────────────── record tiles (subscriptions, cards, batches, payments, redemptions) ─────────────────────────
+// One anatomy for all of them (mark + title + state / facts / footer) so lists stay easy to learn,
+// while each page keeps its own accent (--page) and a few signature elements (plastic card, big amount, ...).
+// No transform here on purpose: the kebab menu is position:fixed and a transformed parent would re-anchor it.
+// Extras on top of the shared record card (_records.scss): pending tint, quiet mark, chip, and the Cards-page plastic.
+// Cards that carry the kebab menu must not move on hover: the menu is position:fixed and a transformed parent re-anchors it.
+.sx-rec {
+  &.is-pending {
+    --acc: var(--sx-warn);
+  }
+
+  &.has-menu.is-click:hover {
+    transform: none;
+  }
+
+  .sx-chip {
+    flex-direction: row;
+    gap: 0.3rem;
+    height: 1.9rem;
+    padding: 0 0.7rem;
+    font-size: 0.82rem;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--acc) 15%, transparent);
+    color: var(--acc);
+
+    sx-icon {
+      display: grid;
+      width: 0.9rem;
+      height: 0.9rem;
+    }
+  }
+
+  &.is-quiet .sx-rec-mark {
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    color: var(--muted);
+  }
+}
+
+
+
+
+
+
+
+.sx-rec-big {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+
+  strong {
+    font-size: 1.55rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  span {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 700;
+  }
+}
+
+.sx-rec-meter {
+  display: grid;
+  gap: 0.35rem;
+
+  .sx-meter i {
+    background: var(--acc);
+  }
+
+  > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-weight: 700;
+
+    b {
+      color: var(--ink);
+    }
+  }
+}
+
+
+
+// Signature of the Cards page: the physical card itself.
+.sx-plastic {
+  position: relative;
+  display: grid;
+  gap: 1.1rem;
+  overflow: hidden;
+  padding: 0.85rem 1rem;
+  border-radius: 0.95rem;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--acc) 92%, #fff), color-mix(in srgb, var(--acc) 60%, #000 10%));
+  color: #fff;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-block-start: -2.2rem;
+    inset-inline-end: -1.6rem;
+    width: 7rem;
+    height: 7rem;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.74rem;
+    font-weight: 700;
+    opacity: 0.92;
+  }
+
+  header sx-icon {
+    display: grid;
+    width: 1.35rem;
+    height: 1.35rem;
+  }
+
+  code {
+    position: relative;
+    z-index: 1;
+    font-size: 1.12rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    direction: ltr;
+    text-align: start;
+    unicode-bidi: embed;
+  }
+
+  &.is-quiet {
+    background: linear-gradient(135deg, color-mix(in srgb, var(--ink) 38%, var(--surface)), color-mix(in srgb, var(--ink) 55%, var(--surface)));
+  }
+}
+
 // ───────────────────────── responsive ─────────────────────────
 @media (max-width: 1100px) {
   .sx-kpis-4 {
@@ -2266,6 +3315,14 @@ a.btn {
 
   .sx-form-grid.is-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sx-gen {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+
+    .sx-form-actions {
+      grid-column: 1 / -1;
+    }
   }
 
 }
@@ -2339,6 +3396,10 @@ a.btn {
   .sx-preview {
     margin-inline-start: 0;
   }
+
+  .sx-rank {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 600px) {
@@ -2349,7 +3410,8 @@ a.btn {
   .sx-kpis,
   .sx-kpis-4,
   .sx-form-grid,
-  .sx-form-grid.is-3 {
+  .sx-form-grid.is-3,
+  .sx-gen {
     grid-template-columns: 1fr;
   }
 

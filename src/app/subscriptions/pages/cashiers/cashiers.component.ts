@@ -9,6 +9,7 @@ import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { ToastService } from '../../core/toast.service';
+import { MenuAction } from '../../ui/menu.component';
 import { TableCol } from '../../ui/table.component';
 
 type FormMode = 'create' | 'edit' | 'branches';
@@ -44,13 +45,7 @@ type FormMode = 'create' | 'edit' | 'branches';
           </ng-container>
         </ng-template>
         <ng-template #actions let-row>
-          <div class="sx-row-actions">
-            <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openEdit(row)"><sx-icon name="edit"></sx-icon></button>
-            <button type="button" class="btn btn-icon" [attr.title]="'cashiers.assign' | t" [attr.aria-label]="'cashiers.assign' | t" (click)="openBranches(row)"><sx-icon name="store"></sx-icon></button>
-            <button type="button" class="btn btn-icon" [attr.title]="'cashiers.transactions' | t" [attr.aria-label]="'cashiers.transactions' | t" (click)="openTransactions(row)"><sx-icon name="history"></sx-icon></button>
-            <button type="button" class="btn btn-icon" [attr.title]="'ops.resetPassword.confirm' | t" [attr.aria-label]="'ops.resetPassword.confirm' | t" (click)="reset(row)"><sx-icon name="key"></sx-icon></button>
-            <button type="button" class="btn btn-icon" [ngClass]="row.accountStatus === 'enabled' ? 'tone-danger' : ''" [attr.title]="(row.accountStatus === 'enabled' ? 'ops.disableCashier.confirm' : 'ops.enableCashier.confirm') | t" [attr.aria-label]="(row.accountStatus === 'enabled' ? 'ops.disableCashier.confirm' : 'ops.enableCashier.confirm') | t" (click)="toggle(row)"><sx-icon [name]="row.accountStatus === 'enabled' ? 'ban' : 'checkCircle'"></sx-icon></button>
-          </div>
+          <sx-menu [actions]="actionsFor(row)" (pick)="onAction($event, row)"></sx-menu>
         </ng-template>
       </sx-table>
 
@@ -275,6 +270,37 @@ export class CashiersPageComponent implements OnInit {
       next: (r) => done(r.message, this.editing ? 'toast.cashierUpdated' : 'toast.cashierCreated', r.tempPassword),
       error: fail,
     });
+  }
+
+  actionsFor(row: CashierAccount): MenuAction[] {
+    const enabled = row.accountStatus === 'enabled';
+    return [
+      { id: 'edit', label: 'common.edit', icon: 'edit' },
+      { id: 'branches', label: 'cashiers.assign', icon: 'store' },
+      { id: 'transactions', label: 'cashiers.transactions', icon: 'history' },
+      { id: 'reset', label: 'ops.resetPassword.title', icon: 'key' },
+      { id: 'toggle', label: enabled ? 'ops.disableCashier.title' : 'ops.enableCashier.title', icon: enabled ? 'ban' : 'checkCircle', tone: enabled ? 'danger' : 'ok' },
+    ];
+  }
+
+  onAction(action: MenuAction, row: CashierAccount): void {
+    switch (action.id) {
+      case 'edit':
+        this.openEdit(row);
+        break;
+      case 'branches':
+        this.openBranches(row);
+        break;
+      case 'transactions':
+        this.openTransactions(row);
+        break;
+      case 'reset':
+        void this.reset(row);
+        break;
+      case 'toggle':
+        void this.toggle(row);
+        break;
+    }
   }
 
   async toggle(row: CashierAccount): Promise<void> {

@@ -1,14 +1,21 @@
 import { Component, ElementRef, EventEmitter, HostListener, Input, Output } from '@angular/core';
-import { ActionDef } from '../core/actions';
 import { I18nService } from '../core/i18n.service';
 
-/** Kebab menu of actions. The panel is fixed-positioned so scrolling tables never clip it. */
+export interface MenuAction {
+  id: string;
+  label: string;
+  icon: string;
+  tone?: 'warn' | 'danger' | 'ok';
+}
+
+/** Labeled overflow menu. The panel is fixed-positioned so scrolling tables never clip it. */
 @Component({
   selector: 'sx-menu',
   template: `
     <div class="sx-menu">
-      <button type="button" class="btn btn-icon" [attr.aria-label]="'common.actions' | t" aria-haspopup="menu" [attr.aria-expanded]="open" (click)="toggle($event)" [disabled]="!actions.length">
-        <sx-icon name="more"></sx-icon>
+      <button type="button" class="btn btn-ghost sx-menu-trigger" [class.is-open]="open" [attr.aria-label]="'common.actions' | t" aria-haspopup="menu" [attr.aria-expanded]="open" (click)="toggle($event)" [disabled]="!actions.length">
+        <span>{{ 'common.actions' | t }}</span>
+        <sx-icon name="chevronDown"></sx-icon>
       </button>
       <ul *ngIf="open" class="sx-menu-pop" role="menu" [style.top.px]="top" [style.left.px]="left">
         <li *ngFor="let action of actions" role="none">
@@ -21,8 +28,8 @@ import { I18nService } from '../core/i18n.service';
   `,
 })
 export class ActionMenuComponent {
-  @Input() actions: ActionDef[] = [];
-  @Output() pick = new EventEmitter<ActionDef>();
+  @Input() actions: MenuAction[] = [];
+  @Output() pick = new EventEmitter<MenuAction>();
 
   open = false;
   top = 0;
@@ -40,7 +47,7 @@ export class ActionMenuComponent {
       return;
     }
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const width = 232;
+    const width = 248;
     const left = this.i18n.isRtl ? rect.left : rect.right - width;
     this.left = Math.max(8, Math.min(window.innerWidth - width - 8, left));
     const height = this.actions.length * 44 + 16;
@@ -48,7 +55,7 @@ export class ActionMenuComponent {
     this.open = true;
   }
 
-  choose(event: MouseEvent, action: ActionDef): void {
+  choose(event: MouseEvent, action: MenuAction): void {
     event.stopPropagation();
     this.open = false;
     this.pick.emit(action);

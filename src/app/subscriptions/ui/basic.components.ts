@@ -9,8 +9,11 @@ import { I18nService } from '../core/i18n.service';
   template: `
     <header class="sx-head">
       <div class="sx-head-copy">
-        <h1>{{ title }}</h1>
-        <p *ngIf="subtitle">{{ subtitle }}</p>
+        <span class="sx-head-mark" *ngIf="icon" aria-hidden="true"><sx-icon [name]="icon"></sx-icon></span>
+        <div class="sx-head-text">
+          <h1>{{ title }}<span class="sx-head-count" *ngIf="count">{{ count }}</span></h1>
+          <p *ngIf="subtitle">{{ subtitle }}</p>
+        </div>
       </div>
       <div class="sx-head-actions"><ng-content></ng-content></div>
     </header>
@@ -19,6 +22,10 @@ import { I18nService } from '../core/i18n.service';
 export class PageHeadComponent {
   @Input() title = '';
   @Input() subtitle = '';
+  /** Optional identity: a coloured icon next to the title (the colour comes from the page's `page-*` class). */
+  @Input() icon = '';
+  /** Optional total shown as a small chip next to the title. */
+  @Input() count: string | number = '';
 }
 
 /* ───────────── Status badge ───────────── */
@@ -69,7 +76,7 @@ export class StatusBadgeComponent {
 @Component({
   selector: 'sx-stat',
   template: `
-    <article class="sx-stat card">
+    <article class="sx-stat card" [ngClass]="tone ? 'tone-' + tone : null">
       <span class="sx-stat-icon"><sx-icon [name]="icon"></sx-icon></span>
       <div class="sx-stat-body">
         <small>{{ label }}<ng-container *ngIf="hint && !loading"> · {{ hint }}</ng-container></small>
@@ -85,6 +92,7 @@ export class StatCardComponent {
   @Input() icon = 'overview';
   @Input() hint = '';
   @Input() loading = false;
+  @Input() tone: Tone | '' = '';
 }
 
 /* ───────────── State (empty / error / forbidden / ...) ───────────── */

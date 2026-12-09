@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit } from '@angular/core';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
-import { AuditEntry, CashierTransaction, PhoneIssue, Redemption, TransactionType } from '../../core/models';
+import { AuditEntry, CashierTransaction, PhoneIssue, Redemption, TransactionType, auditFamilyOf } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -13,38 +13,41 @@ import { TableCol } from '../../ui/table.component';
 @Component({
   selector: 'sx-redemptions-page',
   template: `
-    <div class="sx-page">
-      <sx-head [title]="'redemptions.title' | t" [subtitle]="'redemptions.subtitle' | t"></sx-head>
-      <sx-scope></sx-scope>
-      <div class="sx-filters">
-        <label class="sx-search">
-          <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'redemptions.search' | t" />
-        </label>
-        <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)"></app-pick></div>
+    <div class="sx-page page-violet">
+      <sx-head [title]="'redemptions.title' | t" [subtitle]="'redemptions.subtitle' | t" icon="redeem" [count]="list.total ? (list.total | snum) : ''"></sx-head>
+      <div class="sx-toolbar card">
+        <sx-scope></sx-scope>
+        <div class="sx-filters">
+          <label class="sx-search">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'redemptions.search' | t" />
+          </label>
+          <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)"></app-pick></div>
+        </div>
       </div>
       <div class="sx-banner tone-info"><sx-icon name="info"></sx-icon><span>{{ 'redemptions.rule' | t }}</span></div>
 
       <sx-table [list]="list" [cols]="cols">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <ng-container *ngSwitchCase="'at'">{{ row.at | sdatetime }}</ng-container>
-            <ng-container *ngSwitchCase="'customer'">{{ row.customerName }}</ng-container>
-            <ng-container *ngSwitchCase="'card'"><code class="sx-code">{{ row.cardNumber }}</code></ng-container>
-            <ng-container *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'branch'">{{ row.branch | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'by'">{{ row.performedBy }}</ng-container>
-            <ng-container *ngSwitchCase="'status'">
-              <sx-badge kind="redemption" [value]="row.status"></sx-badge>
-              <small class="sx-clamp" *ngIf="row.cancelReason" [attr.title]="row.cancelReason">{{ row.cancelReason }}</small>
-            </ng-container>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <div class="sx-row-actions">
-            <a class="btn btn-icon" [routerLink]="['/subscriptions/subscriptions', row.subscriptionId]" [attr.title]="'cards.openSubscription' | t" [attr.aria-label]="'cards.openSubscription' | t"><sx-icon name="eye"></sx-icon></a>
-            <button *ngIf="row.canCancel" type="button" class="btn btn-icon tone-danger" [attr.title]="'ops.cancelRedemption.confirm' | t" [attr.aria-label]="'ops.cancelRedemption.confirm' | t" (click)="cancel(row)"><sx-icon name="xCircle"></sx-icon></button>
-          </div>
+        <ng-template #card let-row>
+          <article class="sx-rec" [class.is-quiet]="row.status === 'cancelled'">
+            <div class="sx-rec-top">
+              <span class="sx-rec-mark"><sx-icon name="redeem"></sx-icon></span>
+              <div class="sx-rec-title"><b>{{ row.customerName }}</b><small><code class="sx-code">{{ row.cardNumber }}</code></small></div>
+              <sx-badge class="sx-rec-end" kind="redemption" [value]="row.status"></sx-badge>
+            </div>
+            <dl class="sx-rec-facts">
+              <div><dt>{{ 'common.dateTime' | t }}</dt><dd>{{ row.at | sdatetime }}</dd></div>
+              <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ row.branch | loc }}</dd></div>
+            </dl>
+            <p class="sx-rec-note" *ngIf="row.cancelReason">{{ row.cancelReason }}</p>
+            <footer class="sx-rec-foot">
+              <span>{{ row.merchant | loc }} · {{ row.performedBy }}</span>
+              <div class="sx-row-actions">
+                <a class="btn btn-icon" [routerLink]="['/subscriptions/subscriptions', row.subscriptionId]" [attr.title]="'cards.openSubscription' | t" [attr.aria-label]="'cards.openSubscription' | t"><sx-icon name="eye"></sx-icon></a>
+                <button *ngIf="row.canCancel" type="button" class="btn btn-icon tone-danger" [attr.title]="'ops.cancelRedemption.confirm' | t" [attr.aria-label]="'ops.cancelRedemption.confirm' | t" (click)="cancel(row)"><sx-icon name="xCircle"></sx-icon></button>
+              </div>
+            </footer>
+          </article>
         </ng-template>
       </sx-table>
     </div>
@@ -75,10 +78,7 @@ export class RedemptionsPageComponent implements OnInit {
     this.cols = [
       { key: 'at', label: t('common.dateTime'), nowrap: true },
       { key: 'customer', label: t('common.customer') },
-      { key: 'card', label: t('common.cardNumber'), hide: 'md' },
-      { key: 'merchant', label: t('common.merchant'), hide: 'lg' },
-      { key: 'branch', label: t('common.branch'), hide: 'md' },
-      { key: 'by', label: t('payments.by'), hide: 'lg' },
+      { key: 'place', label: t('common.branch'), hide: 'md' },
       { key: 'status', label: t('common.status') },
     ];
     this.list.start();
@@ -155,11 +155,32 @@ export class TransactionsPageComponent implements OnInit {
 
 // ─────────────────────────────── Audit Logs (view only) ───────────────────────────────
 
-const AUDIT_OPERATIONS = [
-  'createPlan', 'updatePlan', 'activatePlan', 'deactivatePlan', 'generateBatch', 'exportBatch', 'reexportBatch', 'activateCard', 'renewSubscription',
-  'registerRedemption', 'cancelRedemption', 'confirmPayment', 'suspendSubscription', 'resumeSubscription', 'terminateSubscription', 'blockCard',
-  'unblockCard', 'blockAndSuspend', 'replaceCard', 'createCashier', 'updateCashier', 'assignBranches', 'enableCashier', 'disableCashier', 'resetPassword',
+const AUDIT_FAMILIES = [
+  { id: 'all', icon: 'audit' },
+  { id: 'plans', icon: 'plans' },
+  { id: 'cards', icon: 'card' },
+  { id: 'subscriptions', icon: 'subscriptions' },
+  { id: 'money', icon: 'payments' },
+  { id: 'staff', icon: 'cashier' },
 ];
+
+const AUDIT_ICON: Record<string, string> = {
+  plans: 'plans',
+  cards: 'card',
+  subscriptions: 'subscriptions',
+  money: 'payments',
+  staff: 'cashier',
+};
+
+const AUDIT_TONE: Record<string, string> = {
+  plans: 'info',
+  cards: 'brand',
+  subscriptions: 'ok',
+  money: 'warn',
+  staff: 'info',
+};
+
+const AUDIT_DANGER = new Set(['terminateSubscription', 'disableCashier', 'cancelRedemption', 'blockCard', 'blockAndSuspend', 'deactivatePlan']);
 
 @Component({
   selector: 'sx-audit-page',
@@ -172,38 +193,53 @@ const AUDIT_OPERATIONS = [
           <sx-icon name="search"></sx-icon>
           <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'audit.search' | t" />
         </label>
-        <div class="sx-field is-inline"><app-pick [options]="operationOptions" [ngModel]="list.filters['operation']" (ngModelChange)="list.setFilter('operation', $event)"></app-pick></div>
       </div>
-      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="detail = $event">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <ng-container *ngSwitchCase="'at'">{{ row.at | sdatetime }}</ng-container>
-            <ng-container *ngSwitchCase="'operation'"><strong>{{ 'audit.op.' + row.operation | t }}</strong></ng-container>
-            <ng-container *ngSwitchCase="'by'">{{ row.performedBy }}</ng-container>
-            <ng-container *ngSwitchCase="'target'">
-              <span *ngIf="row.customerName">{{ row.customerName }}</span>
+      <nav class="sx-pills" aria-label="family">
+        <button *ngFor="let family of families" type="button" class="sx-pill" [class.on]="list.filters['family'] === family.id" (click)="list.setFilter('family', family.id)">
+          <sx-icon [name]="family.icon"></sx-icon>{{ family.id === 'all' ? ('audit.allOperations' | t) : ('audit.family.' + family.id | t) }}
+        </button>
+      </nav>
+
+      <sx-table [list]="list" [cols]="[]">
+        <ng-template #card let-row>
+          <button type="button" class="sx-audit-card" [ngClass]="'tone-' + toneOf(row)" (click)="detail = row">
+            <span class="sx-audit-top">
+              <span class="sx-audit-mark"><sx-icon [name]="iconOf(row)"></sx-icon></span>
+              <b>{{ 'audit.op.' + row.operation | t }}</b>
+              <time>{{ row.at | sdate }}</time>
+            </span>
+            <span class="sx-audit-line" *ngIf="row.customerName || row.cardNumber">
+              <ng-container *ngIf="row.customerName">{{ row.customerName }}</ng-container>
               <code class="sx-code" *ngIf="row.cardNumber">{{ row.cardNumber }}</code>
-              <span *ngIf="!row.customerName && !row.cardNumber">—</span>
-            </ng-container>
-            <ng-container *ngSwitchCase="'scope'">{{ row.merchant | loc }}<small *ngIf="row.branch"> · {{ row.branch | loc }}</small></ng-container>
-            <ng-container *ngSwitchCase="'change'"><span *ngIf="row.previousStatus || row.newStatus">{{ row.previousStatus | statusText }} → {{ row.newStatus | statusText }}</span></ng-container>
-            <ng-container *ngSwitchCase="'reason'"><span class="sx-clamp" [attr.title]="row.reason">{{ row.reason || '—' }}</span></ng-container>
-          </ng-container>
+            </span>
+            <span class="sx-audit-trail" *ngIf="row.previousStatus || row.newStatus">{{ row.previousStatus | statusText }} → {{ row.newStatus | statusText }}</span>
+            <span class="sx-audit-foot">
+              <span>{{ row.performedBy }}</span>
+              <span *ngIf="row.merchant">{{ row.merchant | loc }}</span>
+            </span>
+          </button>
         </ng-template>
       </sx-table>
 
       <sx-modal [open]="!!detail" [title]="detail ? ('audit.op.' + detail.operation | t) : ''" size="md" (closed)="detail = null">
-        <dl class="sx-kv is-grid" *ngIf="detail as e">
-          <div><dt>{{ 'common.dateTime' | t }}</dt><dd>{{ e.at | sdatetime }}</dd></div>
-          <div><dt>{{ 'payments.by' | t }}</dt><dd>{{ e.performedBy }}</dd></div>
-          <div><dt>{{ 'common.merchant' | t }}</dt><dd>{{ e.merchant | loc }}</dd></div>
-          <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ e.branch | loc }}</dd></div>
-          <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ e.customerName || '—' }}</dd></div>
-          <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ e.cardNumber || '—' }}</code></dd></div>
-          <div><dt>{{ 'audit.previous' | t }}</dt><dd>{{ e.previousStatus || '—' }}</dd></div>
-          <div><dt>{{ 'audit.next' | t }}</dt><dd>{{ e.newStatus || '—' }}</dd></div>
-          <div><dt>{{ 'dialog.reason' | t }}</dt><dd>{{ e.reason || '—' }}</dd></div>
-        </dl>
+        <div class="sx-audit-story" *ngIf="detail as e">
+          <header>
+            <span class="sx-audit-mark" [ngClass]="'tone-' + toneOf(e)"><sx-icon [name]="iconOf(e)"></sx-icon></span>
+            <div>
+              <b>{{ 'audit.op.' + e.operation | t }}</b>
+              <small>{{ e.at | sdatetime }}</small>
+            </div>
+          </header>
+          <dl class="sx-kv">
+            <div><dt>{{ 'audit.actor' | t }}</dt><dd>{{ e.performedBy }}</dd></div>
+            <div *ngIf="e.customerName"><dt>{{ 'common.customer' | t }}</dt><dd>{{ e.customerName }}</dd></div>
+            <div *ngIf="e.cardNumber"><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ e.cardNumber }}</code></dd></div>
+            <div *ngIf="e.merchant"><dt>{{ 'common.merchant' | t }}</dt><dd>{{ e.merchant | loc }}</dd></div>
+            <div *ngIf="e.branch"><dt>{{ 'common.branch' | t }}</dt><dd>{{ e.branch | loc }}</dd></div>
+            <div *ngIf="e.previousStatus || e.newStatus"><dt>{{ 'audit.change' | t }}</dt><dd>{{ e.previousStatus | statusText }} → {{ e.newStatus | statusText }}</dd></div>
+            <div *ngIf="e.reason"><dt>{{ 'dialog.reason' | t }}</dt><dd>{{ e.reason }}</dd></div>
+          </dl>
+        </div>
         <div sx-footer><button type="button" class="btn" (click)="detail = null">{{ 'common.close' | t }}</button></div>
       </sx-modal>
     </div>
@@ -211,36 +247,32 @@ const AUDIT_OPERATIONS = [
 })
 export class AuditPageComponent implements OnInit {
   readonly list: PagedList<AuditEntry>;
-  cols: TableCol[] = [];
-  operationOptions: PickOption[] = [];
+  readonly families = AUDIT_FAMILIES;
   detail: AuditEntry | null = null;
 
   constructor(
     private readonly api: SubscriptionsApi,
-    private readonly i18n: I18nService,
+    readonly i18n: I18nService,
     scope: SubScopeService,
     destroyRef: DestroyRef,
   ) {
-    this.list = new PagedList((query) => this.api.audit(query), destroyRef, scope, { merchant: true, branch: true, dates: true }, { operation: 'all' });
-    this.list.pageSize = 20;
+    this.list = new PagedList((query) => this.api.audit(query), destroyRef, scope, { merchant: true, branch: true, dates: true }, { family: 'all' });
+    this.list.pageSize = 10;
   }
 
   ngOnInit(): void {
-    const t = (key: string) => this.i18n.t(key);
-    this.operationOptions = [
-      { value: 'all', label: t('audit.allOperations') },
-      ...AUDIT_OPERATIONS.map((value) => ({ value, label: t(`audit.op.${value}`) })),
-    ];
-    this.cols = [
-      { key: 'at', label: t('common.dateTime'), nowrap: true },
-      { key: 'operation', label: t('common.operation') },
-      { key: 'by', label: t('payments.by'), hide: 'md' },
-      { key: 'target', label: t('audit.target') },
-      { key: 'scope', label: t('audit.scope'), hide: 'lg' },
-      { key: 'change', label: t('audit.change'), hide: 'lg' },
-      { key: 'reason', label: t('dialog.reason'), hide: 'lg' },
-    ];
     this.list.start();
+  }
+
+  iconOf(row: AuditEntry): string {
+    return AUDIT_ICON[auditFamilyOf(row.operation)] ?? 'audit';
+  }
+
+  toneOf(row: AuditEntry): string {
+    if (AUDIT_DANGER.has(row.operation)) {
+      return 'danger';
+    }
+    return AUDIT_TONE[auditFamilyOf(row.operation)] ?? 'mute';
   }
 }
 

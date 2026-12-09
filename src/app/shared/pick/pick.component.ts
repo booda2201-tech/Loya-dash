@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, Input, forwardRef } from '@angular/core';
+import { Component, ElementRef, HostBinding, HostListener, Input, forwardRef } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 
 export interface PickOption {
@@ -24,7 +24,8 @@ export class PickComponent implements ControlValueAccessor {
   @Input() placeholder = 'اختَر';
   @Input() disabled = false;
 
-  open = false;
+  /** Lets global styles lift the surrounding card above its siblings while the list is showing. */
+  @HostBinding('class.is-open') open = false;
   value = '';
   activeIndex = 0;
 

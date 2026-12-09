@@ -12,37 +12,46 @@ import { TableCol } from '../../ui/table.component';
 @Component({
   selector: 'sx-customers-page',
   template: `
-    <div class="sx-page">
+    <div class="sx-page page-blue">
       <!-- Super Admin: every customer linked to a subscription -->
       <ng-container *appCan="'customers.list'">
-        <sx-head [title]="'customers.title' | t" [subtitle]="'customers.subtitle' | t"></sx-head>
-        <div class="sx-filters">
+        <sx-head [title]="'customers.title' | t" [subtitle]="'customers.subtitle' | t" icon="customers" [count]="list.total ? (list.total | snum) : ''"></sx-head>
+
+        <div class="sx-toolbar card"><div class="sx-filters">
           <label class="sx-search">
             <sx-icon name="search"></sx-icon>
             <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'customers.search' | t" />
           </label>
-        </div>
+        </div></div>
+
         <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'customers.readOnly' | t }}</span></div>
-        <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)">
-          <ng-template #cell let-row let-col="col">
-            <ng-container [ngSwitch]="col.key">
-              <ng-container *ngSwitchCase="'name'"><strong>{{ row.name }}</strong></ng-container>
-              <ng-container *ngSwitchCase="'phone'"><span dir="ltr" class="sx-num">{{ row.phone }}</span></ng-container>
-              <ng-container *ngSwitchCase="'merchants'"><span class="sx-tags"><span class="sx-tag" *ngFor="let m of row.merchants">{{ m | loc }}</span></span></ng-container>
-              <ng-container *ngSwitchCase="'subs'">{{ row.subscriptionsCount | snum }}</ng-container>
-              <ng-container *ngSwitchCase="'cards'">{{ row.cardsCount | snum }}</ng-container>
-              <ng-container *ngSwitchCase="'created'">{{ row.createdAt | sdate }}</ng-container>
-            </ng-container>
-          </ng-template>
-          <ng-template #actions let-row>
-            <div class="sx-row-actions"><button type="button" class="btn btn-icon" [attr.title]="'common.view' | t" [attr.aria-label]="'common.view' | t" (click)="open(row)"><sx-icon name="eye"></sx-icon></button></div>
+
+        <sx-table [list]="list" [cols]="cols">
+          <ng-template #card let-row>
+            <article class="sx-rec is-click" tabindex="0" (click)="open(row)" (keydown.enter)="open(row)">
+              <div class="sx-rec-top">
+                <i class="sx-rec-mark" aria-hidden="true">{{ row.name.charAt(0) }}</i>
+                <div class="sx-rec-title"><b>{{ row.name }}</b><small dir="ltr" class="sx-num">{{ row.phone }}</small></div>
+              </div>
+              <dl class="sx-rec-facts">
+                <div><dt>{{ 'customers.subscriptions' | t }}</dt><dd class="sx-num">{{ row.subscriptionsCount | snum }}</dd></div>
+                <div><dt>{{ 'customers.cards' | t }}</dt><dd class="sx-num">{{ row.cardsCount | snum }}</dd></div>
+                <div class="is-wide"><dt>{{ 'common.merchant' | t }}</dt><dd><span class="sx-tags"><span class="sx-tag" *ngFor="let m of row.merchants">{{ m | loc }}</span></span></dd></div>
+              </dl>
+              <footer class="sx-rec-foot">
+                <span>{{ 'common.created' | t }}: {{ row.createdAt | sdate }}</span>
+                <div class="sx-row-actions" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
+                  <button type="button" class="btn btn-icon" [attr.title]="'common.view' | t" [attr.aria-label]="'common.view' | t" (click)="open(row)"><sx-icon name="eye"></sx-icon></button>
+                </div>
+              </footer>
+            </article>
           </ng-template>
         </sx-table>
       </ng-container>
 
       <!-- Cashier: lookup by phone only -->
       <ng-container *appCan="'customers.lookup'">
-        <sx-head [title]="'lookup.title' | t" [subtitle]="'lookup.subtitle' | t"></sx-head>
+        <sx-head [title]="'lookup.title' | t" [subtitle]="'lookup.subtitle' | t" icon="customers"></sx-head>
         <form class="sx-finder card" (ngSubmit)="lookup()" novalidate>
           <label class="sx-field">
             <span>{{ 'lookup.phone' | t }}</span>
