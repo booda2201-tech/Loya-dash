@@ -7,8 +7,6 @@ import { LayoutComponent } from './layout.component';
 import { LoyaMarkComponent } from './loya-mark/loya-mark.component';
 import { PageHeaderComponent } from './page-header/page-header.component';
 import { SidebarComponent } from './sidebar/sidebar.component';
-import { StampSheetComponent } from './stamp-sheet/stamp-sheet.component';
-
 @NgModule({
   declarations: [
     LayoutComponent,
@@ -18,7 +16,6 @@ import { StampSheetComponent } from './stamp-sheet/stamp-sheet.component';
     LoyaMarkComponent,
     IconComponent,
     ModulePageComponent,
-    StampSheetComponent,
   ],
   imports: [SharedModule],
   exports: [
@@ -26,7 +23,6 @@ import { StampSheetComponent } from './stamp-sheet/stamp-sheet.component';
     PageHeaderComponent,
     IconComponent,
     ModulePageComponent,
-    StampSheetComponent,
     LoyaMarkComponent,
   ],
 })

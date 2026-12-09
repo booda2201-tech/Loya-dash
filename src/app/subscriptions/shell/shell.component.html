@@ -16,7 +16,7 @@
         <a
           *ngFor="let item of group.items"
           class="sx-nav-item"
-          [routerLink]="item.path ? ['/subscriptions', item.path] : ['/subscriptions']"
+          [routerLink]="item.external ? [item.path] : item.path ? ['/subscriptions', item.path] : ['/subscriptions']"
           routerLinkActive="is-active"
           [routerLinkActiveOptions]="{ exact: item.exact }"
           [attr.title]="sidebar.collapsed ? (item.label | t) : null"

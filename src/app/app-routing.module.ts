@@ -12,31 +12,20 @@ const routes: Routes = [
     loadChildren: () => import('./features/login/login.module').then((m) => m.LoginModule),
   },
   {
-    // Standalone: own login, own frame, outside the dashboard layout and its AuthGuard.
-    path: 'cashier',
-    loadChildren: () => import('./features/cashier/cashier.module').then((m) => m.CashierModule),
-  },
-  {
-    // Subscription Module: own shell (Super Admin + Cashier), outside the dashboard layout.
+    // The Subscription Module is the main app: its own shell (Super Admin + Cashier), outside the platform layout.
     path: 'subscriptions',
     loadChildren: () => import('./subscriptions/subscriptions.module').then((m) => m.SubscriptionsModule),
   },
+  { path: '', pathMatch: 'full', redirectTo: 'subscriptions' },
   {
+    // Platform administration kept next to the Subscription Module.
     path: '',
     component: LayoutComponent,
     canActivate: [AuthGuard],
     children: [
       {
-        path: '',
-        loadChildren: () => import('./features/dashboard/dashboard.module').then((m) => m.DashboardModule),
-      },
-      {
         path: 'merchants',
         loadChildren: () => import('./features/merchants/merchants.module').then((m) => m.MerchantsModule),
-      },
-      {
-        path: 'loyalty',
-        loadChildren: () => import('./features/loyalty/loyalty.module').then((m) => m.LoyaltyModule),
       },
       {
         path: 'cities',
@@ -60,7 +49,7 @@ const routes: Routes = [
       },
     ],
   },
-  { path: '**', redirectTo: '' },
+  { path: '**', redirectTo: 'subscriptions' },
 ];
 
 @NgModule({

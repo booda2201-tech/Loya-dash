@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Observable, of } from 'rxjs';
-import { addDays, cairoDate } from '../../../core/config/cashier';
+import { addDays, cairoDate } from '../dates';
 import { ApiError, ApiErrorCode, ScopeQuery, SubscriptionsApi, asApiError } from '../api';
 import { I18nService } from '../i18n.service';
 import {

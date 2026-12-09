@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
-import { cairoDate, addDays } from '../../core/config/cashier';
+import { cairoDate, addDays } from './dates';
 import { ScopeQuery } from './api';
 import { SessionProfile } from './models';
 

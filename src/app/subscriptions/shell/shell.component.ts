@@ -120,7 +120,7 @@ export class SubShellComponent implements OnInit, OnDestroy {
 
   leave(): void {
     if (this.auth.isLoggedIn) {
-      void this.router.navigateByUrl('/');
+      this.auth.logout();
       return;
     }
     void this.router.navigateByUrl('/login');

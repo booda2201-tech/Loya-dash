@@ -123,42 +123,6 @@ export interface Community {
   isActive: boolean;
 }
 
-export interface CashierSession {
-  token: string;
-  name: string;
-}
-
-export interface BreakfastMember {
-  cardId: string;
-  name: string;
-  mobile: string;
-  /** yyyy-MM-dd, Cairo calendar day */
-  purchaseDate: string;
-  expiryDate: string;
-  isExpired: boolean;
-}
-
-export interface BreakfastRedemption {
-  id: number;
-  cardId: string;
-  customerName: string;
-  branch: string;
-  /** UTC instant */
-  redeemedAt: string;
-}
-
-export type RedeemRejection = 'NOT_REGISTERED' | 'EXPIRED' | 'ALREADY_USED_TODAY';
-
-export interface RedeemResult {
-  status: 'REDEEMED' | RedeemRejection;
-  cardId: string;
-  customerName: string | null;
-  /** Where this breakfast was recorded, or for ALREADY_USED_TODAY where it was used earlier today */
-  branch: string | null;
-  at: string | null;
-  expiryDate: string | null;
-}
-
 export interface NavItem {
   path: string;
   label: string;

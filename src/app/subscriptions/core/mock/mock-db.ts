@@ -1,4 +1,4 @@
-import { addDays, cairoDate } from '../../../core/config/cashier';
+import { addDays, cairoDate } from '../dates';
 import {
   AuditEntry,
   Branch,
