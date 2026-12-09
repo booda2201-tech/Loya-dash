@@ -169,33 +169,33 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
           <div class="sx-quick">
             <a class="sx-quick-item card" routerLink="/subscriptions/scan">
               <span class="sx-quick-icon"><sx-icon name="scan"></sx-icon></span>
-              <strong>{{ 'nav.scanRedeem' | t }}</strong>
-              <small>{{ 'quick.scan' | t }}</small>
+              <div><strong>{{ 'nav.scanRedeem' | t }}</strong>
+              <small>{{ 'quick.scan' | t }}</small></div>
             </a>
             <a class="sx-quick-item card" routerLink="/subscriptions/activate">
               <span class="sx-quick-icon"><sx-icon name="activate"></sx-icon></span>
-              <strong>{{ 'nav.activate' | t }}</strong>
-              <small>{{ 'quick.activate' | t }}</small>
+              <div><strong>{{ 'nav.activate' | t }}</strong>
+              <small>{{ 'quick.activate' | t }}</small></div>
             </a>
             <a class="sx-quick-item card" routerLink="/subscriptions/renew">
               <span class="sx-quick-icon"><sx-icon name="renew"></sx-icon></span>
-              <strong>{{ 'nav.renew' | t }}</strong>
-              <small>{{ 'quick.renew' | t }}</small>
+              <div><strong>{{ 'nav.renew' | t }}</strong>
+              <small>{{ 'quick.renew' | t }}</small></div>
             </a>
             <a class="sx-quick-item card" routerLink="/subscriptions/digital-payments">
               <span class="sx-quick-icon"><sx-icon name="digital"></sx-icon></span>
-              <strong>{{ 'nav.digital' | t }}</strong>
-              <small>{{ 'quick.digital' | t }}</small>
+              <div><strong>{{ 'nav.digital' | t }}</strong>
+              <small>{{ 'quick.digital' | t }}</small></div>
             </a>
             <a class="sx-quick-item card" routerLink="/subscriptions/customers">
               <span class="sx-quick-icon"><sx-icon name="customers"></sx-icon></span>
-              <strong>{{ 'nav.lookup' | t }}</strong>
-              <small>{{ 'quick.lookup' | t }}</small>
+              <div><strong>{{ 'nav.lookup' | t }}</strong>
+              <small>{{ 'quick.lookup' | t }}</small></div>
             </a>
             <a class="sx-quick-item card" routerLink="/subscriptions/transactions">
               <span class="sx-quick-icon"><sx-icon name="history"></sx-icon></span>
-              <strong>{{ 'nav.transactions' | t }}</strong>
-              <small>{{ 'quick.transactions' | t }}</small>
+              <div><strong>{{ 'nav.transactions' | t }}</strong>
+              <small>{{ 'quick.transactions' | t }}</small></div>
             </a>
           </div>
         </section>

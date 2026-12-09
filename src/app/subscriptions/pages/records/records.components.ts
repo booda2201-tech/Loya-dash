@@ -269,7 +269,7 @@ export class AuditPageComponent implements OnInit {
                 <li *ngFor="let a of row.accounts"><a class="sx-link" [routerLink]="['/subscriptions/customers', a.id]">{{ a.name }}</a> <small>· {{ a.merchant | loc }}</small></li>
               </ul>
             </ng-container>
-            <ng-container *ngSwitchCase="'note'">{{ row.note | loc }}</ng-container>
+            <ng-container *ngSwitchCase="'note'"><span class="sx-clamp">{{ row.note | loc }}</span></ng-container>
             <ng-container *ngSwitchCase="'detected'">{{ row.detectedAt | sdate }}</ng-container>
           </ng-container>
         </ng-template>

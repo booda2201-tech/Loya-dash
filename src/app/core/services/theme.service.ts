@@ -2,6 +2,8 @@ import { ApplicationRef, Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { ThemeMode } from '../models';
 
+const THEME_KEY = 'loya-theme';
+
 export type ThemePoint = { x: number; y: number };
 
 interface ViewTransition {
@@ -49,7 +51,12 @@ export class ThemeService {
   }
 
   private preferred(): ThemeMode {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    // Light is the default; the OS preference is ignored on purpose. Only an explicit choice switches to dark.
+    try {
+      return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
   }
 
   private paint(theme: ThemeMode): void {
@@ -65,6 +72,11 @@ export class ThemeService {
   }
 
   private commit(theme: ThemeMode): void {
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Private mode: the choice just will not survive a reload.
+    }
     this.themeSubject.next(theme);
     this.paint(theme);
     this.app.tick();

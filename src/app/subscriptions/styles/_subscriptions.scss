@@ -311,6 +311,9 @@
 }
 
 .sx-context {
+  // Lifts the merchant / branch dropdown panel above the cards that follow it.
+  position: relative;
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1238,6 +1241,8 @@ textarea.sx-input {
     padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--line);
     vertical-align: middle;
+    // Dates, numbers, names and badges stay on one line; a wide table scrolls sideways inside .sx-scroll.
+    white-space: nowrap;
   }
 
   tbody tr:last-child td {
@@ -2021,7 +2026,17 @@ a.btn {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+}
+
+// The sidebar takes ~16.5rem, so tables hide their lower-priority columns earlier than the viewport suggests.
+@media (max-width: 1500px) {
   .sx-table .hide-lg {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .sx-table .hide-md {
     display: none;
   }
 }
@@ -2074,10 +2089,6 @@ a.btn {
     grid-template-columns: 1fr;
   }
 
-  .sx-table .hide-md {
-    display: none;
-  }
-
   .sx-context-pick {
     min-width: 0;
     width: 100%;
@@ -2089,6 +2100,10 @@ a.btn {
 }
 
 @media (max-width: 600px) {
+  .sx-context-note {
+    display: none;
+  }
+
   .sx-kpis-4,
   .sx-form-grid,
   .sx-form-grid.is-3 {

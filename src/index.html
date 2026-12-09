@@ -12,7 +12,8 @@
         document.documentElement.setAttribute('dir', 'rtl');
         document.documentElement.setAttribute('lang', 'ar');
         try {
-          if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          // Light is the default; dark only when the user picked it.
+          if (localStorage.getItem('loya-theme') === 'dark') {
             document.documentElement.classList.add('dark');
           }
         } catch (e) {}
