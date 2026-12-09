@@ -112,9 +112,10 @@ export interface CompareRow {
       <div class="sx-compare-row" *ngFor="let row of rows">
         <span class="sx-compare-label">{{ row.label }}</span>
         <div class="sx-compare-bars">
-          <div class="sx-bar" *ngFor="let v of row.values">
-            <i [style.width.%]="percent(v.name, v.value)" [style.background]="v.color"></i>
-            <b>{{ v.text }}</b>
+          <div class="sx-bar" *ngFor="let v of row.values" [style.--bar]="v.color">
+            <span class="sx-bar-fill" [style.width.%]="percent(v.name, v.value)" [style.background-color]="v.color">
+              <b>{{ v.text }}</b>
+            </span>
           </div>
         </div>
       </div>
@@ -126,6 +127,7 @@ export class CompareChartComponent {
 
   percent(name: string, value: number): number {
     const peak = Math.max(1, ...this.rows.flatMap((row) => row.values.filter((v) => v.name === name).map((v) => v.value)));
-    return Math.max(2, (value / peak) * 100);
+    if (value <= 0) return 0;
+    return Math.max(6, (value / peak) * 100);
   }
 }

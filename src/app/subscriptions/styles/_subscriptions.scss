@@ -10,7 +10,7 @@
   --sx-mute: #7b7280;
   --sx-brand: var(--primary);
   --sx-pink: #e81770;
-  --sx-blue: #3b82f6;
+  --sx-blue: #2563eb;
   --sx-green: #16a34a;
   --sx-gap: 1rem;
   --sx-radius-sm: 0.8rem;
@@ -23,8 +23,8 @@
   --sx-info: #7fa8ff;
   --sx-mute: #a39aa8;
   --sx-pink: #ff4f8b;
-  --sx-blue: #60a5fa;
-  --sx-green: #34d399;
+  --sx-blue: #3b82f6;
+  --sx-green: #22c55e;
 }
 
 @mixin sx-tone($name, $color) {
@@ -552,16 +552,21 @@
 // One account per row: name on the start side, merchant as a quiet tag.
 .sx-accounts {
   display: grid;
-  gap: 0.35rem;
-  padding-block: 0.2rem;
+  grid-template-columns: max-content max-content;
+  align-items: center;
+  justify-content: start;
+  gap: 0.45rem 0.8rem;
+  padding-block: 0.3rem;
 
+  // Rows share two columns so every name and every tag lines up, whatever its length.
   li {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    display: contents;
   }
 
   .sx-tag {
+    justify-self: start;
+    min-width: 5.2rem;
+    text-align: center;
     background: color-mix(in srgb, var(--ink) 6%, transparent);
     color: var(--muted);
     font-weight: 600;
@@ -1830,24 +1835,29 @@ textarea.sx-input {
 }
 
 .sx-bar {
-  position: relative;
+  --bar: var(--sx-pink);
   display: flex;
   align-items: center;
-  height: 1.5rem;
+  height: 1.55rem;
   border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  background: color-mix(in srgb, var(--bar) 14%, transparent);
 
-  i {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 0;
+  .sx-bar-fill {
+    display: flex;
+    align-items: center;
+    min-width: fit-content;
+    max-width: 100%;
+    height: 100%;
     border-radius: 0.5rem;
   }
 
   b {
-    position: relative;
-    padding-inline: 0.6rem;
+    padding-inline: 0.65rem;
+    color: #fff;
     font-size: 0.74rem;
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
   }
 }
 
