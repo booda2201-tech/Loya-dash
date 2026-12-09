@@ -11,8 +11,6 @@ export interface SubNavItem {
   roles: SubRole[];
   group: string;
   perm?: Permission[];
-  /** Leaves the module for a page of the platform admin (merchants, cities...). `path` is then an absolute URL. */
-  external?: boolean;
 }
 
 export const SUB_NAV: SubNavItem[] = [
@@ -36,17 +34,11 @@ export const SUB_NAV: SubNavItem[] = [
   { path: 'reports', label: 'nav.reports', icon: 'reports', roles: ['superAdmin'], group: 'nav.group.admin' },
   { path: 'audit', label: 'nav.audit', icon: 'audit', roles: ['superAdmin'], group: 'nav.group.admin' },
   { path: 'phone-review', label: 'nav.phoneReview', icon: 'phone', roles: ['superAdmin'], group: 'nav.group.admin' },
-
-  { path: '/merchants', label: 'nav.merchants', icon: 'store', roles: ['superAdmin'], group: 'nav.group.platform', external: true },
-  { path: '/cities', label: 'nav.cities', icon: 'globe', roles: ['superAdmin'], group: 'nav.group.platform', external: true },
-  { path: '/communities', label: 'nav.communities', icon: 'customers', roles: ['superAdmin'], group: 'nav.group.platform', external: true },
-  { path: '/users', label: 'nav.users', icon: 'user', roles: ['superAdmin'], group: 'nav.group.platform', external: true },
-  { path: '/settings', label: 'nav.settings', icon: 'shield', roles: ['superAdmin'], group: 'nav.group.platform', external: true },
 ];
 
 export interface NavGroup {
   label: string;
-  items: { path: string; label: string; icon: string; exact: boolean; external: boolean }[];
+  items: { path: string; label: string; icon: string; exact: boolean }[];
 }
 
 export function navFor(role: SubRole): NavGroup[] {
@@ -62,7 +54,6 @@ export function navFor(role: SubRole): NavGroup[] {
       label: role === 'cashier' && item.cashierLabel ? item.cashierLabel : item.label,
       icon: item.icon,
       exact: !!item.exact,
-      external: !!item.external,
     });
   });
   return groups;

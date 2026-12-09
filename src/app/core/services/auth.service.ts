@@ -15,8 +15,7 @@ import {
   roleFromAuth,
   unwrapOne,
 } from '../api/loya';
-import { NAV_ITEMS } from '../config/navigation';
-import { AuthUser, NavItem, Role } from '../models';
+import { AuthUser, Role } from '../models';
 
 const LEGACY_KEYS = ['loya-session', 'loya-atelier-theme', 'loya-sidebar-collapsed'];
 
@@ -24,7 +23,6 @@ const LEGACY_KEYS = ['loya-session', 'loya-atelier-theme', 'loya-sidebar-collaps
 export class AuthService {
   private readonly userSubject = new BehaviorSubject<AuthUser | null>(null);
   readonly user$ = this.userSubject.asObservable();
-  navItems: NavItem[] = [];
 
   constructor(
     private readonly router: Router,
@@ -253,28 +251,15 @@ export class AuthService {
 
   private setSession(user: AuthUser): void {
     this.userSubject.next(user);
-    this.navItems = this.buildNav(user);
   }
 
   private clear(): void {
     localStorage.removeItem(TOKEN_KEY);
     this.dropLegacyStorage();
     this.userSubject.next(null);
-    this.navItems = [];
   }
 
   private dropLegacyStorage(): void {
     LEGACY_KEYS.forEach((key) => localStorage.removeItem(key));
-  }
-
-  private buildNav(user: AuthUser | null): NavItem[] {
-    const role = user?.role;
-    if (!role) {
-      return [];
-    }
-    return NAV_ITEMS.filter((item) => item.roles.includes(role)).map((item) => ({
-      ...item,
-      label: role === 'merchant' && item.merchantLabel ? item.merchantLabel : item.label,
-    }));
   }
 }

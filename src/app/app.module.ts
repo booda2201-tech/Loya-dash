@@ -5,7 +5,6 @@ import { lastValueFrom } from 'rxjs';
 import { AppRoutingModule } from './app-routing.module';
 import { AppComponent } from './app.component';
 import { AuthInterceptor } from './core/interceptors/auth.interceptor';
-import { LayoutModule } from './core/layout/layout.module';
 import { AuthService } from './core/services/auth.service';
 
 export function restoreSession(auth: AuthService) {
@@ -14,7 +13,7 @@ export function restoreSession(auth: AuthService) {
 
 @NgModule({
   declarations: [AppComponent],
-  imports: [BrowserModule, HttpClientModule, AppRoutingModule, LayoutModule],
+  imports: [BrowserModule, HttpClientModule, AppRoutingModule],
   providers: [
     {
       provide: HTTP_INTERCEPTORS,
