@@ -11,7 +11,7 @@ import { I18nService } from './core/i18n.service';
 import { SubLookupsService } from './core/lookups.service';
 import { SubscriptionsMockApi } from './core/mock/mock-api';
 import { SubOpsService } from './core/ops.service';
-import { LocPipe, MoneyPipe, SDatePipe, SDateTimePipe, SNumPipe, TPipe } from './core/pipes';
+import { LocPipe, MoneyPipe, SDatePipe, SDateTimePipe, SNumPipe, StatusTextPipe, TPipe } from './core/pipes';
 import { SubScopeService } from './core/scope.service';
 import { SubSessionService } from './core/session.service';
 import { ToastService } from './core/toast.service';
@@ -99,6 +99,7 @@ const routes: Routes = [
     ActionMenuComponent,
     // helpers
     TPipe,
+    StatusTextPipe,
     LocPipe,
     SNumPipe,
     MoneyPipe,

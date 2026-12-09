@@ -1,4 +1,5 @@
 import { Pipe, PipeTransform } from '@angular/core';
+import { DICTIONARY } from './i18n.dict';
 import { I18nService } from './i18n.service';
 import { Loc } from './models';
 
@@ -9,6 +10,22 @@ export class TPipe implements PipeTransform {
 
   transform(key: string, params?: Record<string, string | number>): string {
     return this.i18n.t(key, params);
+  }
+}
+
+/** Labels a raw status code (e.g. in an audit trail) when the kind of record it came from is not known. */
+@Pipe({ name: 'statusText', pure: false })
+export class StatusTextPipe implements PipeTransform {
+  private static readonly KINDS = ['card', 'subscription', 'payment', 'redemption', 'assignment'];
+
+  constructor(private readonly i18n: I18nService) {}
+
+  transform(value: string | null | undefined): string {
+    if (!value) {
+      return '—';
+    }
+    const kind = StatusTextPipe.KINDS.find((k) => !!DICTIONARY[`status.${k}.${value}`]);
+    return kind ? this.i18n.t(`status.${kind}.${value}`) : value;
   }
 }
 

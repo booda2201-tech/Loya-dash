@@ -75,8 +75,8 @@ export class StatusBadgeComponent {
         <small>{{ label }}</small>
         <b *ngIf="!loading; else skeleton">{{ value }}</b>
         <ng-template #skeleton><i class="sx-skel sx-skel-num"></i></ng-template>
+        <em *ngIf="hint && !loading">{{ hint }}</em>
       </div>
-      <em *ngIf="hint && !loading">{{ hint }}</em>
     </article>
   `,
 })

@@ -831,8 +831,10 @@
 }
 
 .sx-form-grid {
+  display: grid;
+  gap: 0.9rem;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: end;
+  align-items: start;
 
   &.is-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1552,13 +1554,12 @@ textarea.sx-input {
     }
   }
 
+  // The hint ("within 7 days") sits under the number so it can never overlap the label.
   em {
-    position: absolute;
-    inset-block-start: 0.7rem;
-    inset-inline-end: 1rem;
     color: var(--muted);
     font-size: 0.72rem;
     font-style: normal;
+    line-height: 1.3;
   }
 }
 

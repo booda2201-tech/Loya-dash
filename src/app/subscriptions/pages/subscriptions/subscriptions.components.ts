@@ -257,7 +257,7 @@ type DetailTab = 'overview' | 'periods' | 'payments' | 'redemptions' | 'replacem
                   <div>
                     <b>{{ 'audit.op.' + a.operation | t }}</b>
                     <small>{{ a.at | sdatetime }} · {{ a.performedBy }}</small>
-                    <p *ngIf="a.previousStatus || a.newStatus">{{ a.previousStatus || '—' }} → {{ a.newStatus || '—' }}</p>
+                    <p *ngIf="a.previousStatus || a.newStatus">{{ a.previousStatus | statusText }} → {{ a.newStatus | statusText }}</p>
                     <p *ngIf="a.reason" class="sx-reason">{{ a.reason }}</p>
                   </div>
                 </li>

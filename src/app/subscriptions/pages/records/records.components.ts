@@ -186,7 +186,7 @@ const AUDIT_OPERATIONS = [
               <span *ngIf="!row.customerName && !row.cardNumber">—</span>
             </ng-container>
             <ng-container *ngSwitchCase="'scope'">{{ row.merchant | loc }}<small *ngIf="row.branch"> · {{ row.branch | loc }}</small></ng-container>
-            <ng-container *ngSwitchCase="'change'"><span *ngIf="row.previousStatus || row.newStatus" dir="ltr" class="sx-num">{{ row.previousStatus || '—' }} → {{ row.newStatus || '—' }}</span></ng-container>
+            <ng-container *ngSwitchCase="'change'"><span *ngIf="row.previousStatus || row.newStatus">{{ row.previousStatus | statusText }} → {{ row.newStatus | statusText }}</span></ng-container>
             <ng-container *ngSwitchCase="'reason'"><span class="sx-clamp" [attr.title]="row.reason">{{ row.reason || '—' }}</span></ng-container>
           </ng-container>
         </ng-template>
