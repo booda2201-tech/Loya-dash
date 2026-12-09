@@ -16,7 +16,7 @@ type Step = 1 | 2 | 3 | 4;
 @Component({
   selector: 'sx-renew-page',
   template: `
-    <div class="sx-page">
+    <div class="sx-page is-narrow">
       <sx-head [title]="'renew.title' | t" [subtitle]="'renew.subtitle' | t"></sx-head>
 
       <ol class="sx-steps" aria-label="steps">

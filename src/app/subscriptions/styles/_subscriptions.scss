@@ -65,6 +65,7 @@
 
 // ───────────────────────── shell ─────────────────────────
 .sx-shell {
+  --stage-max: 90rem;
   min-height: 100svh;
   color: var(--ink);
 
@@ -175,7 +176,7 @@
 }
 
 .sx-nav-group {
-  margin: 0.9rem 0.7rem 0.25rem;
+  margin: 1.25rem 0.7rem 0.4rem;
   color: var(--muted);
   font-size: 0.7rem;
   font-weight: 700;
@@ -213,6 +214,20 @@
     background: var(--grad);
     color: #fff;
     box-shadow: var(--glow);
+  }
+
+  // Keyboard focus only, drawn inside the pill so it never looks like a stray frame around the active item.
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -3px;
+  }
+
+  &.is-active:focus-visible {
+    outline-color: #fff;
   }
 }
 
@@ -310,6 +325,14 @@
   font-weight: 800;
 }
 
+.sx-context,
+.sx-ref-error {
+  // Same width and centring as the pages below, so the bar and the content line up on wide screens.
+  width: 100%;
+  max-width: var(--stage-max, 78rem);
+  margin-inline: auto;
+}
+
 .sx-context {
   // Lifts the merchant / branch dropdown panel above the cards that follow it.
   position: relative;
@@ -405,6 +428,11 @@
   max-width: var(--stage-max, 78rem);
   min-width: 0;
   margin-inline: auto;
+
+  // Form-like flows (scan, activate, renew) read better in a narrower column than data tables.
+  &.is-narrow {
+    max-width: 56rem;
+  }
 }
 
 .sx-head {
@@ -1479,10 +1507,23 @@ textarea.sx-input {
 }
 
 // ───────────────────────── KPI / charts / quick actions ─────────────────────────
+// The admin overview shows 12 KPIs: 6, 4, 3 or 2 columns always divide them evenly, so no row is left half empty.
 .sx-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sx-gap);
+
+  @media (min-width: 1000px) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  @media (min-width: 1280px) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  @media (min-width: 1720px) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 
 .sx-kpis-4 {
@@ -2104,6 +2145,7 @@ a.btn {
     display: none;
   }
 
+  .sx-kpis,
   .sx-kpis-4,
   .sx-form-grid,
   .sx-form-grid.is-3 {

@@ -27,7 +27,7 @@ const HEADLINE_TONE: Record<ScanState, string> = {
 @Component({
   selector: 'sx-scan-page',
   template: `
-    <div class="sx-page">
+    <div class="sx-page is-narrow">
       <sx-head [title]="(session.isCashier ? 'scan.titleCashier' : 'scan.title') | t" [subtitle]="(session.isCashier ? 'scan.subtitleCashier' : 'scan.subtitle') | t"></sx-head>
 
       <sx-finder #finder [busy]="loading" (search)="find($event)"></sx-finder>
