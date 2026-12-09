@@ -69,21 +69,17 @@
   min-height: 100svh;
   color: var(--ink);
 
-  p {
+  // :where() keeps these resets at zero specificity so any `.sx-*` class can override them
+  // (a plain `small { color }` here used to beat `.sx-error` and turn validation errors grey).
+  :where(p, h1, h2, h3) {
     margin: 0;
   }
 
-  h1,
-  h2,
-  h3 {
-    margin: 0;
-  }
-
-  small {
+  :where(small) {
     color: var(--muted);
   }
 
-  code {
+  :where(code) {
     font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   }
 }
@@ -109,7 +105,13 @@
     flex-direction: column;
     gap: 0.15rem;
     overflow-y: auto;
-    padding-inline: 0.1rem;
+    // Room for the active pill's glow so the scroll container does not clip it.
+    padding: 0.2rem 0.3rem 0.6rem;
+    scrollbar-width: thin;
+
+    > * {
+      flex-shrink: 0;
+    }
   }
 
   &.is-collapsed {
@@ -175,8 +177,9 @@
   }
 }
 
-.sx-nav-group {
-  margin: 1.25rem 0.7rem 0.4rem;
+// `p.` keeps this above the shell's `p { margin: 0 }` reset, which would otherwise flatten the group spacing.
+.sx-side p.sx-nav-group {
+  margin: 1.1rem 0.7rem 0.35rem;
   color: var(--muted);
   font-size: 0.7rem;
   font-weight: 700;
