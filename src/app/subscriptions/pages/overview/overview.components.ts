@@ -24,6 +24,7 @@ interface Kpi {
   value: string;
   hero?: boolean;
   hint?: string;
+  tone?: 'ok' | 'warn' | 'bad' | 'info' | 'mute' | 'brand';
 }
 
 @Component({
@@ -38,7 +39,7 @@ interface Kpi {
       <ng-container *ngIf="!loader.error">
         <section class="sx-kpis" [attr.aria-busy]="loader.loading">
           <ng-container *ngIf="kpis.length; else skeletonKpis">
-            <sx-stat *ngFor="let kpi of kpis" [label]="kpi.label" [value]="kpi.value" [icon]="kpi.icon" [hero]="!!kpi.hero" [hint]="kpi.hint || ''" [loading]="loader.loading && !loader.data"></sx-stat>
+            <sx-stat *ngFor="let kpi of kpis" [label]="kpi.label" [value]="kpi.value" [icon]="kpi.icon" [hero]="!!kpi.hero" [hint]="kpi.hint || ''" [tone]="kpi.tone || ''" [loading]="loader.loading && !loader.data"></sx-stat>
           </ng-container>
           <ng-template #skeletonKpis>
             <sx-stat *ngFor="let i of placeholders" label="" [loading]="true"></sx-stat>
@@ -111,22 +112,22 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
     const t = (key: string) => this.i18n.t(key);
     const n = (value: number) => this.i18n.num(value);
     this.kpis = [
-      { key: 'rev', label: t('kpi.totalRevenue'), icon: 'payments', value: this.i18n.money(data.totalRevenue), hero: true },
-      { key: 'today', label: t('kpi.todayRevenue'), icon: 'spark', value: this.i18n.money(data.todayRevenue) },
-      { key: 'active', label: t('kpi.active'), icon: 'subscriptions', value: n(data.activeSubscriptions) },
-      { key: 'new', label: t('kpi.new'), icon: 'activate', value: n(data.newSubscriptions) },
-      { key: 'renewed', label: t('kpi.renewed'), icon: 'renew', value: n(data.renewedSubscriptions) },
-      { key: 'expired', label: t('kpi.expired'), icon: 'calendar', value: n(data.expiredSubscriptions) },
-      { key: 'suspended', label: t('kpi.suspended'), icon: 'pause', value: n(data.suspendedSubscriptions) },
-      { key: 'soon', label: t('kpi.expiringSoon'), icon: 'alert', value: n(data.expiringSoon), hint: t('kpi.next7') },
-      { key: 'cards', label: t('kpi.totalCards'), icon: 'card', value: n(data.totalCards) },
-      { key: 'avail', label: t('kpi.availableCards'), icon: 'inbox', value: n(data.availableCards) },
-      { key: 'sold', label: t('kpi.soldCards'), icon: 'tag', value: n(data.soldCards) },
-      { key: 'reds', label: t('kpi.todayRedemptions'), icon: 'redeem', value: n(data.todayRedemptions) },
+      { key: 'rev', label: t('kpi.totalRevenue'), icon: 'payments', value: this.i18n.money(data.totalRevenue), hero: true, tone: 'brand' },
+      { key: 'today', label: t('kpi.todayRevenue'), icon: 'spark', value: this.i18n.money(data.todayRevenue), tone: 'brand' },
+      { key: 'active', label: t('kpi.active'), icon: 'subscriptions', value: n(data.activeSubscriptions), tone: 'ok' },
+      { key: 'new', label: t('kpi.new'), icon: 'activate', value: n(data.newSubscriptions), tone: 'brand' },
+      { key: 'renewed', label: t('kpi.renewed'), icon: 'renew', value: n(data.renewedSubscriptions), tone: 'info' },
+      { key: 'expired', label: t('kpi.expired'), icon: 'calendar', value: n(data.expiredSubscriptions), tone: 'warn' },
+      { key: 'suspended', label: t('kpi.suspended'), icon: 'pause', value: n(data.suspendedSubscriptions), tone: 'mute' },
+      { key: 'soon', label: t('kpi.expiringSoon'), icon: 'alert', value: n(data.expiringSoon), hint: t('kpi.next7'), tone: 'warn' },
+      { key: 'cards', label: t('kpi.totalCards'), icon: 'card', value: n(data.totalCards), tone: 'brand' },
+      { key: 'avail', label: t('kpi.availableCards'), icon: 'inbox', value: n(data.availableCards), tone: 'ok' },
+      { key: 'sold', label: t('kpi.soldCards'), icon: 'tag', value: n(data.soldCards), tone: 'info' },
+      { key: 'reds', label: t('kpi.todayRedemptions'), icon: 'redeem', value: n(data.todayRedemptions), tone: 'ok' },
     ];
     this.labels = data.series.map((point) => this.i18n.dayMonth(point.date));
     this.series = [
-      { name: t('kpi.new'), color: 'var(--primary)', values: data.series.map((point) => point.sales) },
+      { name: t('kpi.new'), color: 'var(--sx-pink)', values: data.series.map((point) => point.sales) },
       { name: t('kpi.renewed'), color: 'var(--sx-blue)', values: data.series.map((point) => point.renewals) },
       { name: t('nav.redemptions'), color: 'var(--sx-green)', values: data.series.map((point) => point.redemptions) },
     ];
@@ -134,14 +135,14 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
     this.merchantRows = data.merchants.map((row) => ({
       label: this.i18n.loc(row.name),
       values: [
-        { name: revenue, color: 'var(--primary)', value: row.revenue, text: this.i18n.money(row.revenue) },
+        { name: revenue, color: 'var(--sx-pink)', value: row.revenue, text: this.i18n.money(row.revenue) },
         { name: t('kpi.active'), color: 'var(--sx-blue)', value: row.subscriptions, text: n(row.subscriptions) },
       ],
     }));
     this.branchRows = data.branches.map((row) => ({
       label: this.i18n.loc(row.name),
       values: [
-        { name: revenue, color: 'var(--primary)', value: row.revenue, text: this.i18n.money(row.revenue) },
+        { name: revenue, color: 'var(--sx-pink)', value: row.revenue, text: this.i18n.money(row.revenue) },
         { name: t('nav.redemptions'), color: 'var(--sx-green)', value: row.redemptions, text: n(row.redemptions) },
       ],
     }));
@@ -158,10 +159,10 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
 
       <ng-container *ngIf="!loader.error">
         <section class="sx-kpis sx-kpis-4">
-          <sx-stat [label]="'cashierOverview.activations' | t" [value]="i18n.num(loader.data?.activations)" icon="activate" [hero]="true" [loading]="loader.loading && !loader.data"></sx-stat>
-          <sx-stat [label]="'cashierOverview.renewals' | t" [value]="i18n.num(loader.data?.renewals)" icon="renew" [loading]="loader.loading && !loader.data"></sx-stat>
-          <sx-stat [label]="'cashierOverview.payments' | t" [value]="i18n.num(loader.data?.confirmedPayments)" icon="digital" [loading]="loader.loading && !loader.data"></sx-stat>
-          <sx-stat [label]="'cashierOverview.redemptions' | t" [value]="i18n.num(loader.data?.redemptions)" icon="redeem" [loading]="loader.loading && !loader.data"></sx-stat>
+          <sx-stat [label]="'cashierOverview.activations' | t" [value]="i18n.num(loader.data?.activations)" icon="activate" [hero]="true" tone="brand" [loading]="loader.loading && !loader.data"></sx-stat>
+          <sx-stat [label]="'cashierOverview.renewals' | t" [value]="i18n.num(loader.data?.renewals)" icon="renew" tone="info" [loading]="loader.loading && !loader.data"></sx-stat>
+          <sx-stat [label]="'cashierOverview.payments' | t" [value]="i18n.num(loader.data?.confirmedPayments)" icon="digital" tone="brand" [loading]="loader.loading && !loader.data"></sx-stat>
+          <sx-stat [label]="'cashierOverview.redemptions' | t" [value]="i18n.num(loader.data?.redemptions)" icon="redeem" tone="ok" [loading]="loader.loading && !loader.data"></sx-stat>
         </section>
 
         <section>

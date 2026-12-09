@@ -31,12 +31,12 @@ const PAD = { left: 34, right: 10, top: 12, bottom: 26 };
             <text *ngFor="let x of xLabels" [attr.x]="x.x" [attr.y]="h - 6" text-anchor="middle">{{ x.text }}</text>
           </g>
           <g *ngFor="let line of lines">
-            <path [attr.d]="line.area" [attr.fill]="line.color" opacity="0.12" />
-            <path [attr.d]="line.path" fill="none" [attr.stroke]="line.color" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+            <path [attr.d]="line.area" [style.fill]="line.color" opacity="0.14" />
+            <path [attr.d]="line.path" fill="none" [style.stroke]="line.color" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
           </g>
           <g *ngIf="hover !== null">
             <line class="cursor" [attr.x1]="xAt(hover)" [attr.x2]="xAt(hover)" [attr.y1]="pad.top" [attr.y2]="h - pad.bottom" />
-            <circle *ngFor="let line of lines" [attr.cx]="xAt(hover)" [attr.cy]="line.ys[hover]" r="3.6" [attr.fill]="line.color" />
+            <circle *ngFor="let line of lines" [attr.cx]="xAt(hover)" [attr.cy]="line.ys[hover]" r="3.6" [style.fill]="line.color" />
           </g>
           <rect *ngFor="let l of labels; let i = index" class="hit" [attr.x]="xAt(i) - step / 2" [attr.y]="0" [attr.width]="step" [attr.height]="h" fill="transparent" (mouseenter)="hover = i" (mouseleave)="hover = null" />
         </svg>

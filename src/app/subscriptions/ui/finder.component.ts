@@ -21,10 +21,13 @@ import { SubSessionService } from '../core/session.service';
       </label>
       <sx-qr-scanner [disabled]="busy" (scanned)="onScanned($event)"></sx-qr-scanner>
       <div class="sx-samples" *ngIf="samples.length">
-        <small>{{ 'scan.samples' | t }}</small>
-        <button type="button" class="chip" *ngFor="let sample of samples" (click)="pick(sample.value)" [disabled]="busy">
-          {{ sample.label | t }} · <code>{{ sample.value }}</code>
-        </button>
+        <small class="sx-samples-title">{{ 'scan.samples' | t }}</small>
+        <div class="sx-samples-list">
+          <button type="button" class="sx-sample" *ngFor="let sample of samples" (click)="pick(sample.value)" [disabled]="busy">
+            <span class="sx-sample-label">{{ sample.label | t }}</span>
+            <code class="sx-sample-code" dir="ltr">{{ sample.value }}</code>
+          </button>
+        </div>
       </div>
     </form>
   `,

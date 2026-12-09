@@ -69,7 +69,7 @@ export class StatusBadgeComponent {
 @Component({
   selector: 'sx-stat',
   template: `
-    <article class="sx-stat card" [class.is-hero]="hero">
+    <article class="sx-stat card" [class.is-hero]="hero" [ngClass]="tone ? 'tone-' + tone : null">
       <span class="sx-stat-icon"><sx-icon [name]="icon"></sx-icon></span>
       <div class="sx-stat-body">
         <small>{{ label }}</small>
@@ -87,6 +87,7 @@ export class StatCardComponent {
   @Input() hint = '';
   @Input() loading = false;
   @Input() hero = false;
+  @Input() tone: Tone | '' = '';
 }
 
 /* ───────────── State (empty / error / forbidden / ...) ───────────── */

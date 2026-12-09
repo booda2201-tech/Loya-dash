@@ -170,10 +170,10 @@ type CustomerTab = 'subscriptions' | 'cards' | 'payments' | 'redemptions';
       <ng-container *ngIf="loader.data as c">
         <sx-head [title]="c.name" [subtitle]="c.phone"></sx-head>
         <section class="sx-kpis sx-kpis-4">
-          <sx-stat [label]="'customers.subscriptions' | t" [value]="i18n.num(c.subscriptionsCount)" icon="subscriptions"></sx-stat>
-          <sx-stat [label]="'customers.cards' | t" [value]="i18n.num(c.cardsCount)" icon="card"></sx-stat>
-          <sx-stat [label]="'nav.payments' | t" [value]="i18n.num(c.payments.length)" icon="payments"></sx-stat>
-          <sx-stat [label]="'nav.redemptions' | t" [value]="i18n.num(c.redemptions.length)" icon="redeem"></sx-stat>
+          <sx-stat [label]="'customers.subscriptions' | t" [value]="i18n.num(c.subscriptionsCount)" icon="subscriptions" tone="ok"></sx-stat>
+          <sx-stat [label]="'customers.cards' | t" [value]="i18n.num(c.cardsCount)" icon="card" tone="brand"></sx-stat>
+          <sx-stat [label]="'nav.payments' | t" [value]="i18n.num(c.payments.length)" icon="payments" tone="info"></sx-stat>
+          <sx-stat [label]="'nav.redemptions' | t" [value]="i18n.num(c.redemptions.length)" icon="redeem" tone="ok"></sx-stat>
         </section>
         <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'customers.readOnly' | t }}</span></div>
 
