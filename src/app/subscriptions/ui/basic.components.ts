@@ -69,13 +69,12 @@ export class StatusBadgeComponent {
 @Component({
   selector: 'sx-stat',
   template: `
-    <article class="sx-stat card" [class.is-hero]="hero" [ngClass]="tone ? 'tone-' + tone : null">
+    <article class="sx-stat card">
       <span class="sx-stat-icon"><sx-icon [name]="icon"></sx-icon></span>
       <div class="sx-stat-body">
-        <small>{{ label }}</small>
+        <small>{{ label }}<ng-container *ngIf="hint && !loading"> · {{ hint }}</ng-container></small>
         <b *ngIf="!loading; else skeleton">{{ value }}</b>
         <ng-template #skeleton><i class="sx-skel sx-skel-num"></i></ng-template>
-        <em *ngIf="hint && !loading">{{ hint }}</em>
       </div>
     </article>
   `,
@@ -86,8 +85,6 @@ export class StatCardComponent {
   @Input() icon = 'overview';
   @Input() hint = '';
   @Input() loading = false;
-  @Input() hero = false;
-  @Input() tone: Tone | '' = '';
 }
 
 /* ───────────── State (empty / error / forbidden / ...) ───────────── */

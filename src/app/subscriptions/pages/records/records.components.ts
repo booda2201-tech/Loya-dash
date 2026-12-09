@@ -259,22 +259,24 @@ export class AuditPageComponent implements OnInit {
         </label>
         <div class="sx-field is-inline"><app-pick [options]="kindOptions" [ngModel]="list.filters['kind']" (ngModelChange)="list.setFilter('kind', $event)"></app-pick></div>
       </div>
-      <sx-table [list]="list" [cols]="cols">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <ng-container *ngSwitchCase="'phone'"><strong dir="ltr" class="sx-num sx-phone">{{ row.phone }}</strong><small class="sx-sub">{{ row.detectedAt | sdate }}</small></ng-container>
-            <ng-container *ngSwitchCase="'kind'"><sx-badge kind="issue" [value]="row.kind"></sx-badge></ng-container>
-            <ng-container *ngSwitchCase="'accounts'">
-              <ul class="sx-plain sx-accounts">
-                <li *ngFor="let a of row.accounts">
-                  <a class="sx-link" [routerLink]="['/subscriptions/customers', a.id]">{{ a.name }}</a>
-                  <span class="sx-tag">{{ a.merchant | loc }}</span>
-                </li>
-              </ul>
-            </ng-container>
-            <ng-container *ngSwitchCase="'note'"><span class="sx-note">{{ row.note | loc }}</span></ng-container>
-            <ng-container *ngSwitchCase="'detected'">{{ row.detectedAt | sdate }}</ng-container>
-          </ng-container>
+      <sx-table [list]="list" [cols]="[]">
+        <ng-template #card let-row>
+          <article class="sx-issue" [ngClass]="'is-' + row.kind">
+            <header class="sx-issue-head">
+              <strong dir="ltr" class="sx-num sx-issue-phone">{{ row.phone }}</strong>
+              <sx-badge kind="issue" [value]="row.kind"></sx-badge>
+            </header>
+            <p class="sx-issue-note">{{ row.note | loc }}</p>
+            <div class="sx-issue-accounts" *ngIf="row.accounts.length">
+              <span class="sx-issue-label">{{ 'phones.accounts' | t }} · {{ row.accounts.length | snum }}</span>
+              <a class="sx-issue-account" *ngFor="let a of row.accounts" [routerLink]="['/subscriptions/customers', a.id]">
+                <i class="sx-issue-avatar" aria-hidden="true">{{ a.name.charAt(0) }}</i>
+                <span class="sx-issue-name">{{ a.name }}</span>
+                <small>{{ a.merchant | loc }}</small>
+              </a>
+            </div>
+            <footer class="sx-issue-foot">{{ 'phones.detected' | t }}: {{ row.detectedAt | sdate }}</footer>
+          </article>
         </ng-template>
       </sx-table>
     </div>
@@ -282,7 +284,6 @@ export class AuditPageComponent implements OnInit {
 })
 export class PhoneReviewPageComponent implements OnInit {
   readonly list: PagedList<PhoneIssue>;
-  cols: TableCol[] = [];
   kindOptions: PickOption[] = [];
 
   constructor(
@@ -298,12 +299,6 @@ export class PhoneReviewPageComponent implements OnInit {
     this.kindOptions = [
       { value: 'all', label: t('phones.allKinds') },
       ...(['conflicting', 'invalid', 'review'] as const).map((value) => ({ value, label: t(`status.issue.${value}`) })),
-    ];
-    this.cols = [
-      { key: 'phone', label: `${t('common.phone')} / ${t('phones.detected')}` },
-      { key: 'kind', label: t('phones.kind') },
-      { key: 'accounts', label: t('phones.accounts') },
-      { key: 'note', label: t('phones.note') },
     ];
     this.list.start();
   }

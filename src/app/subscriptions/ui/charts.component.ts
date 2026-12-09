@@ -31,8 +31,8 @@ const PAD = { left: 34, right: 10, top: 12, bottom: 26 };
             <text *ngFor="let x of xLabels" [attr.x]="x.x" [attr.y]="h - 6" text-anchor="middle">{{ x.text }}</text>
           </g>
           <g *ngFor="let line of lines">
-            <path [attr.d]="line.area" [style.fill]="line.color" opacity="0.14" />
-            <path [attr.d]="line.path" fill="none" [style.stroke]="line.color" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+            <path [attr.d]="line.area" [style.fill]="line.color" opacity="0.1" />
+            <path [attr.d]="line.path" fill="none" [style.stroke]="line.color" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
           </g>
           <g *ngIf="hover !== null">
             <line class="cursor" [attr.x1]="xAt(hover)" [attr.x2]="xAt(hover)" [attr.y1]="pad.top" [attr.y2]="h - pad.bottom" />
@@ -113,7 +113,7 @@ export interface CompareRow {
         <span class="sx-compare-label">{{ row.label }}</span>
         <div class="sx-compare-bars">
           <div class="sx-bar" *ngFor="let v of row.values" [style.--bar]="v.color">
-            <span class="sx-bar-fill" [style.width.%]="percent(v.name, v.value)" [style.background-color]="v.color">
+            <span class="sx-bar-fill" [style.width.%]="percent(v.name, v.value)">
               <b>{{ v.text }}</b>
             </span>
           </div>

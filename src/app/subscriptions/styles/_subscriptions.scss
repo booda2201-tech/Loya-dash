@@ -3,28 +3,28 @@
 // The module reuses the app's global tokens (--primary, --surface, --line, --ink, ...) and `.card`, `.btn`, `.btn-ghost`, `.btn-icon`, `.chip`.
 
 :root {
-  --sx-ok: #12a05c;
-  --sx-warn: #c0730a;
+  --sx-ok: #4e9a72;
+  --sx-warn: #c08a3a;
   --sx-bad: #d92d4b;
-  --sx-info: #2f6bd7;
+  --sx-info: #5a7eb0;
   --sx-mute: #7b7280;
   --sx-brand: var(--primary);
-  --sx-pink: #e81770;
-  --sx-blue: #2563eb;
-  --sx-green: #16a34a;
+  --sx-pink: #c45c7a;
+  --sx-blue: #6d8db8;
+  --sx-green: #5f9d7c;
   --sx-gap: 1rem;
   --sx-radius-sm: 0.8rem;
 }
 
 .dark {
-  --sx-ok: #4ade9a;
-  --sx-warn: #f5b04d;
+  --sx-ok: #7dbe9a;
+  --sx-warn: #e0b36a;
   --sx-bad: #ff8aa0;
-  --sx-info: #7fa8ff;
+  --sx-info: #8eabd4;
   --sx-mute: #a39aa8;
-  --sx-pink: #ff4f8b;
-  --sx-blue: #3b82f6;
-  --sx-green: #22c55e;
+  --sx-pink: #d4a0b4;
+  --sx-blue: #8fa6c9;
+  --sx-green: #86b89d;
 }
 
 @mixin sx-tone($name, $color) {
@@ -110,7 +110,12 @@
     overflow-y: auto;
     // Room for the active pill's glow so the scroll container does not clip it.
     padding: 0.2rem 0.3rem 0.6rem;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
 
     > * {
       flex-shrink: 0;
@@ -538,40 +543,136 @@
   display: block;
 }
 
-// A free-text note that should read as a sentence, not a clipped one-liner.
-.sx-note {
-  display: block;
-  min-width: 14rem;
-  max-width: 24rem;
-  color: var(--ink);
-  font-size: 0.84rem;
-  line-height: 1.55;
-  opacity: 0.78;
-  white-space: normal;
+// ───────────────────────── card layout (sx-table with a #card template) ─────────────────────────
+.sx-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+  gap: 1rem;
+  padding: 1rem;
 }
 
-// One account per row: name on the start side, merchant as a quiet tag.
-.sx-accounts {
+.sx-card-skel {
   display: grid;
-  grid-template-columns: max-content max-content;
+  gap: 0.7rem;
+  padding: 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+
+  .sx-skel {
+    height: 1rem;
+  }
+}
+
+// One phone-number issue: who has it, why it is flagged, and the accounts it touches.
+.sx-issue {
+  --tone: var(--sx-mute);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+  padding: 1.1rem 1.15rem 0.9rem;
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--tone);
+  border-radius: 1.1rem;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+
+  &.is-conflicting {
+    --tone: var(--sx-bad);
+  }
+
+  &.is-invalid {
+    --tone: var(--sx-warn);
+  }
+
+  &.is-review {
+    --tone: var(--sx-info);
+  }
+}
+
+.sx-issue-head {
+  display: flex;
   align-items: center;
-  justify-content: start;
-  gap: 0.45rem 0.8rem;
-  padding-block: 0.3rem;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
 
-  // Rows share two columns so every name and every tag lines up, whatever its length.
-  li {
-    display: contents;
+.sx-issue-phone {
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+}
+
+.sx-issue-note {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+
+.sx-issue-accounts {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.sx-issue-label {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.sx-issue-account {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.8rem;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: var(--ink);
+  transition: background 0.15s ease;
+
+  &:hover {
+    background: var(--primary-soft);
+
+    .sx-issue-name {
+      color: var(--primary);
+    }
   }
 
-  .sx-tag {
-    justify-self: start;
-    min-width: 5.2rem;
-    text-align: center;
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-    color: var(--muted);
-    font-weight: 600;
+  small {
+    flex: none;
+    margin-inline-start: auto;
+    font-size: 0.74rem;
   }
+}
+
+.sx-issue-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 0.8rem;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.sx-issue-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sx-issue-foot {
+  margin-top: auto;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 0.74rem;
 }
 
 .sx-plain {
@@ -1602,10 +1703,12 @@ textarea.sx-input {
 }
 
 // ───────────────────────── KPI / charts / quick actions ─────────────────────────
-// The admin overview shows 12 KPIs: 6, 4, 3 or 2 columns always divide them evenly, so no row is left half empty.
+// Every KPI card is identical: same size, same icon tint, one line per label and value. 12 KPIs divide evenly into
+// 2, 3 or 4 columns, so no row is left half empty.
 .sx-kpis {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: var(--sx-gap);
 
   @media (min-width: 1000px) {
@@ -1615,53 +1718,25 @@ textarea.sx-input {
   @media (min-width: 1280px) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-
-  @media (min-width: 1720px) {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
 }
 
 .sx-kpis-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+// <sx-stat> is the grid item; without block + full height the card inside would only be as tall as its content.
+sx-stat {
+  display: block;
+  min-width: 0;
+}
+
 .sx-stat {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 0.9rem;
+  height: 100%;
+  min-height: 5.25rem;
   padding: 1rem 1.15rem;
-  --stat: var(--sx-pink);
-
-  &.tone-ok { --stat: var(--sx-ok); }
-  &.tone-warn { --stat: var(--sx-warn); }
-  &.tone-bad { --stat: var(--sx-bad); }
-  &.tone-info { --stat: var(--sx-info); }
-  &.tone-mute { --stat: var(--sx-mute); }
-  &.tone-brand { --stat: var(--sx-pink); }
-
-  &.is-hero {
-    background: var(--grad);
-    color: #fff;
-
-    small,
-    em {
-      color: rgba(255, 255, 255, 0.82);
-    }
-
-    .sx-stat-icon {
-      background: rgba(255, 255, 255, 0.2);
-      color: #fff;
-    }
-  }
-
-  // The hint ("within 7 days") sits under the number so it can never overlap the label.
-  em {
-    color: var(--muted);
-    font-size: 0.72rem;
-    font-style: normal;
-    line-height: 1.3;
-  }
 }
 
 .sx-stat-icon {
@@ -1671,15 +1746,23 @@ textarea.sx-input {
   width: 2.9rem;
   height: 2.9rem;
   border-radius: 1rem;
-  background: color-mix(in srgb, var(--stat) 16%, transparent);
-  color: var(--stat);
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .sx-stat-body {
   display: grid;
   min-width: 0;
 
+  small,
+  b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   small {
+    color: var(--muted);
     font-size: 0.78rem;
     font-weight: 700;
   }
@@ -1691,7 +1774,6 @@ textarea.sx-input {
     line-height: 1.3;
   }
 }
-
 .sx-quick {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
@@ -1841,7 +1923,7 @@ textarea.sx-input {
   align-items: center;
   height: 1.55rem;
   border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--bar) 14%, transparent);
+  background: color-mix(in srgb, var(--bar) 12%, var(--paper));
 
   .sx-bar-fill {
     display: flex;
@@ -1850,15 +1932,28 @@ textarea.sx-input {
     max-width: 100%;
     height: 100%;
     border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--bar) 34%, #fff);
   }
 
   b {
     padding-inline: 0.65rem;
-    color: #fff;
+    color: color-mix(in srgb, var(--bar) 58%, #24151c);
     font-size: 0.74rem;
     font-weight: 800;
     line-height: 1;
     white-space: nowrap;
+  }
+}
+
+.dark .sx-bar {
+  background: color-mix(in srgb, var(--bar) 16%, transparent);
+
+  .sx-bar-fill {
+    background: color-mix(in srgb, var(--bar) 36%, #1a161e);
+  }
+
+  b {
+    color: color-mix(in srgb, var(--bar) 28%, #f4f1f5);
   }
 }
 

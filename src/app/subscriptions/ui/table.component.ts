@@ -19,8 +19,20 @@ export interface TableCol {
 @Component({
   selector: 'sx-table',
   template: `
-    <div class="sx-table-card card" [class.is-busy]="list.loading && list.items.length > 0">
-      <div class="sx-scroll" *ngIf="!list.error && !list.empty">
+    <div class="sx-table-card card" [class.is-busy]="list.loading && list.items.length > 0" [class.is-cards]="!!cardTpl">
+      <!-- Card layout: for records that read better as a small profile than as a row (supply a #card template). -->
+      <div class="sx-cards" *ngIf="cardTpl && !list.error && !list.empty">
+        <ng-container *ngIf="list.loading && !list.items.length">
+          <div class="sx-card-skel" *ngFor="let row of skeletonCards" aria-hidden="true">
+            <i class="sx-skel"></i><i class="sx-skel"></i><i class="sx-skel sx-skel-short"></i>
+          </div>
+        </ng-container>
+        <ng-container *ngFor="let row of list.items; trackBy: track">
+          <ng-container [ngTemplateOutlet]="cardTpl" [ngTemplateOutletContext]="{ $implicit: row }"></ng-container>
+        </ng-container>
+      </div>
+
+      <div class="sx-scroll" *ngIf="!cardTpl && !list.error && !list.empty">
         <table class="sx-table">
           <thead>
             <tr>
@@ -83,8 +95,11 @@ export class DataTableComponent {
   @ContentChild('cell') cellTpl?: TemplateRef<any>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   @ContentChild('actions') actionsTpl?: TemplateRef<any>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  @ContentChild('card') cardTpl?: TemplateRef<any>;
 
   readonly skeletonRows = [1, 2, 3, 4, 5, 6];
+  readonly skeletonCards = [1, 2, 3, 4];
   readonly sizes: PickOption[] = ['10', '20', '50'].map((value) => ({ value, label: value }));
 
   constructor(readonly i18n: I18nService) {}
