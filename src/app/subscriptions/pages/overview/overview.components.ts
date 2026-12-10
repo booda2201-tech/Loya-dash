@@ -35,7 +35,25 @@ interface Kpi {
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
 
       <ng-container *ngIf="!loader.error">
-        <section class="sx-kpis" [attr.aria-busy]="loader.loading">
+        <!-- Phones only: the revenue headline as a digital loyalty pass. The first two KPIs live here, the other ten form the bento. -->
+        <section class="sx-pass" [attr.aria-busy]="loader.loading">
+          <div class="sx-pass-top">
+            <span class="sx-pass-brand"><i>ل</i>{{ 'brand.name' | t }}</span>
+            <span class="sx-pass-tag">{{ 'pass.title' | t }}</span>
+          </div>
+          <div class="sx-pass-main">
+            <small>{{ 'kpi.totalRevenue' | t }}</small>
+            <strong class="sx-pass-amount" *ngIf="kpis.length; else passSkel">{{ kpis[0].value }}</strong>
+            <ng-template #passSkel><i class="sx-skel sx-pass-skel"></i></ng-template>
+          </div>
+          <div class="sx-pass-foot">
+            <div><small>{{ 'kpi.todayRevenue' | t }}</small><b>{{ kpis.length ? kpis[1].value : '—' }}</b></div>
+            <div><small>{{ 'kpi.active' | t }}</small><b>{{ kpis.length ? kpis[2].value : '—' }}</b></div>
+            <span class="sx-pass-chip" aria-hidden="true"></span>
+          </div>
+        </section>
+
+        <section class="sx-kpis sx-bento has-wide" [attr.aria-busy]="loader.loading">
           <ng-container *ngIf="kpis.length; else skeletonKpis">
             <sx-stat *ngFor="let kpi of kpis" [label]="kpi.label" [value]="kpi.value" [icon]="kpi.icon" [hint]="kpi.hint || ''" [loading]="loader.loading && !loader.data"></sx-stat>
           </ng-container>
@@ -156,7 +174,25 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
 
       <ng-container *ngIf="!loader.error">
-        <section class="sx-kpis sx-kpis-4">
+        <!-- Phones only: today's activity as a digital loyalty pass. -->
+        <section class="sx-pass" [attr.aria-busy]="loader.loading">
+          <div class="sx-pass-top">
+            <span class="sx-pass-brand"><i>ل</i>{{ 'brand.name' | t }}</span>
+            <span class="sx-pass-tag">{{ 'pass.title' | t }}</span>
+          </div>
+          <div class="sx-pass-main">
+            <small>{{ 'pass.opsToday' | t }}</small>
+            <strong class="sx-pass-amount" *ngIf="loader.data as d; else passSkel">{{ i18n.num(d.activations + d.renewals + d.confirmedPayments + d.redemptions) }}</strong>
+            <ng-template #passSkel><i class="sx-skel sx-pass-skel"></i></ng-template>
+          </div>
+          <div class="sx-pass-foot">
+            <div><small>{{ 'common.merchant' | t }}</small><b>{{ loader.data ? (loader.data.merchant | loc) : '—' }}</b></div>
+            <div><small>{{ 'common.branch' | t }}</small><b>{{ loader.data?.branches?.length ? (loader.data!.branches[0].name | loc) : '—' }}</b></div>
+            <span class="sx-pass-chip" aria-hidden="true"></span>
+          </div>
+        </section>
+
+        <section class="sx-kpis sx-kpis-4 sx-bento">
           <sx-stat [label]="'cashierOverview.activations' | t" [value]="i18n.num(loader.data?.activations)" icon="activate" [loading]="loader.loading && !loader.data"></sx-stat>
           <sx-stat [label]="'cashierOverview.renewals' | t" [value]="i18n.num(loader.data?.renewals)" icon="renew" [loading]="loader.loading && !loader.data"></sx-stat>
           <sx-stat [label]="'cashierOverview.payments' | t" [value]="i18n.num(loader.data?.confirmedPayments)" icon="digital" [loading]="loader.loading && !loader.data"></sx-stat>

@@ -37,9 +37,44 @@ export const SUB_NAV: SubNavItem[] = [
   { path: 'phone-review', label: 'nav.phoneReview', icon: 'phone', roles: ['superAdmin'], group: 'nav.group.admin' },
 ];
 
+export interface NavLink {
+  path: string;
+  label: string;
+  icon: string;
+  exact: boolean;
+}
+
 export interface NavGroup {
   label: string;
-  items: { path: string; label: string; icon: string; exact: boolean }[];
+  items: NavLink[];
+}
+
+/** Pages pinned to the mobile dock. The scan orb sits beside it and "More" opens everything else. */
+const MOBILE_TABS: Record<SubRole, string[]> = {
+  superAdmin: ['', 'subscriptions', 'customers'],
+  cashier: ['', 'customers', 'transactions'],
+};
+
+/** Path of the page behind the bar's centre button. */
+export const MOBILE_SCAN_PATH = 'scan';
+
+export interface MobileNav {
+  /** Tabs of the floating dock, in order ("More" is appended by the shell). */
+  tabs: NavLink[];
+  /** The page behind the glowing scan orb next to the dock. */
+  scan: NavLink | null;
+  /** Paths that are top-level on mobile: they show the app logo instead of a back button. */
+  roots: string[];
+}
+
+export function mobileNavFor(role: SubRole): MobileNav {
+  const all = navFor(role).reduce<NavLink[]>((list, group) => list.concat(group.items), []);
+  const tabs = MOBILE_TABS[role].map((path) => all.find((item) => item.path === path)).filter((item): item is NavLink => !!item);
+  return {
+    tabs,
+    scan: all.find((item) => item.path === MOBILE_SCAN_PATH) ?? null,
+    roots: [...MOBILE_TABS[role], MOBILE_SCAN_PATH],
+  };
 }
 
 export function navFor(role: SubRole): NavGroup[] {

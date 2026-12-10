@@ -1,4 +1,5 @@
-import { Component, DestroyRef, OnDestroy, OnInit } from '@angular/core';
+import { Location } from '@angular/common';
+import { Component, DestroyRef, HostListener, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs/operators';
@@ -12,7 +13,7 @@ import { SubLookupsService } from '../core/lookups.service';
 import { SubRole } from '../core/models';
 import { SubScopeService } from '../core/scope.service';
 import { SubSessionService } from '../core/session.service';
-import { NavGroup, navFor } from './nav';
+import { MobileNav, NavGroup, mobileNavFor, navFor } from './nav';
 
 @Component({
   selector: 'sx-shell',
@@ -28,6 +29,15 @@ export class SubShellComponent implements OnInit, OnDestroy {
   rebuilding = false;
   switching = false;
 
+  // ── Mobile app shell (< 768px): editorial header, floating dock, scan orb and the "More" drawer ──
+  mobile: MobileNav = { tabs: [], scan: null, roots: [] };
+  moreOpen = false;
+  /** True once the page has scrolled past the large title: the header collapses into a compact glass bar. */
+  scrolled = false;
+  showBack = false;
+  /** Navigations since the shell opened: more than one means there is an in-app page to go back to. */
+  private navigations = 0;
+
   constructor(
     readonly i18n: I18nService,
     readonly session: SubSessionService,
@@ -38,6 +48,8 @@ export class SubShellComponent implements OnInit, OnDestroy {
     private readonly auth: AuthService,
     private readonly router: Router,
     private readonly route: ActivatedRoute,
+    private readonly location: Location,
+    private readonly zone: NgZone,
     destroyRef: DestroyRef,
   ) {
     this.router.events
@@ -46,8 +58,14 @@ export class SubShellComponent implements OnInit, OnDestroy {
         takeUntilDestroyed(destroyRef),
       )
       .subscribe(() => {
+        this.navigations++;
         this.readTitle();
+        this.readBack();
         this.sidebar.setMobileOpen(false);
+        this.setMore(false);
+        if (this.isPhone) {
+          window.scrollTo(0, 0);
+        }
       });
   }
 
@@ -70,13 +88,53 @@ export class SubShellComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.i18n.apply();
-    this.groups = navFor(this.session.role);
+    this.buildNav();
     this.readTitle();
+    this.readBack();
     this.loadReference();
+    // Scroll events fire constantly: listen outside Angular and only re-enter the zone when the state flips.
+    this.zone.runOutsideAngular(() => window.addEventListener('scroll', this.onScroll, { passive: true }));
+    this.onScroll();
   }
 
   ngOnDestroy(): void {
+    window.removeEventListener('scroll', this.onScroll);
+    this.setMore(false);
     this.i18n.release();
+  }
+
+  private get isPhone(): boolean {
+    return window.matchMedia('(max-width: 767.98px)').matches;
+  }
+
+  private readonly onScroll = (): void => {
+    const scrolled = window.scrollY > 56;
+    if (scrolled !== this.scrolled) {
+      this.zone.run(() => (this.scrolled = scrolled));
+    }
+  };
+
+  setMore(open: boolean): void {
+    this.moreOpen = open;
+    // The page behind the sheet must not scroll while it is open.
+    document.documentElement.classList.toggle('sx-no-scroll', open);
+  }
+
+  @HostListener('document:keydown.escape')
+  closeMore(): void {
+    if (this.moreOpen) {
+      this.setMore(false);
+    }
+  }
+
+  /** Back arrow of the mobile app bar: the previous in-app page, or the parent list when the page was opened directly. */
+  goBack(): void {
+    if (this.navigations > 1) {
+      this.location.back();
+      return;
+    }
+    const parent = this.router.url.split(/[?#]/)[0].split('/').filter(Boolean).slice(0, -1);
+    void this.router.navigateByUrl(parent.length > 1 ? '/' + parent.join('/') : '/subscriptions');
   }
 
   toggleLang(): void {
@@ -99,7 +157,7 @@ export class SubShellComponent implements OnInit, OnDestroy {
     this.session.load().subscribe({
       next: (profile) => {
         this.scope.init(profile);
-        this.groups = navFor(role);
+        this.buildNav(role);
         this.loadReference();
         this.rebuilding = true;
         // Two change-detection passes are needed so the outlet is really torn down and rebuilt for the new role.
@@ -136,8 +194,14 @@ export class SubShellComponent implements OnInit, OnDestroy {
 
   private rebuild(): void {
     this.rebuilding = true;
-    this.groups = navFor(this.session.role);
+    this.buildNav();
     setTimeout(() => (this.rebuilding = false));
+  }
+
+  private buildNav(role: SubRole = this.session.role): void {
+    this.groups = navFor(role);
+    this.mobile = mobileNavFor(role);
+    this.readBack();
   }
 
   private loadReference(): void {
@@ -154,6 +218,12 @@ export class SubShellComponent implements OnInit, OnDestroy {
   private buildOptions(): void {
     this.merchantOptions = this.lookups.merchantOptions(true);
     this.branchOptions = this.lookups.branchOptions('all', false);
+  }
+
+  /** A back arrow is shown on detail pages and on pages reached from the "More" sheet, not on the tab roots. */
+  private readBack(): void {
+    const segments = this.router.url.split(/[?#]/)[0].split('/').filter(Boolean).slice(1);
+    this.showBack = segments.length > 1 || (segments.length === 1 && !this.mobile.roots.includes(segments[0]));
   }
 
   private readTitle(): void {

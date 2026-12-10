@@ -100,7 +100,7 @@ export class DataTableComponent {
 
   readonly skeletonRows = [1, 2, 3, 4, 5, 6];
   readonly skeletonCards = [1, 2, 3, 4];
-  readonly sizes: PickOption[] = ['10', '20', '50'].map((value) => ({ value, label: value }));
+  readonly sizes: PickOption[] = ['12', '24', '48'].map((value) => ({ value, label: value }));
 
   constructor(readonly i18n: I18nService) {}
 

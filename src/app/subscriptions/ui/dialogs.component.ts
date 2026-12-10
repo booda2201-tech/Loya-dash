@@ -11,7 +11,8 @@ import { ToastService } from '../core/toast.service';
         <div class="sx-backdrop" (click)="dialog.cancel()"></div>
 
         <!-- Confirmation with optional reason / fields -->
-        <form *ngIf="asConfirm(state) as c" class="sx-modal card size-md" role="alertdialog" aria-modal="true" (ngSubmit)="dialog.submit()" #form="ngForm" novalidate>
+        <form *ngIf="asConfirm(state) as c" class="sx-modal card size-md" sxSheetDrag role="alertdialog" aria-modal="true" (ngSubmit)="dialog.submit()" #form="ngForm" novalidate>
+          <span class="sx-grip" aria-hidden="true"></span>
           <header>
             <span class="sx-dialog-icon" [ngClass]="'tone-' + (c.options.tone || 'default')"><sx-icon [name]="c.options.tone === 'danger' ? 'alert' : c.options.tone === 'warn' ? 'alert' : 'info'"></sx-icon></span>
             <h2>{{ c.options.title }}</h2>
@@ -61,7 +62,8 @@ import { ToastService } from '../core/toast.service';
         </form>
 
         <!-- One-time secret (temporary password) -->
-        <section *ngIf="asSecret(state) as s" class="sx-modal card size-md" role="alertdialog" aria-modal="true">
+        <section *ngIf="asSecret(state) as s" class="sx-modal card size-md" sxSheetDrag role="alertdialog" aria-modal="true">
+          <span class="sx-grip" aria-hidden="true"></span>
           <header>
             <span class="sx-dialog-icon tone-warn"><sx-icon name="key"></sx-icon></span>
             <h2>{{ s.title }}</h2>

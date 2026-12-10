@@ -100,6 +100,9 @@ export const DICTIONARY: Record<string, [string, string]> = {
   'nav.reports': ['التقارير', 'Reports'],
   'nav.audit': ['سجل العمليات', 'Audit logs'],
   'nav.phoneReview': ['مراجعة الأرقام', 'Phone review'],
+  'nav.more': ['المزيد', 'More'],
+  'pass.title': ['بطاقة الولاء الرقمية', 'Digital loyalty pass'],
+  'pass.opsToday': ['عمليات اليوم', 'Operations today'],
 
   // ───────────── scope / preview ─────────────
   'scope.title': ['نطاق العمل', 'Working scope'],

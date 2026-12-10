@@ -3645,8 +3645,15 @@ a.btn {
     font-size: 1.3rem;
   }
 
+  // Stacked: the 14rem flex-basis meant for the row layout would otherwise become the field's height.
   .sx-finder-row {
     flex-direction: column;
+
+    .sx-input,
+    .btn {
+      flex: none;
+      width: 100%;
+    }
   }
 
   .sx-compare-row {

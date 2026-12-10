@@ -863,3 +863,157 @@ a {
 @import "app/subscriptions/styles/records";
 @import "app/subscriptions/styles/subscriptions";
 
+// Mobile app shell (< 768px). Desktop and tablet layouts are untouched: every rule below sits inside a max-width media query.
+@import "app/subscriptions/styles/mobile-shell";
+@import "app/subscriptions/styles/mobile-data";
+@import "app/subscriptions/styles/mobile-home";
+
+// ───────────────────────── Native feel on phones (< 768px) ─────────────────────────
+// Controls behave like app controls: not selectable, no grey tap flash, at least 44px to hit, and a soft press.
+// Text fields and content stay selectable.
+@include sx-mobile {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  // Keeps a drag at the end of a list from chaining into the browser's pull-to-refresh / back gesture.
+  body {
+    overscroll-behavior-y: contain;
+  }
+
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  summary,
+  label,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='option'],
+  .btn,
+  .chip,
+  .sx-pill,
+  .sx-tab,
+  .sx-dock,
+  .sx-orb,
+  .sx-glassbar,
+  .sx-editorial,
+  .sx-sheet,
+  .sx-grip {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    // No 300ms delay and no double-tap zoom on controls.
+    touch-action: manipulation;
+  }
+
+  // Declared after the rule above: a field inside a label or a sheet must stay editable.
+  input,
+  textarea,
+  [contenteditable] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  // 44px minimum hit area.
+  .btn,
+  .chip,
+  .sx-pill,
+  .sx-seg button,
+  .sx-tabs button,
+  .sx-check,
+  .sx-sample,
+  .sx-cardrow,
+  .sx-report-tile,
+  .sx-menu-trigger,
+  .sx-input,
+  .sx-search input,
+  .form-card input:not([type='checkbox']),
+  .form-card .check {
+    min-height: var(--tap);
+  }
+
+  // 16px stops iOS from zooming the page when a field is focused.
+  input:not([type='checkbox']):not([type='radio']),
+  textarea {
+    font-size: 16px;
+  }
+
+  // Tactile press: controls and interactive cards sink slightly under the finger and spring back.
+  // (.sx-tab, .sx-orb and .sx-sheet-item carry their own, longer transitions; they only get the :active state below.)
+  .btn,
+  .chip,
+  .sx-pill,
+  .sx-check,
+  .sx-sample,
+  .sx-cardrow,
+  .sx-report-tile,
+  .sx-seg button,
+  .sx-tabs button,
+  .sx-round,
+  .sx-acct,
+  .sx-quick-item,
+  .sx-audit-card,
+  .sx-issue-account,
+  .sx-rec.is-click:not(.has-menu) {
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .btn,
+  .chip,
+  .sx-pill,
+  .sx-check,
+  .sx-sample,
+  .sx-cardrow,
+  .sx-report-tile,
+  .sx-seg button,
+  .sx-tabs button,
+  .sx-round,
+  .sx-acct,
+  .sx-tab,
+  .sx-sheet-item,
+  .sx-quick-item,
+  .sx-audit-card,
+  .sx-issue-account,
+  .sx-rec.is-click:not(.has-menu) {
+    &:active:not(:disabled):not(:has(button:active, a:active)) {
+      transform: scale(0.96);
+    }
+  }
+
+  .sx-orb:active {
+    transform: scale(0.92);
+    transition-duration: 0.2s;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+}
+
+@media (max-width: 767.98px) and (prefers-reduced-motion: reduce) {
+  .btn:active,
+  .chip:active,
+  .sx-pill:active,
+  .sx-check:active,
+  .sx-sample:active,
+  .sx-cardrow:active,
+  .sx-report-tile:active,
+  .sx-seg button:active,
+  .sx-tabs button:active,
+  .sx-round:active,
+  .sx-acct:active,
+  .sx-tab:active,
+  .sx-sheet-item:active,
+  .sx-quick-item:active,
+  .sx-orb:active {
+    transform: none;
+  }
+}
+

@@ -1,0 +1,764 @@
+// ───────────────────────── Mobile app shell (< 768px) ─────────────────────────
+// Phones get a wallet-style app, not a dashboard:
+//   • Ambient aurora behind frosted glass cards (the same --aur-* colours the desktop body already uses).
+//   • An editorial header: a big page title and an account capsule that collapses into a glass bar on scroll.
+//   • A floating glass pill dock (the active tab widens into a pill) and a separate glowing scan orb.
+//   • Bottom drawers with a spring.
+// Every rule lives inside `sx-mobile`, so tablets and desktops keep the existing layout untouched.
+//
+// Imported after _subscriptions.scss so these rules win over the ≤900px drawer rules at equal specificity.
+// Logical properties only (inset-inline, padding-inline, ...): Arabic (RTL) and English (LTR) share one set of rules.
+
+$sx-mobile-max: 767.98px;
+
+@mixin sx-mobile {
+  @media (max-width: $sx-mobile-max) {
+    @content;
+  }
+}
+
+:root {
+  --dock-h: 3.55rem;
+  --orb: 3.55rem;
+  // Gap between the floating chrome and the screen edge.
+  --float: 1rem;
+  // Minimum touch target.
+  --tap: 2.75rem;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  // Ease-out used by presses, tab pills and entrances; --spring is the settle with a slight overshoot used by drawers.
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(0, 0.18 4%, 0.52 9%, 0.8 14%, 0.98 20%, 1.045 26%, 1.05 30%, 1.03 36%, 1.008 44%, 0.998 54%, 1.002 66%, 1);
+  }
+}
+
+@keyframes sx-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+}
+
+@keyframes sx-aurora {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+
+  to {
+    transform: translate3d(-4%, 3%, 0) scale(1.08);
+  }
+}
+
+@keyframes sx-orb-pulse {
+  0% {
+    box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--primary) 70%, transparent), 0 0 0 0 color-mix(in srgb, var(--primary) 40%, transparent);
+  }
+
+  70%,
+  100% {
+    box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--primary) 70%, transparent), 0 0 0 1rem color-mix(in srgb, var(--primary) 0%, transparent);
+  }
+}
+
+@keyframes sx-live-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sx-ok) 60%, transparent);
+  }
+
+  80%,
+  100% {
+    box-shadow: 0 0 0 0.45rem transparent;
+  }
+}
+
+// Mobile-only chrome stays out of the desktop layout entirely.
+.sx-editorial,
+.sx-glassbar,
+.sx-dock,
+.sx-orb,
+.sx-sheet,
+.sx-sheet-backdrop,
+.sx-menu-backdrop,
+.sx-grip,
+.sx-pass {
+  display: none;
+}
+
+@include sx-mobile {
+  // ───────────── frame ─────────────
+  .sx-side,
+  .sx-side-backdrop,
+  .sx-top {
+    display: none;
+  }
+
+  .sx-workspace,
+  .sx-workspace.is-collapsed {
+    gap: 0.9rem;
+    padding: 0 1rem calc(var(--dock-h) + var(--float) + var(--safe-bottom) + 1.75rem);
+  }
+
+  // Ambient aurora: three soft lights behind the glass. Fixed, so they stay put while the cards scroll over them.
+  .sx-shell::before {
+    content: '';
+    position: fixed;
+    inset: -12% -25%;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(44% 30% at 80% 10%, var(--aur-a), transparent 72%),
+      radial-gradient(40% 30% at 12% 42%, var(--aur-b), transparent 72%),
+      radial-gradient(48% 32% at 72% 90%, var(--aur-c), transparent 72%);
+    animation: sx-aurora 26s ease-in-out infinite alternate;
+  }
+
+  // Glass cards let a little more of the aurora through.
+  .sx-shell .card {
+    background: color-mix(in srgb, var(--surface) 76%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(1.6);
+    backdrop-filter: blur(22px) saturate(1.6);
+  }
+
+  // Scope strip (merchant / branch): one control per line, easy to hit with a thumb.
+  .sx-context {
+    gap: 0.5rem 1rem;
+    padding: 0.6rem 0.9rem;
+    border-radius: 1.4rem;
+  }
+
+  .sx-context-item,
+  .sx-preview {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .sx-context-pick {
+    flex: 1;
+  }
+
+  // The back arrow lives in the header.
+  .sx-back {
+    display: none;
+  }
+
+  .sx-head-mark {
+    display: none;
+  }
+
+  // The big title above is the page title: the page header only stays when it has something else to say.
+  .sx-head-title {
+    display: none;
+  }
+
+  .sx-head {
+    display: none;
+    align-items: stretch;
+  }
+
+  .sx-head:has(.sx-head-count, .sx-head-text p, .sx-head-actions > *) {
+    display: flex;
+  }
+
+  .sx-head-actions {
+    width: 100%;
+
+    .btn {
+      flex: 1 1 auto;
+    }
+  }
+
+  .sx-tabs {
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  // Toasts float above the dock.
+  .sx-toasts {
+    inset-inline: 1rem;
+    inset-block-end: calc(var(--dock-h) + var(--float) + var(--safe-bottom) + 0.75rem);
+    width: auto;
+  }
+
+  html.sx-no-scroll {
+    overflow: hidden;
+  }
+
+  // ───────────── editorial header ─────────────
+  .sx-editorial {
+    display: block;
+    margin-inline: -1rem;
+    padding: calc(var(--safe-top) + 0.7rem) 1rem 0.2rem;
+  }
+
+  .sx-editorial-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: var(--tap);
+  }
+
+  .sx-editorial-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    margin-inline-start: auto;
+  }
+
+  .sx-editorial-title {
+    margin: 1rem 0 0.2rem;
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+
+  // Round glass button (back, theme, close).
+  .sx-round {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--tap);
+    height: var(--tap);
+    padding: 0;
+    border: 1px solid var(--hi);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+    box-shadow: var(--shadow);
+    color: var(--ink);
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(16px) saturate(1.6);
+    backdrop-filter: blur(16px) saturate(1.6);
+
+    &.is-sm {
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  .sx-brandmark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 0.95rem;
+    background: var(--grad);
+    box-shadow: var(--glow);
+    color: #fff;
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+    font-weight: 800;
+
+    &.is-sm {
+      width: 2.2rem;
+      height: 2.2rem;
+      margin-inline: 0.3rem;
+      border-radius: 0.8rem;
+      font-size: 1.1rem;
+    }
+  }
+
+  // Account / status capsule.
+  .sx-acct {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    height: var(--tap);
+    padding: 0 0.3rem;
+    padding-inline-start: 0.85rem;
+    border: 1px solid var(--hi);
+    border-radius: var(--radius-btn);
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+    box-shadow: var(--shadow);
+    color: var(--ink);
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(16px) saturate(1.6);
+    backdrop-filter: blur(16px) saturate(1.6);
+
+    .sx-avatar {
+      width: 2.15rem;
+      height: 2.15rem;
+      background: var(--grad);
+      color: #fff;
+      font-size: 0.74rem;
+    }
+  }
+
+  .sx-live {
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--sx-ok);
+    animation: sx-live-ping 2.2s ease-out infinite;
+  }
+
+  .sx-acct-meta {
+    display: grid;
+    min-width: 0;
+    line-height: 1.2;
+    text-align: start;
+
+    b {
+      max-width: 6.2rem;
+      overflow: hidden;
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    small {
+      color: var(--muted);
+      font-size: 0.66rem;
+      font-weight: 700;
+    }
+  }
+
+  .sx-avatar.is-sm {
+    width: 2.1rem;
+    height: 2.1rem;
+    background: var(--grad);
+    color: #fff;
+    font-size: 0.7rem;
+  }
+
+  // ───────────── compact glass bar (appears once the big title has scrolled away) ─────────────
+  .sx-glassbar {
+    position: fixed;
+    inset-inline: 0;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: calc(3.4rem + var(--safe-top));
+    padding: var(--safe-top) 0.7rem 0;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--paper) 58%, transparent);
+    box-shadow: 0 1px 0 var(--hi), 0 14px 30px -20px rgba(0, 0, 0, 0.45);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    opacity: 0;
+    transform: translateY(-100%);
+    pointer-events: none;
+    transition: transform 0.5s var(--ease), opacity 0.3s ease;
+
+    &.is-on {
+      opacity: 1;
+      transform: none;
+      pointer-events: auto;
+    }
+  }
+
+  .sx-glassbar-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 1rem;
+    font-weight: 800;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // ───────────── floating pill dock ─────────────
+  .sx-dock {
+    position: fixed;
+    inset-inline-start: var(--float);
+    inset-inline-end: calc(var(--float) + var(--orb) + 0.75rem);
+    bottom: calc(var(--float) + var(--safe-bottom));
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.15rem;
+    height: var(--dock-h);
+    padding: 0.4rem;
+    overflow: hidden;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: var(--radius-btn);
+    background: rgba(255, 255, 255, 0.88);
+    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    transition: transform 0.5s var(--ease), opacity 0.3s ease;
+
+    // Dark theme keeps the dark glass.
+    .dark & {
+      border-color: var(--hi);
+      background: rgba(18, 14, 24, 0.72);
+      box-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+    }
+
+    // Longest label the active tab may show so that dock + orb always fit the screen width.
+    --tab-label-max: max(2.4rem, min(6.5rem, calc(100vw - 19.6rem)));
+  }
+
+  // The on-screen keyboard owns the bottom of the screen while a text field is focused.
+  .sx-shell:has(input:not([type='checkbox']):not([type='radio']):focus, textarea:focus) {
+    .sx-dock,
+    .sx-orb {
+      transform: translateY(160%);
+      opacity: 0;
+    }
+  }
+
+  .sx-tab {
+    position: relative;
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-btn);
+    background: transparent;
+    color: #64748b;
+    cursor: pointer;
+    white-space: nowrap;
+
+    .dark & {
+      color: rgba(244, 241, 245, 0.66);
+    }
+    transition:
+      background 0.45s var(--ease),
+      color 0.3s ease,
+      padding 0.45s var(--ease),
+      gap 0.45s var(--ease),
+      box-shadow 0.45s var(--ease),
+      transform 0.2s var(--ease);
+
+    sx-icon {
+      width: 1.35rem;
+      height: 1.35rem;
+
+      svg {
+        stroke-width: 1.75;
+      }
+    }
+
+    &.is-active {
+      gap: 0.45rem;
+      padding-inline: 0.95rem 0.85rem;
+      background: var(--primary-soft);
+      box-shadow: none;
+      color: var(--primary-hover);
+
+      .dark & {
+        background: var(--grad);
+        box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--primary) 70%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+        color: #fff;
+      }
+
+      .sx-tab-label {
+        max-width: var(--tab-label-max);
+        opacity: 1;
+        transition-delay: 0.05s, 0.1s;
+      }
+    }
+  }
+
+  .sx-tab-label {
+    max-width: 0;
+    overflow: hidden;
+    font-size: 0.82rem;
+    font-weight: 800;
+    opacity: 0;
+    text-overflow: ellipsis;
+    transition: max-width 0.5s var(--ease), opacity 0.25s ease;
+  }
+
+  // ───────────── scan orb ─────────────
+  .sx-orb {
+    position: fixed;
+    inset-inline-end: var(--float);
+    bottom: calc(var(--float) + var(--safe-bottom));
+    z-index: 46;
+    display: grid;
+    place-items: center;
+    width: var(--orb);
+    height: var(--orb);
+    overflow: hidden;
+    border: 1px solid rgb(255 255 255 / 0.3);
+    border-radius: 50%;
+    background: var(--grad);
+    box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--primary) 70%, transparent), 0 2px 6px color-mix(in srgb, var(--primary) 25%, transparent);
+    color: #fff;
+    animation: sx-orb-pulse 2.8s var(--ease) infinite;
+    transition: transform 0.5s var(--ease), opacity 0.3s ease;
+
+    // Glass highlight across the top of the orb.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(70% 55% at 32% 14%, rgb(255 255 255 / 0.4), transparent 70%);
+      pointer-events: none;
+    }
+
+    sx-icon {
+      position: relative;
+      z-index: 1;
+      width: 1.55rem;
+      height: 1.55rem;
+
+      svg {
+        stroke-width: 1.5;
+      }
+    }
+
+    &.is-active {
+      animation: none;
+      box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--primary) 70%, transparent), 0 0 0 0.3rem var(--primary-soft);
+    }
+  }
+
+  // ───────────── "More" bottom drawer ─────────────
+  .sx-sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 54;
+    display: block;
+    background: rgba(8, 5, 12, 0.55);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    animation: sx-fade 0.25s ease;
+  }
+
+  .sx-sheet {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 55;
+    display: flex;
+    flex-direction: column;
+    max-height: 88svh;
+    padding-bottom: var(--safe-bottom);
+    border: 1px solid var(--hi);
+    border-bottom: 0;
+    border-radius: 2rem 2rem 0 0;
+    background: color-mix(in srgb, var(--paper) 84%, transparent);
+    box-shadow: 0 -24px 60px -20px rgba(0, 0, 0, 0.5), inset 0 1px 0 var(--hi);
+    -webkit-backdrop-filter: blur(30px) saturate(1.8);
+    backdrop-filter: blur(30px) saturate(1.8);
+    overscroll-behavior: contain;
+    animation: sx-sheet-up 0.65s var(--spring);
+
+    // The spring overshoots a few pixels above its resting place: this keeps the gap underneath filled.
+    &::after {
+      content: '';
+      position: absolute;
+      inset-inline: -1px;
+      top: 100%;
+      height: 4rem;
+      background: inherit;
+    }
+  }
+
+  // Drag handle, shared by every drawer. The real drag is handled by SheetDragDirective.
+  .sx-grip {
+    position: relative;
+    display: block;
+    flex: none;
+    align-self: center;
+    width: 100%;
+    height: 1.5rem;
+    touch-action: none;
+    cursor: grab;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset-block-start: 0.6rem;
+      inset-inline: 0;
+      width: 2.6rem;
+      height: 0.3rem;
+      margin-inline: auto;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--ink) 26%, transparent);
+    }
+  }
+
+  .sx-sheet-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0 1rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 1px 0 var(--hi);
+    touch-action: none;
+
+    .sx-who {
+      min-width: 0;
+      padding: 0;
+    }
+
+    .sx-avatar {
+      background: var(--grad);
+      color: #fff;
+    }
+  }
+
+  .sx-sheet-who {
+    display: grid;
+    min-width: 0;
+    line-height: 1.3;
+
+    strong {
+      overflow: hidden;
+      font-size: 0.95rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    small {
+      font-size: 0.76rem;
+    }
+  }
+
+  .sx-sheet-body {
+    flex: 1;
+    min-height: 0;
+    padding: 0 1rem 0.6rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sx-sheet p.sx-sheet-group {
+    margin: 1rem 0.2rem 0.5rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+
+  .sx-sheet-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  .sx-sheet-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 5.4rem;
+    padding: 0.75rem 0.3rem;
+    border: 1px solid var(--line);
+    border-radius: 1.3rem;
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+    box-shadow: inset 0 1px 0 var(--hi);
+    color: var(--ink);
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: center;
+    transition: background 0.3s var(--ease), transform 0.2s var(--ease);
+
+    &.is-active {
+      border-color: transparent;
+      background: var(--grad);
+      box-shadow: var(--glow), inset 0 1px 0 rgb(255 255 255 / 0.3);
+      color: #fff;
+
+      .sx-sheet-ico {
+        background: rgb(255 255 255 / 0.22);
+        color: #fff;
+      }
+    }
+  }
+
+  .sx-sheet-ico {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  .sx-sheet-label {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .sx-sheet-foot {
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    padding: 0.75rem 1rem 0.9rem;
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -1px 0 var(--hi);
+
+    .btn {
+      flex-direction: column;
+      gap: 0.25rem;
+      height: auto;
+      min-height: 3.4rem;
+      padding: 0.5rem 0.3rem;
+      border-radius: 1.2rem;
+      font-size: 0.74rem;
+      line-height: 1.25;
+      text-align: center;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sx-shell::before,
+  .sx-sheet,
+  .sx-sheet-backdrop,
+  .sx-modal,
+  .sx-menu-pop,
+  .sx-menu-backdrop,
+  .sx-orb,
+  .sx-live,
+  .sx-page > *,
+  .sx-bento > *,
+  .sx-cards > * {
+    animation: none !important;
+  }
+
+  .sx-dock,
+  .sx-glassbar,
+  .sx-tab,
+  .sx-tab-label,
+  .sx-sheet-item {
+    transition: none !important;
+  }
+}

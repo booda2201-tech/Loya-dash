@@ -17,6 +17,8 @@ export interface MenuAction {
         <span>{{ 'common.actions' | t }}</span>
         <sx-icon name="chevronDown"></sx-icon>
       </button>
+      <!-- Dims the page behind the menu when it is shown as a bottom sheet on phones (hidden on larger screens). -->
+      <div *ngIf="open" class="sx-menu-backdrop" (click)="dismiss($event)"></div>
       <ul *ngIf="open" class="sx-menu-pop" role="menu" [style.top.px]="top" [style.left.px]="left">
         <li *ngFor="let action of actions" role="none">
           <button type="button" role="menuitem" [ngClass]="action.tone ? 'tone-' + action.tone : ''" (click)="choose($event, action)">
@@ -53,6 +55,11 @@ export class ActionMenuComponent {
     const height = this.actions.length * 44 + 16;
     this.top = rect.bottom + height > window.innerHeight ? Math.max(8, rect.top - height - 4) : rect.bottom + 4;
     this.open = true;
+  }
+
+  dismiss(event: MouseEvent): void {
+    event.stopPropagation();
+    this.open = false;
   }
 
   choose(event: MouseEvent, action: MenuAction): void {

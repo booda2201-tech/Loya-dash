@@ -126,3 +126,26 @@
   width: 1.05rem;
   height: 1.05rem;
 }
+
+// Phones: 44px touch targets, a shorter list, and no text selection on the controls.
+@media (max-width: 767.98px) {
+  .face {
+    min-height: 2.75rem;
+  }
+
+  .menu {
+    max-height: 16rem;
+  }
+
+  .menu li {
+    min-height: 2.75rem;
+  }
+
+  .face,
+  .menu li {
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+}

@@ -257,7 +257,7 @@ export class AuditPageComponent implements OnInit {
     destroyRef: DestroyRef,
   ) {
     this.list = new PagedList((query) => this.api.audit(query), destroyRef, scope, { merchant: true, branch: true, dates: true }, { family: 'all' });
-    this.list.pageSize = 10;
+    this.list.pageSize = 12;
   }
 
   ngOnInit(): void {

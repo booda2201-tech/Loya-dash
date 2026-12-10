@@ -11,7 +11,7 @@ import { I18nService } from '../core/i18n.service';
       <div class="sx-head-copy">
         <span class="sx-head-mark" *ngIf="icon" aria-hidden="true"><sx-icon [name]="icon"></sx-icon></span>
         <div class="sx-head-text">
-          <h1>{{ title }}<span class="sx-head-count" *ngIf="count">{{ count }}</span></h1>
+          <h1><span class="sx-head-title">{{ title }}</span><span class="sx-head-count" *ngIf="count">{{ count }}</span></h1>
           <p *ngIf="subtitle">{{ subtitle }}</p>
         </div>
       </div>
@@ -172,7 +172,8 @@ export class StateViewComponent {
   template: `
     <div class="sx-modal-wrap" *ngIf="open">
       <div class="sx-backdrop" (click)="dismiss()"></div>
-      <section class="sx-modal card" [ngClass]="'size-' + size" role="dialog" aria-modal="true" [attr.aria-label]="title">
+      <section class="sx-modal card" sxSheetDrag [ngClass]="'size-' + size" role="dialog" aria-modal="true" [attr.aria-label]="title">
+        <span class="sx-grip" aria-hidden="true"></span>
         <header>
           <h2>{{ title }}</h2>
           <button type="button" class="btn btn-icon" [attr.aria-label]="'common.close' | t" (click)="dismiss()" [disabled]="busy">

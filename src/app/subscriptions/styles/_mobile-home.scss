@@ -1,0 +1,460 @@
+// ───────────────────────── Mobile home: pass, bento, carousels, entrance (< 768px) ─────────────────────────
+// 1. `.sx-pass`   – the digital loyalty pass that opens the overview (hidden on desktop, see _mobile-shell.scss).
+// 2. `.sx-bento`  – KPIs as square tiles, two per row, with a few wide ones for rhythm.
+// 3. snap rows    – repeated items (shortcuts, stores, branch comparison, filters) swipe sideways instead of stacking.
+// 4. entrance     – everything on a page rises in, one after the other.
+// Needs the `sx-mobile` mixin from _mobile-shell.scss.
+
+@include sx-mobile {
+  // ───────────── digital loyalty pass ─────────────
+  .sx-pass {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1.1rem;
+    min-height: 13.5rem;
+    padding: 1.15rem 1.2rem 1.1rem;
+    overflow: hidden;
+    border-radius: 1.9rem;
+    border: 1px solid rgb(255 255 255 / 0.16);
+    background:
+      radial-gradient(120% 90% at 100% 0%, rgb(255 255 255 / 0.16), transparent 55%),
+      radial-gradient(90% 80% at 0% 100%, rgb(0 0 0 / 0.22), transparent 60%),
+      var(--grad);
+    box-shadow: 0 18px 36px -16px color-mix(in srgb, var(--primary) 55%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.22);
+    color: #fff;
+
+    // Embossed rings, like the guilloche on a card.
+    &::before {
+      content: '';
+      position: absolute;
+      inset-block-start: -7rem;
+      inset-inline-end: -6rem;
+      z-index: -1;
+      width: 18rem;
+      height: 18rem;
+      border-radius: 50%;
+      background: repeating-radial-gradient(circle at center, transparent 0 0.9rem, rgb(255 255 255 / 0.13) 0.9rem calc(0.9rem + 1px));
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    // A slow sheen that sweeps across the card.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / 0.07) 50%, transparent 62%);
+      transform: translateX(-120%);
+      animation: sx-pass-sheen 7s var(--ease) 1.2s infinite;
+      pointer-events: none;
+    }
+  }
+
+  .sx-pass-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  .sx-pass-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    font-weight: 800;
+
+    i {
+      display: grid;
+      place-items: center;
+      width: 1.9rem;
+      height: 1.9rem;
+      border-radius: 0.65rem;
+      background: rgb(255 255 255 / 0.22);
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+      font-style: normal;
+    }
+  }
+
+  .sx-pass-tag {
+    padding: 0.28rem 0.7rem;
+    border: 1px solid rgb(255 255 255 / 0.28);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.14);
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+
+  .sx-pass-main {
+    display: grid;
+    gap: 0;
+    min-width: 0;
+
+    small {
+      color: rgb(255 255 255 / 0.92);
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+  }
+
+  .sx-pass-amount {
+    overflow: hidden;
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 11.5vw, 2.8rem);
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    // Arabic descenders (ج) and the currency dot need room: a tight line-height with overflow hidden clipped them.
+    line-height: 1.55;
+    padding-block: 0.1rem 0.2rem;
+    text-overflow: ellipsis;
+    text-shadow: 0 2px 14px rgb(0 0 0 / 0.2);
+    white-space: nowrap;
+  }
+
+  .sx-pass-skel {
+    width: 9rem;
+    height: 2.6rem;
+    border-radius: 0.8rem;
+    background: rgb(255 255 255 / 0.25);
+  }
+
+  .sx-pass-foot {
+    display: flex;
+    align-items: flex-end;
+    gap: 1.4rem;
+
+    > div {
+      display: grid;
+      gap: 0.15rem;
+      min-width: 0;
+    }
+
+    small {
+      color: rgb(255 255 255 / 0.85);
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+
+    b {
+      max-width: 8rem;
+      overflow: hidden;
+      font-size: 1rem;
+      line-height: 1.5;
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  // Contactless-style chip.
+  .sx-pass-chip {
+    position: relative;
+    width: 2.4rem;
+    height: 1.8rem;
+    margin-inline-start: auto;
+    border-radius: 0.5rem;
+    background:
+      linear-gradient(90deg, transparent calc(50% - 0.5px), rgb(71 85 105 / 0.4) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+      linear-gradient(0deg, transparent calc(50% - 0.5px), rgb(71 85 105 / 0.4) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+      linear-gradient(135deg, #e2e8f0, #94a3b8);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 4px 10px -4px rgb(0 0 0 / 0.45);
+  }
+
+  // Branch + period pickers: side by side instead of one per line, with the date range as a quiet caption.
+  .sx-scope {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+
+    > .sx-field {
+      min-width: 0;
+    }
+
+    .sx-range-text {
+      grid-column: 1 / -1;
+      padding-inline: 0.4rem;
+      font-size: 0.74rem;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  // ───────────── KPI tiles ─────────────
+  // Any page: two compact tiles per row.
+  .sx-kpis,
+  .sx-kpis-4,
+  .sx-kpis-fit {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .sx-stat {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.55rem;
+    min-height: 0;
+    padding: 0.9rem;
+  }
+
+  .sx-stat-icon {
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 0.8rem;
+  }
+
+  .sx-stat-body {
+    width: 100%;
+
+    small {
+      white-space: normal;
+    }
+
+    b {
+      font-size: 1.3rem;
+    }
+  }
+
+  // Overview: asymmetric bento. Square tiles, two per row; the wide ones break the grid's rhythm.
+  .sx-bento {
+    --accent-0: var(--sx-pink);
+    --accent-1: var(--sx-blue);
+    --accent-2: var(--sx-ok);
+    --accent-3: var(--sx-violet);
+    --accent-4: var(--sx-teal);
+    --accent-5: var(--sx-warn);
+    grid-auto-rows: auto;
+    gap: 0.75rem;
+
+    > sx-stat .sx-stat.card {
+      position: relative;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: space-between;
+      aspect-ratio: 1;
+      height: auto;
+      padding: 1rem;
+      overflow: hidden;
+      border: 1px solid rgb(15 23 42 / 0.06);
+      border-radius: 1.7rem;
+      background: #fff;
+      box-shadow: 0 2px 12px rgb(15 23 42 / 0.03);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+
+      // Dark theme keeps the tinted tiles.
+      .dark & {
+        border-color: color-mix(in srgb, var(--stat) 24%, var(--line));
+        background: linear-gradient(155deg, color-mix(in srgb, var(--stat) 20%, var(--surface)), color-mix(in srgb, var(--surface) 72%, transparent) 70%);
+        box-shadow: none;
+      }
+    }
+
+    // Thin outline icon in a quiet grey square.
+    .sx-stat-icon {
+      position: relative;
+      z-index: 1;
+      width: 2.6rem;
+      height: 2.6rem;
+      border-radius: 0.85rem;
+      background: var(--primary-soft);
+      color: var(--primary);
+
+      svg {
+        stroke-width: 1.5;
+      }
+
+      .dark & {
+        background: color-mix(in srgb, var(--stat) 22%, transparent);
+        color: var(--stat);
+      }
+    }
+
+    .sx-stat-body {
+      position: relative;
+      z-index: 1;
+
+      small {
+        font-size: 0.78rem;
+      }
+
+      b {
+        color: #0f172a;
+        font-size: 1.75rem;
+        letter-spacing: -0.02em;
+
+        .dark & {
+          color: var(--ink);
+        }
+      }
+    }
+
+    @for $i from 0 through 5 {
+      > sx-stat:nth-child(6n + #{$i + 1}) .sx-stat {
+        --stat: var(--accent-#{$i});
+      }
+    }
+
+    // Overview with a pass above it: the first two KPIs are on the pass, the other ten are laid out 1 wide + 4 square, twice.
+    &.has-wide {
+      > sx-stat:nth-child(-n + 2) {
+        display: none;
+      }
+
+      > sx-stat:nth-child(3),
+      > sx-stat:nth-child(8) {
+        grid-column: span 2;
+
+        .sx-stat.card {
+          flex-direction: row;
+          align-items: center;
+          justify-content: flex-start;
+          gap: 1.1rem;
+          aspect-ratio: auto;
+          min-height: 6.8rem;
+        }
+
+        .sx-stat-icon {
+          width: 3.2rem;
+          height: 3.2rem;
+        }
+
+        .sx-stat-body b {
+          font-size: 2.1rem;
+        }
+      }
+    }
+  }
+
+  // ───────────── horizontal snap carousels ─────────────
+  .sx-quick,
+  .sx-store-grid,
+  .sx-pills,
+  .sx-report-tiles,
+  .sx-mini-stats {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0.75rem;
+    margin-inline: -1rem;
+    padding: 0.25rem 1rem 0.8rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: 1rem;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    > * {
+      flex: 0 0 auto;
+      min-width: 0;
+      scroll-snap-align: start;
+    }
+  }
+
+  .sx-quick > * {
+    flex-basis: 68%;
+  }
+
+  .sx-store-grid > * {
+    flex-basis: 90%;
+  }
+
+  .sx-mini-stats > * {
+    flex-basis: 46%;
+  }
+
+  // Filter chips sit tight under their search box.
+  .sx-pills {
+    padding-block: 0;
+  }
+
+  // Branch / merchant comparison: stays a vertical list inside its card (legend, rows and bars all within the card edges).
+  .sx-compare {
+    min-width: 0;
+
+    > .sx-compare-row {
+      min-width: 0;
+    }
+
+    .sx-compare-bars,
+    .sx-bar {
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+
+  // Shortcut tiles for the cashier.
+  .sx-quick-item.card {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1.4rem;
+    min-height: 9rem;
+    padding: 1rem;
+    border-radius: 1.7rem;
+
+    small {
+      display: block;
+      margin-top: 0.15rem;
+    }
+  }
+
+  // ───────────── staggered entrance ─────────────
+  .sx-page > *,
+  .sx-bento > *,
+  .sx-cards > *,
+  .sx-quick > *,
+  .sx-store-grid > * {
+    animation: sx-rise 0.7s var(--ease) backwards;
+  }
+
+  @for $i from 1 through 10 {
+    .sx-page > :nth-child(#{$i}) {
+      animation-delay: #{($i - 1) * 0.06}s;
+    }
+  }
+
+  @for $i from 1 through 12 {
+    .sx-bento > :nth-child(#{$i}),
+    .sx-cards > :nth-child(#{$i}),
+    .sx-quick > :nth-child(#{$i}),
+    .sx-store-grid > :nth-child(#{$i}) {
+      animation-delay: #{0.18 + $i * 0.045}s;
+    }
+  }
+
+  .sx-cards > :nth-child(n + 13),
+  .sx-bento > :nth-child(n + 13) {
+    animation-delay: 0.7s;
+  }
+}
+
+@keyframes sx-pass-sheen {
+  0%,
+  55% {
+    transform: translateX(-120%);
+  }
+
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sx-pass::after {
+    animation: none;
+  }
+}

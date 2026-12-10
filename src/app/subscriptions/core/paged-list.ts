@@ -16,7 +16,7 @@ export class PagedList<T> {
   items: T[] = [];
   total = 0;
   page = 1;
-  pageSize = 10;
+  pageSize = 12;
   loading = true;
   error: ApiError | null = null;
   search = '';

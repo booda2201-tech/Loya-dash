@@ -42,6 +42,8 @@ import { ActionMenuComponent } from './ui/menu.component';
 import { QrScannerComponent } from './ui/qr-scanner.component';
 import { ScopeBarComponent } from './ui/scope-bar.component';
 import { DataTableComponent } from './ui/table.component';
+import { SheetDragDirective } from './ui/sheet-drag.directive';
+import { TableLabelsDirective } from './ui/table-labels.directive';
 
 const guarded = (perm: string | string[], title: string, extra: Record<string, unknown> = {}) => ({
   canActivate: [subPermissionGuard],
@@ -94,6 +96,8 @@ const routes: Routes = [
     StateViewComponent,
     ModalComponent,
     DataTableComponent,
+    TableLabelsDirective,
+    SheetDragDirective,
     ScopeBarComponent,
     OverlaysComponent,
     QrScannerComponent,

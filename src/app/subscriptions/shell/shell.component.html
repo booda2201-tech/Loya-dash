@@ -40,6 +40,43 @@
   </aside>
 
   <div class="sx-workspace" [class.is-collapsed]="sidebar.collapsed">
+    <!-- Phones (< 768px): editorial header (big title + account capsule). Hidden on larger screens, where .sx-top below is used. -->
+    <header class="sx-editorial">
+      <div class="sx-editorial-row">
+        <button *ngIf="showBack; else brandMark" type="button" class="sx-round" [attr.aria-label]="'common.back' | t" (click)="goBack()">
+          <sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon>
+        </button>
+        <ng-template #brandMark><span class="sx-brandmark" aria-hidden="true">ل</span></ng-template>
+
+        <div class="sx-editorial-tools">
+          <button type="button" class="sx-round" [attr.aria-label]="'common.theme' | t" (click)="flipTheme($event)">
+            <sx-icon [name]="theme.theme === 'dark' ? 'sun' : 'moon'"></sx-icon>
+          </button>
+          <button *ngIf="session.profile" type="button" class="sx-acct" [attr.aria-label]="'nav.title' | t" (click)="setMore(true)">
+            <i class="sx-live" aria-hidden="true"></i>
+            <span class="sx-acct-meta">
+              <b>{{ profileName }}</b>
+              <small>{{ (session.isAdmin ? 'role.superAdmin' : 'role.cashier') | t }}</small>
+            </span>
+            <span class="sx-avatar">{{ initials }}</span>
+          </button>
+        </div>
+      </div>
+      <h1 class="sx-editorial-title">{{ titleKey | t }}</h1>
+    </header>
+
+    <!-- Collapses in from the top once the big title has scrolled away. -->
+    <div class="sx-glassbar" [class.is-on]="scrolled" [attr.aria-hidden]="!scrolled">
+      <button *ngIf="showBack; else glassLogo" type="button" class="sx-round is-sm" [attr.aria-label]="'common.back' | t" [attr.tabindex]="scrolled ? 0 : -1" (click)="goBack()">
+        <sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon>
+      </button>
+      <ng-template #glassLogo><span class="sx-brandmark is-sm" aria-hidden="true">ل</span></ng-template>
+      <strong class="sx-glassbar-title">{{ titleKey | t }}</strong>
+      <button type="button" class="sx-round is-sm" [attr.aria-label]="'nav.title' | t" [attr.tabindex]="scrolled ? 0 : -1" (click)="setMore(true)">
+        <span class="sx-avatar is-sm">{{ initials }}</span>
+      </button>
+    </div>
+
     <header class="sx-top">
       <button type="button" class="btn btn-icon sx-menu" [attr.aria-label]="'nav.title' | t" (click)="sidebar.setMobileOpen(true)">
         <sx-icon name="menu"></sx-icon>
@@ -108,5 +145,78 @@
     </main>
   </div>
 
+  <!-- Phones (< 768px): floating glass dock. The active tab widens into a pill with its name; the rest stay icons. -->
+  <nav class="sx-dock" [attr.aria-label]="'nav.title' | t">
+    <a
+      *ngFor="let tab of mobile.tabs"
+      class="sx-tab"
+      [routerLink]="tab.path ? ['/subscriptions', tab.path] : ['/subscriptions']"
+      routerLinkActive="is-active"
+      [routerLinkActiveOptions]="{ exact: tab.exact }"
+      [attr.aria-label]="tab.label | t"
+    >
+      <sx-icon [name]="tab.icon"></sx-icon>
+      <span class="sx-tab-label">{{ tab.label | t }}</span>
+    </a>
+
+    <button type="button" class="sx-tab" [class.is-active]="moreOpen" aria-haspopup="dialog" [attr.aria-expanded]="moreOpen" [attr.aria-label]="'nav.more' | t" (click)="setMore(!moreOpen)">
+      <sx-icon name="menu"></sx-icon>
+      <span class="sx-tab-label">{{ 'nav.more' | t }}</span>
+    </button>
+  </nav>
+
+  <!-- Phones: the scan orb, a separate glowing button beside the dock. -->
+  <a *ngIf="mobile.scan as scan" class="sx-orb" [routerLink]="['/subscriptions', scan.path]" routerLinkActive="is-active" [attr.aria-label]="scan.label | t">
+    <sx-icon [name]="scan.icon"></sx-icon>
+  </a>
+
+  <!-- "More" bottom drawer: every page of the role, plus language, theme and sign out. -->
+  <ng-container *ngIf="moreOpen">
+    <div class="sx-sheet-backdrop" (click)="setMore(false)"></div>
+    <section class="sx-sheet" sxSheetDrag role="dialog" aria-modal="true" [attr.aria-label]="'nav.title' | t">
+      <span class="sx-grip" aria-hidden="true"></span>
+      <header class="sx-sheet-head">
+        <div class="sx-who" *ngIf="session.profile">
+          <span class="sx-avatar">{{ initials }}</span>
+          <div class="sx-sheet-who">
+            <strong>{{ profileName }}</strong>
+            <small>{{ (session.isAdmin ? 'role.superAdmin' : 'role.cashier') | t }}</small>
+          </div>
+        </div>
+        <button type="button" class="sx-round is-sm" [attr.aria-label]="'common.close' | t" (click)="setMore(false)"><sx-icon name="x"></sx-icon></button>
+      </header>
+
+      <div class="sx-sheet-body">
+        <ng-container *ngFor="let group of groups; trackBy: trackGroup">
+          <p class="sx-sheet-group">{{ group.label | t }}</p>
+          <div class="sx-sheet-grid">
+            <a
+              *ngFor="let item of group.items"
+              class="sx-sheet-item"
+              [routerLink]="item.path ? ['/subscriptions', item.path] : ['/subscriptions']"
+              routerLinkActive="is-active"
+              [routerLinkActiveOptions]="{ exact: item.exact }"
+              (click)="setMore(false)"
+            >
+              <span class="sx-sheet-ico"><sx-icon [name]="item.icon"></sx-icon></span>
+              <span class="sx-sheet-label">{{ item.label | t }}</span>
+            </a>
+          </div>
+        </ng-container>
+      </div>
+
+      <footer class="sx-sheet-foot">
+        <button type="button" class="btn btn-ghost" (click)="toggleLang()">
+          <sx-icon name="globe"></sx-icon>{{ i18n.lang === 'ar' ? 'English' : 'العربية' }}
+        </button>
+        <button type="button" class="btn btn-ghost" (click)="flipTheme($event)">
+          <sx-icon [name]="theme.theme === 'dark' ? 'sun' : 'moon'"></sx-icon>{{ 'common.theme' | t }}
+        </button>
+        <button type="button" class="btn btn-ghost tone-danger" (click)="leave()">
+          <sx-icon name="logout"></sx-icon>{{ 'nav.exit' | t }}
+        </button>
+      </footer>
+    </section>
+  </ng-container>
   <sx-overlays></sx-overlays>
 </div>
