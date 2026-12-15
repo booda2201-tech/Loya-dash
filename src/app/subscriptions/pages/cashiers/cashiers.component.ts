@@ -1,10 +1,9 @@
 import { Component, DestroyRef, OnInit } from '@angular/core';
-import { forkJoin } from 'rxjs';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { ApiError, SubscriptionsApi, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
-import { Branch, CashierAccount, Payment, Redemption } from '../../core/models';
+import { Branch, CashierAccount, CashierTransaction } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -92,21 +91,27 @@ type FormMode = 'create' | 'edit' | 'branches';
         <div *ngIf="txLoading" class="sx-skel-stack"><i class="sx-skel sx-skel-chart"></i></div>
         <sx-state *ngIf="txError as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="txFor && openTransactions(txFor)"></sx-state>
         <ng-container *ngIf="!txLoading && !txError">
-          <h3 class="sx-section-title">{{ 'nav.payments' | t }}</h3>
-          <div class="sx-scroll">
-            <table class="sx-table" *ngIf="txPayments.length; else noPay">
-              <thead><tr><th>{{ 'common.reference' | t }}</th><th>{{ 'common.customer' | t }}</th><th>{{ 'common.operation' | t }}</th><th class="align-end">{{ 'common.amount' | t }}</th><th>{{ 'common.status' | t }}</th><th>{{ 'common.dateTime' | t }}</th></tr></thead>
-              <tbody><tr *ngFor="let p of txPayments"><td><code class="sx-code">{{ p.reference }}</code></td><td>{{ p.customerName }}</td><td><sx-badge kind="operation" [value]="p.operation"></sx-badge></td><td class="align-end">{{ p.amount | money }}</td><td><sx-badge kind="payment" [value]="p.status"></sx-badge></td><td>{{ p.date | sdatetime }}</td></tr></tbody>
-            </table>
-            <ng-template #noPay><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
+          <div class="sx-filters">
+            <div class="sx-field is-inline"><app-pick [options]="txTypeOptions" [(ngModel)]="txType" (ngModelChange)="txFor && openTransactions(txFor)"></app-pick></div>
+            <small class="sx-hint" *ngIf="txTotal > txRows.length">{{ 'cashiers.latestOf' | t: { n: txRows.length, total: txTotal } }}</small>
           </div>
-          <h3 class="sx-section-title">{{ 'nav.redemptions' | t }}</h3>
           <div class="sx-scroll">
-            <table class="sx-table" *ngIf="txRedemptions.length; else noRed">
-              <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'common.customer' | t }}</th><th>{{ 'common.cardNumber' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
-              <tbody><tr *ngFor="let r of txRedemptions"><td>{{ r.at | sdatetime }}</td><td>{{ r.customerName }}</td><td><code class="sx-code">{{ r.cardNumber }}</code></td><td>{{ r.branch | loc }}</td><td><sx-badge kind="redemption" [value]="r.status"></sx-badge></td></tr></tbody>
+            <table class="sx-table" *ngIf="txRows.length; else noOps">
+              <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'transactions.type' | t }}</th><th>{{ 'common.customer' | t }}</th><th>{{ 'common.cardNumber' | t }}</th><th>{{ 'benefit.one' | t }}</th><th>{{ 'common.branch' | t }}</th><th class="align-end">{{ 'common.amount' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let op of txRows">
+                  <td>{{ op.at | sdatetime }}</td>
+                  <td><sx-badge kind="tx" [value]="op.type"></sx-badge></td>
+                  <td>{{ op.customerName }}</td>
+                  <td><code class="sx-code">{{ op.cardNumber }}</code></td>
+                  <td>{{ op.benefit ? (op.benefit | loc) : '—' }}</td>
+                  <td>{{ op.branch | loc }}</td>
+                  <td class="align-end">{{ op.amount === null ? '—' : (op.amount | money) }}</td>
+                  <td><sx-badge kind="redemption" [value]="op.status"></sx-badge></td>
+                </tr>
+              </tbody>
             </table>
-            <ng-template #noRed><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
+            <ng-template #noOps><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
           </div>
         </ng-container>
         <div sx-footer><button type="button" class="btn" (click)="txFor = null">{{ 'common.close' | t }}</button></div>
@@ -131,8 +136,10 @@ export class CashiersPageComponent implements OnInit {
   txFor: CashierAccount | null = null;
   txLoading = false;
   txError: ApiError | null = null;
-  txPayments: Payment[] = [];
-  txRedemptions: Redemption[] = [];
+  txRows: CashierTransaction[] = [];
+  txTotal = 0;
+  txType = 'all';
+  txTypeOptions: PickOption[] = [];
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -173,6 +180,10 @@ export class CashiersPageComponent implements OnInit {
       { key: 'account', label: t('cashiers.account') },
       { key: 'assignment', label: t('cashiers.assignment'), hide: 'lg' },
       { key: 'created', label: t('common.created'), hide: 'lg' },
+    ];
+    this.txTypeOptions = [
+      { value: 'all', label: t('transactions.allTypes') },
+      ...(['activation', 'renewal', 'paymentConfirmation', 'redemption'] as const).map((value) => ({ value, label: t(`status.tx.${value}`) })),
     ];
     this.lookups.ready().subscribe(() => {
       this.merchantOptions = this.lookups.merchantOptions(false);
@@ -314,14 +325,17 @@ export class CashiersPageComponent implements OnInit {
   }
 
   openTransactions(row: CashierAccount): void {
-    this.txFor = row;
     this.txLoading = true;
     this.txError = null;
-    const query = { page: 1, pageSize: 15, staffId: row.id, merchantId: row.merchantId };
-    forkJoin([this.api.payments(query), this.api.redemptions(query)]).subscribe({
-      next: ([payments, redemptions]) => {
-        this.txPayments = payments.items;
-        this.txRedemptions = redemptions.items;
+    if (this.txFor?.id !== row.id) {
+      this.txType = 'all';
+    }
+    this.txFor = row;
+    const query = { page: 1, pageSize: 30, merchantId: row.merchantId, type: this.txType };
+    this.api.cashierOperations(row.id, query).subscribe({
+      next: (page) => {
+        this.txRows = page.items;
+        this.txTotal = page.total;
         this.txLoading = false;
       },
       error: (error: unknown) => {

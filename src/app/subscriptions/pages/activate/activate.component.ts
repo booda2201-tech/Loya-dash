@@ -14,6 +14,9 @@ import { FinderComponent } from '../../ui/finder.component';
 
 type Step = 1 | 2 | 3 | 4;
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE = /^\+?\d{10,15}$/;
+
 @Component({
   selector: 'sx-activate-page',
   template: `
@@ -26,8 +29,56 @@ type Step = 1 | 2 | 3 | 4;
         </li>
       </ol>
 
-      <!-- 1 · Card -->
+      <!-- 1 · Customer -->
       <ng-container *ngIf="step === 1">
+        <article class="card sx-panel">
+          <div class="sx-panel-head"><h2>{{ 'activate.customer' | t }}</h2></div>
+          <form class="sx-form" (ngSubmit)="toCard()" novalidate>
+            <div class="sx-field">
+              <label for="a-phone">{{ 'activate.phone' | t }} *</label>
+              <div class="sx-finder-row">
+                <input id="a-phone" class="sx-input sx-input-xl" dir="ltr" name="phone" inputmode="tel" [(ngModel)]="phone" (ngModelChange)="onPhoneEdit()" (blur)="lookup()" [placeholder]="'lookup.placeholder' | t" autocomplete="off" />
+                <span class="sx-lookup-state" *ngIf="looking"><i class="sx-spinner"></i>{{ 'activate.checking' | t }}</span>
+              </div>
+              <small class="sx-error" *ngIf="phoneError">{{ phoneError }}</small>
+            </div>
+
+            <sx-state *ngIf="lookupResult?.conflict" [compact]="true" code="CONFLICTING_PHONE" [message]="lookupResult?.message || ''"></sx-state>
+
+            <div class="sx-banner tone-ok" *ngIf="lookupResult?.found && lookupResult?.customer as c">
+              <sx-icon name="checkCircle"></sx-icon>
+              <span>{{ 'activate.existing' | t }}: <b>{{ c.name }}</b> · <span dir="ltr">{{ c.phone }}</span></span>
+            </div>
+            <div class="sx-banner tone-info" *ngIf="lookupResult && !lookupResult.found && !lookupResult.conflict">
+              <sx-icon name="info"></sx-icon><span>{{ 'activate.newCustomer' | t }}</span>
+            </div>
+
+            <div class="sx-form-grid" *ngIf="!lookupResult?.found">
+              <div class="sx-field">
+                <label for="a-name">{{ 'activate.name' | t }} *</label>
+                <input id="a-name" class="sx-input" name="name" [(ngModel)]="customerName" (ngModelChange)="nameError = ''" autocomplete="name" />
+                <small class="sx-error" *ngIf="nameError">{{ nameError }}</small>
+              </div>
+              <div class="sx-field">
+                <label for="a-email">{{ 'activate.email' | t }}</label>
+                <input id="a-email" class="sx-input" type="email" dir="ltr" name="email" inputmode="email" [(ngModel)]="email" (ngModelChange)="emailError = ''" autocomplete="email" [placeholder]="'activate.emailHint' | t" />
+                <small class="sx-error" *ngIf="emailError">{{ emailError }}</small>
+              </div>
+            </div>
+
+            <div class="sx-form-actions">
+              <button type="submit" class="btn" [disabled]="looking || lookupResult?.conflict">{{ 'common.next' | t }}<sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></button>
+            </div>
+          </form>
+        </article>
+      </ng-container>
+
+      <!-- 2 · Card -->
+      <ng-container *ngIf="step === 2">
+        <div class="sx-banner tone-ok">
+          <sx-icon name="user"></sx-icon>
+          <span>{{ 'activate.forCustomer' | t }}: <b>{{ customerLabel }}</b> · <span dir="ltr">{{ phone.trim() }}</span></span>
+        </div>
         <sx-finder #finder [busy]="validating" [label]="'activate.cardLabel' | t" [submitLabel]="'activate.validate' | t" (search)="validate($event)"></sx-finder>
         <div *ngIf="validating" class="sx-skel-stack" aria-busy="true"><i class="sx-skel sx-skel-chart"></i></div>
         <sx-state *ngIf="cardError as err" [code]="err.code" [message]="err.message" [retryable]="err.code === 'NETWORK' || err.code === 'UNKNOWN'" (retry)="validate(cardNumber)"></sx-state>
@@ -40,55 +91,22 @@ type Step = 1 | 2 | 3 | 4;
             <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ q.plan.name | loc }}</dd></div>
             <div><dt>{{ 'common.price' | t }}</dt><dd class="sx-big">{{ q.price | money }}</dd></div>
             <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ 'common.days' | t: { n: q.durationDays } }}</dd></div>
-            <div><dt>{{ 'plans.dailyBenefit' | t }}</dt><dd>{{ q.plan.dailyBenefit | loc }}</dd></div>
             <div><dt>{{ 'activate.starts' | t }}</dt><dd>{{ q.startDate | sdate }}</dd></div>
             <div><dt>{{ 'activate.ends' | t }}</dt><dd>{{ q.endDate | sdate }}</dd></div>
           </dl>
+          <h3 class="sx-section-title">{{ 'benefit.title' | t }}</h3>
+          <sx-plan-benefits [benefits]="q.plan.benefits" [activeOnly]="true"></sx-plan-benefits>
           <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'activate.readonly' | t }}</span></div>
-          <div class="sx-field" *ngIf="session.isAdmin">
+          <div class="sx-field" *ngIf="!session.isCashier">
             <label>{{ 'common.branch' | t }} *</label>
             <app-pick [options]="branchOptions" [(ngModel)]="branchId" name="branch" [placeholder]="'common.choose' | t"></app-pick>
           </div>
-          <div class="sx-form-actions">
-            <button type="button" class="btn" [disabled]="!branchChosen" (click)="step = 2">{{ 'common.next' | t }}<sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></button>
-          </div>
         </article>
-      </ng-container>
 
-      <!-- 2 · Customer -->
-      <ng-container *ngIf="step === 2">
-        <article class="card sx-panel">
-          <div class="sx-panel-head"><h2>{{ 'activate.customer' | t }}</h2></div>
-          <form class="sx-form" (ngSubmit)="lookup()" novalidate>
-            <div class="sx-field">
-              <label for="a-phone">{{ 'activate.phone' | t }} *</label>
-              <div class="sx-finder-row">
-                <input id="a-phone" class="sx-input sx-input-xl" dir="ltr" name="phone" inputmode="tel" [(ngModel)]="phone" (ngModelChange)="onPhoneEdit()" [placeholder]="'lookup.placeholder' | t" autocomplete="off" [disabled]="looking" />
-                <button type="submit" class="btn btn-ghost" [disabled]="looking || !phone.trim()"><i class="sx-spinner" *ngIf="looking"></i>{{ looking ? ('common.working' | t) : ('activate.find' | t) }}</button>
-              </div>
-              <small class="sx-error" *ngIf="phoneError">{{ phoneError }}</small>
-            </div>
-          </form>
-
-          <sx-state *ngIf="lookupResult?.conflict" [compact]="true" code="CONFLICTING_PHONE" [message]="lookupResult?.message || ''"></sx-state>
-
-          <div class="sx-banner tone-ok" *ngIf="lookupResult?.found && lookupResult?.customer as c">
-            <sx-icon name="checkCircle"></sx-icon>
-            <span>{{ 'activate.existing' | t }}: <b>{{ c.name }}</b> · <span dir="ltr">{{ c.phone }}</span></span>
-          </div>
-
-          <div class="sx-field" *ngIf="lookupResult && !lookupResult.found && !lookupResult.conflict">
-            <div class="sx-banner tone-info"><sx-icon name="info"></sx-icon><span>{{ 'activate.newCustomer' | t }}</span></div>
-            <label for="a-name">{{ 'activate.name' | t }} *</label>
-            <input id="a-name" class="sx-input" name="name" [(ngModel)]="customerName" autocomplete="off" />
-            <small class="sx-error" *ngIf="nameError">{{ nameError }}</small>
-          </div>
-
-          <div class="sx-form-actions">
-            <button type="button" class="btn btn-ghost" (click)="step = 1">{{ 'common.back' | t }}</button>
-            <button type="button" class="btn" [disabled]="!canContinue" (click)="toConfirm()">{{ 'common.next' | t }}<sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></button>
-          </div>
-        </article>
+        <div class="sx-form-actions">
+          <button type="button" class="btn btn-ghost" (click)="step = 1">{{ 'common.back' | t }}</button>
+          <button type="button" class="btn" [disabled]="!quote || !branchChosen" (click)="toConfirm()">{{ 'common.next' | t }}<sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></button>
+        </div>
       </ng-container>
 
       <!-- 3 · Confirm -->
@@ -100,16 +118,18 @@ type Step = 1 | 2 | 3 | 4;
             <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ q.plan.name | loc }}</dd></div>
             <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ lookupResult?.customer?.name || customerName }}<span class="sx-tag" *ngIf="!lookupResult?.found">{{ 'activate.newTag' | t }}</span></dd></div>
             <div><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ phone }}</span></dd></div>
+            <div *ngIf="!lookupResult?.found && email.trim()"><dt>{{ 'activate.email' | t }}</dt><dd><span dir="ltr">{{ email.trim() }}</span></dd></div>
             <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ branchName }}</dd></div>
             <div><dt>{{ 'activate.period' | t }}</dt><dd>{{ q.startDate | sdate }} → {{ q.endDate | sdate }}</dd></div>
           </dl>
+          <sx-plan-benefits [benefits]="q.plan.benefits" [activeOnly]="true" [compact]="true"></sx-plan-benefits>
           <div class="sx-amount-due"><small>{{ 'activate.amountDue' | t }}</small><b>{{ q.price | money }}</b></div>
           <div class="sx-banner tone-warn"><sx-icon name="info"></sx-icon><span>{{ 'activate.collect' | t }}</span></div>
           <div class="sx-banner tone-bad" *ngIf="submitError as err" role="alert">
             <sx-icon name="xCircle"></sx-icon><span>{{ err.message || ('error.generic' | t) }}</span>
           </div>
           <div class="sx-form-actions">
-            <button type="button" class="btn btn-ghost" (click)="step = 2" [disabled]="submitting">{{ 'common.back' | t }}</button>
+            <button type="button" class="btn btn-ghost" (click)="toCard()" [disabled]="submitting">{{ 'common.back' | t }}</button>
             <button type="button" class="btn" (click)="submit()" [disabled]="submitting">
               <i class="sx-spinner" *ngIf="submitting"></i>{{ submitting ? ('common.working' | t) : (submitError ? ('common.retry' | t) : ('activate.confirmBtn' | t)) }}
             </button>
@@ -130,7 +150,7 @@ type Step = 1 | 2 | 3 | 4;
             <div><dt>{{ 'common.amount' | t }}</dt><dd>{{ r.payment.amount | money }}</dd></div>
           </dl>
           <div class="sx-form-actions">
-            <button type="button" class="btn btn-ghost" *ngIf="session.isAdmin" [routerLink]="['/subscriptions/subscriptions', r.subscription.id]">{{ 'cards.openSubscription' | t }}</button>
+            <button type="button" class="btn btn-ghost" *ngIf="session.isManager" [routerLink]="['/subscriptions/subscriptions', r.subscription.id]">{{ 'cards.openSubscription' | t }}</button>
             <button type="button" class="btn" (click)="reset()"><sx-icon name="activate"></sx-icon>{{ 'activate.another' | t }}</button>
           </div>
         </article>
@@ -153,10 +173,15 @@ export class ActivatePageComponent implements OnInit {
 
   phone = '';
   customerName = '';
+  email = '';
   looking = false;
   phoneError = '';
   nameError = '';
+  emailError = '';
   lookupResult: CustomerLookup | null = null;
+  private lookedUp = '';
+  private lookupTimer?: ReturnType<typeof setTimeout>;
+  private continueAfterLookup = false;
 
   submitting = false;
   submitError: ApiError | null = null;
@@ -184,24 +209,45 @@ export class ActivatePageComponent implements OnInit {
     return this.i18n.loc(this.lookups.data.branches.find((item) => item.id === id)?.name);
   }
 
-  get canContinue(): boolean {
-    if (!this.lookupResult || this.lookupResult.conflict) {
-      return false;
-    }
-    return this.lookupResult.found || this.customerName.trim().length >= 2;
+  get customerLabel(): string {
+    return this.lookupResult?.found ? this.lookupResult.customer?.name ?? '' : this.customerName.trim();
   }
 
   ngOnInit(): void {
     this.lookups.load().subscribe();
-    const card = this.route.snapshot.queryParamMap.get('card');
-    if (card) {
-      setTimeout(() => {
-        if (this.finder) {
-          this.finder.value = card;
-        }
-        this.validate(card);
-      });
+    // A card link (from the card list) is kept until the customer step is done.
+    this.cardNumber = this.route.snapshot.queryParamMap.get('card') ?? '';
+  }
+
+  toCard(): void {
+    if (!this.phone.trim()) {
+      this.phoneError = this.i18n.t('validation.required');
+      return;
     }
+    if (this.lookupResult?.conflict) {
+      return;
+    }
+    if (!this.lookupResult) {
+      this.continueAfterLookup = true;
+      this.lookup();
+      return;
+    }
+    const isNew = !this.lookupResult.found;
+    this.nameError = isNew && this.customerName.trim().length < 2 ? this.i18n.t('validation.required') : '';
+    this.emailError = isNew && this.email.trim() && !EMAIL.test(this.email.trim()) ? this.i18n.t('validation.email') : '';
+    if (this.nameError || this.emailError) {
+      return;
+    }
+    this.step = 2;
+    setTimeout(() => {
+      if (!this.finder || !this.cardNumber) {
+        return;
+      }
+      this.finder.value = this.cardNumber;
+      if (!this.quote && !this.validating) {
+        this.validate(this.cardNumber);
+      }
+    });
   }
 
   validate(number: string): void {
@@ -214,8 +260,9 @@ export class ActivatePageComponent implements OnInit {
         this.quote = quote;
         this.validating = false;
         this.branchOptions = this.lookups.branchOptions(quote.card.merchantId, false).filter((option) => !!option.value);
-        if (this.session.isAdmin) {
-          this.branchId = '';
+        if (!this.session.isCashier) {
+          const scoped = this.scope.branchId;
+          this.branchId = this.branchOptions.some((option) => option.value === scoped) ? scoped : '';
         }
       },
       error: (error: unknown) => {
@@ -225,25 +272,47 @@ export class ActivatePageComponent implements OnInit {
     });
   }
 
+  /** The typed name and email are kept: they are only dropped if the phone belongs to an existing customer. */
   onPhoneEdit(): void {
     this.lookupResult = null;
+    this.lookedUp = '';
     this.phoneError = '';
-    this.customerName = '';
+    this.continueAfterLookup = false;
+    clearTimeout(this.lookupTimer);
+    if (PHONE.test(this.cleanPhone)) {
+      this.lookupTimer = setTimeout(() => this.lookup(), 600);
+    }
   }
 
+  private get cleanPhone(): string {
+    return this.phone.replace(/[\s-]/g, '');
+  }
+
+  /** Read-only check of the phone number; never creates or changes a customer. */
   lookup(): void {
-    if (this.looking) {
+    clearTimeout(this.lookupTimer);
+    const phone = this.cleanPhone;
+    if (this.looking || !phone || phone === this.lookedUp) {
       return;
     }
     this.phoneError = '';
     this.looking = true;
-    this.api.lookupCustomer(this.phone).subscribe({
+    this.api.lookupCustomer(this.phone.trim()).subscribe({
       next: (result) => {
         this.looking = false;
+        if (phone !== this.cleanPhone) {
+          return;
+        }
+        this.lookedUp = phone;
         this.lookupResult = result;
+        if (this.continueAfterLookup) {
+          this.continueAfterLookup = false;
+          this.toCard();
+        }
       },
       error: (error: unknown) => {
         this.looking = false;
+        this.continueAfterLookup = false;
         this.lookupResult = null;
         this.phoneError = asApiError(error).message;
       },
@@ -251,11 +320,9 @@ export class ActivatePageComponent implements OnInit {
   }
 
   toConfirm(): void {
-    if (!this.lookupResult?.found && this.customerName.trim().length < 2) {
-      this.nameError = this.i18n.t('validation.required');
+    if (!this.quote || !this.branchChosen) {
       return;
     }
-    this.nameError = '';
     this.submitError = null;
     this.step = 3;
   }
@@ -273,6 +340,7 @@ export class ActivatePageComponent implements OnInit {
         cardNumber: this.quote.card.cardNumber,
         phone,
         customerName: this.lookupResult?.found ? null : this.customerName.trim(),
+        email: this.lookupResult?.found ? null : this.email.trim() || null,
         branchId: this.session.isCashier ? this.scope.branchId : this.branchId,
       })
       .subscribe({
@@ -287,9 +355,14 @@ export class ActivatePageComponent implements OnInit {
         error: (error: unknown) => {
           this.submitting = false;
           const failure = asApiError(error);
+          if (failure.code === 'INVALID_EMAIL') {
+            this.emailError = failure.message;
+            this.step = 1;
+            return;
+          }
           if (failure.code === 'INVALID_PHONE' || failure.code === 'CONFLICTING_PHONE') {
             this.phoneError = failure.message;
-            this.step = 2;
+            this.step = 1;
             return;
           }
           this.submitError = failure;
@@ -303,12 +376,19 @@ export class ActivatePageComponent implements OnInit {
     this.cardNumber = '';
     this.phone = '';
     this.customerName = '';
+    this.email = '';
+    this.emailError = '';
     this.lookupResult = null;
+    this.lookedUp = '';
+    this.phoneError = '';
+    this.nameError = '';
+    this.continueAfterLookup = false;
+    clearTimeout(this.lookupTimer);
     this.result = null;
     this.submitError = null;
     this.branchId = '';
+    this.cardError = null;
     // A new customer is a new operation, so it gets a new key.
     this.key = newIdempotencyKey();
-    setTimeout(() => this.finder?.reset());
   }
 }

@@ -5,7 +5,9 @@ import { SubscriptionsApi } from './api';
 import { ConfirmOptions, DialogField, DialogService } from './dialog.service';
 import { I18nService } from './i18n.service';
 import { SubLookupsService } from './lookups.service';
-import { OpResult, Payment, Plan, Redemption } from './models';
+import { benefitValue, remainingText } from './benefits';
+import { newIdempotencyKey } from './idempotency';
+import { OpResult, Payment, PeriodBenefit, Plan, RedeemResult, Redemption } from './models';
 import { SubScopeService } from './scope.service';
 import { ToastService } from './toast.service';
 
@@ -136,10 +138,26 @@ export class SubOpsService {
     );
   }
 
-  /** Cashier uses the branch picked in the top bar; Super Admin picks one of the merchant's branches. */
-  redeem(subscriptionId: string, merchantId: string, cardNumber: string): Promise<boolean> {
-    const selfBranch = this.scope.merchantLocked && this.scope.branchId !== 'all' ? this.scope.branchId : null;
-    const fields: DialogField[] = selfBranch
+  /**
+   * Registers one benefit picked by the cashier, only after confirmation. Uses the period benefit id
+   * returned by the scan. One idempotency key per intended operation: created before the dialog opens and
+   * reused when the same request is retried after a failure.
+   */
+  async redeemBenefit(target: {
+    code: string;
+    merchantId: string;
+    benefit: PeriodBenefit;
+    branchId?: string;
+    customerName?: string;
+    cardNumber?: string;
+  }): Promise<RedeemResult | null> {
+    const fixedBranch =
+      target.branchId && target.branchId !== 'all'
+        ? target.branchId
+        : this.scope.merchantLocked && this.scope.branchId !== 'all'
+          ? this.scope.branchId
+          : null;
+    const fields: DialogField[] = fixedBranch
       ? []
       : [
           {
@@ -147,21 +165,38 @@ export class SubOpsService {
             label: this.i18n.t('common.branch'),
             type: 'pick',
             required: true,
-            options: this.lookups.branchOptions(merchantId, false),
+            options: this.lookups.branchOptions(target.merchantId, false),
           },
         ];
-    return this.confirmOp(
-      {
-        title: this.i18n.t('ops.redeem.title'),
-        message: this.i18n.t('ops.redeem.msg'),
-        details: [{ label: this.i18n.t('common.card'), value: cardNumber }],
-        reason: 'none',
-        fields,
-        confirmLabel: this.i18n.t('ops.redeem.confirm'),
-        run: (values) => this.wrap(this.api.redeem(subscriptionId, selfBranch ?? values['branch'])),
-      },
-      'toast.redeemed',
-    );
+    const benefit = target.benefit;
+    const details = [
+      target.customerName ? { label: this.i18n.t('common.customer'), value: target.customerName } : null,
+      { label: this.i18n.t('common.card'), value: target.cardNumber || target.code },
+      { label: this.i18n.t('benefit.one'), value: this.i18n.loc(benefit.name) },
+      { label: this.i18n.t('benefit.value'), value: benefitValue(this.i18n, benefit) },
+      { label: this.i18n.t('benefit.remaining'), value: remainingText(this.i18n, benefit) },
+    ].filter((row): row is { label: string; value: string } => !!row);
+    const idempotencyKey = newIdempotencyKey();
+    const result = await this.dialog.confirm<RedeemResult>({
+      title: this.i18n.t('ops.redeem.title'),
+      message: this.i18n.t('ops.redeem.msg'),
+      details,
+      reason: 'none',
+      fields,
+      confirmLabel: this.i18n.t('ops.redeem.confirm'),
+      run: (values) =>
+        this.api.redeem({
+          code: target.code,
+          periodBenefitId: benefit.periodBenefitId,
+          branchId: fixedBranch ?? values['branch'],
+          idempotencyKey,
+        }),
+    });
+    if (!result) {
+      return null;
+    }
+    this.toast.success(result.message || this.i18n.t(result.replayed ? 'toast.redeemReplayed' : 'toast.redeemed'));
+    return result;
   }
 
   cancelRedemption(redemption: Redemption): Promise<boolean> {

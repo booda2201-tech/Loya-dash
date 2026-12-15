@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, OnInit } from '@angular/core';
-import { forkJoin, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { Observable, forkJoin, of } from 'rxjs';
+import { catchError, map, switchMap } from 'rxjs/operators';
 import { environment } from '../../../../environments/environment';
 import { ApiError, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
@@ -147,13 +147,22 @@ export class MerchantsPageComponent implements OnInit {
     this.loading = true;
     this.error = null;
     const get = (path: string) => this.http.get<unknown>(`${environment.apiUrl}${path}`).pipe(catchError(() => of([])));
-    forkJoin({ merchants: get('/Merchants'), branches: get('/Branches'), cities: get('/Cities'), categories: get('/Merchants/categories') }).subscribe({
+    // The API has no "all branches" list: each merchant's branches come from /Branches/merchant/{id}.
+    const branchesOf = (merchants: unknown): Observable<Row[][]> => {
+      const ids = rows(merchants).map((row) => str(row, 'id')).filter(Boolean);
+      return ids.length
+        ? forkJoin(ids.map((merchantId) => get(`/Branches/merchant/${merchantId}`).pipe(map((body) => rows(body).map((row) => ({ ...row, merchantId }))))))
+        : of([] as Row[][]);
+    };
+    forkJoin({ merchants: get('/Merchants'), cities: get('/Cities'), categories: get('/Merchants/categories') })
+      .pipe(switchMap((data) => branchesOf(data.merchants).pipe(map((perMerchant) => ({ ...data, branches: perMerchant.flat() })))))
+      .subscribe({
       next: ({ merchants, branches, cities, categories }) => {
         const cityName = new Map(rows(cities).map((row) => [str(row, 'id'), str(row, 'nameAr', 'name') || str(row, 'nameEn')]));
         const categoryName = new Map(rows(categories).map((row) => [str(row, 'id', 'value'), str(row, 'nameAr', 'name', 'label') || str(row, 'nameEn')]));
-        const branchRows = rows(branches).map((row) => ({
+        const branchRows = branches.map((row) => ({
           id: str(row, 'id'),
-          merchantId: str(row, 'merchantId', 'merchantProfileId'),
+          merchantId: str(row, 'merchantId'),
           name: str(row, 'branchNameAr', 'branchName') || str(row, 'branchNameEn'),
           address: str(row, 'addressAr', 'address') || str(row, 'addressEn'),
           phone: str(row, 'phone'),

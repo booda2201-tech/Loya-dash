@@ -56,7 +56,7 @@
             <i class="sx-live" aria-hidden="true"></i>
             <span class="sx-acct-meta">
               <b>{{ profileName }}</b>
-              <small>{{ (session.isAdmin ? 'role.superAdmin' : 'role.cashier') | t }}</small>
+              <small>{{ 'role.' + session.role | t }}</small>
             </span>
             <span class="sx-avatar">{{ initials }}</span>
           </button>
@@ -94,13 +94,13 @@
           <span class="sx-avatar">{{ initials }}</span>
           <div class="sx-who-meta">
             <strong>{{ profileName }}</strong>
-            <small>{{ (session.isAdmin ? 'role.superAdmin' : 'role.cashier') | t }}</small>
+            <small>{{ 'role.' + session.role | t }}</small>
           </div>
         </div>
       </div>
     </header>
 
-    <section class="sx-context card" [attr.aria-label]="'scope.title' | t">
+    <section class="sx-context card" *ngIf="!session.isCustomer || session.isPreview" [attr.aria-label]="'scope.title' | t">
       <ng-container *ngIf="session.isAdmin; else cashierContext">
         <div class="sx-context-item">
           <span class="sx-context-label"><sx-icon name="store"></sx-icon>{{ 'scope.merchant' | t }}</span>
@@ -112,24 +112,26 @@
       </ng-container>
 
       <ng-template #cashierContext>
+        <ng-container *ngIf="!session.isCustomer">
         <div class="sx-context-item">
           <span class="sx-context-label"><sx-icon name="store"></sx-icon>{{ 'scope.merchant' | t }}</span>
-          <strong class="sx-context-value">{{ cashierMerchant }}</strong>
+          <strong class="sx-context-value" [class.is-warn]="!hasCashierMerchant">{{ hasCashierMerchant ? cashierMerchant : ('scope.noMerchant' | t) }}</strong>
         </div>
         <div class="sx-context-item">
           <span class="sx-context-label">{{ 'scope.currentBranch' | t }}</span>
-          <div class="sx-context-pick" *ngIf="!singleBranch; else oneBranch">
+          <strong class="sx-context-value is-warn" *ngIf="!session.profile?.branches?.length">{{ 'scope.noBranches' | t }}</strong>
+          <strong class="sx-context-value" *ngIf="singleBranch">{{ singleBranch }}</strong>
+          <div class="sx-context-pick" *ngIf="(session.profile?.branches?.length ?? 0) > 1">
             <app-pick [options]="branchOptions" [ngModel]="scope.branchId" (ngModelChange)="setBranch($event)" [placeholder]="'common.branch' | t"></app-pick>
           </div>
-          <ng-template #oneBranch><strong class="sx-context-value">{{ singleBranch }}</strong></ng-template>
         </div>
+        </ng-container>
       </ng-template>
 
       <div class="sx-preview" *ngIf="session.isPreview" [attr.title]="'preview.hint' | t">
         <span class="sx-context-label"><sx-icon name="eye"></sx-icon>{{ 'preview.label' | t }}</span>
         <div class="sx-seg" role="group">
-          <button type="button" [class.on]="session.isAdmin" [disabled]="switching" (click)="switchRole('superAdmin')">{{ 'role.superAdmin' | t }}</button>
-          <button type="button" [class.on]="session.isCashier" [disabled]="switching" (click)="switchRole('cashier')">{{ 'role.cashier' | t }}</button>
+          <button *ngFor="let role of previewRoles" type="button" [class.on]="session.role === role" [disabled]="switching" (click)="switchRole(role)">{{ 'role.' + role | t }}</button>
         </div>
       </div>
     </section>
@@ -180,7 +182,7 @@
           <span class="sx-avatar">{{ initials }}</span>
           <div class="sx-sheet-who">
             <strong>{{ profileName }}</strong>
-            <small>{{ (session.isAdmin ? 'role.superAdmin' : 'role.cashier') | t }}</small>
+            <small>{{ 'role.' + session.role | t }}</small>
           </div>
         </div>
         <button type="button" class="sx-round is-sm" [attr.aria-label]="'common.close' | t" (click)="setMore(false)"><sx-icon name="x"></sx-icon></button>

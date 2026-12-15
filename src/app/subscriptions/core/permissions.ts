@@ -32,7 +32,9 @@ export type Permission =
   | 'cashier.activate'
   | 'cashier.renew'
   | 'cashier.digital'
-  | 'cashier.transactions';
+  | 'cashier.transactions'
+  | 'branches.manage'
+  | 'customer.cards';
 
 export const ROLE_PERMISSIONS: Record<SubRole, Permission[]> = {
   superAdmin: [
@@ -57,10 +59,37 @@ export const ROLE_PERMISSIONS: Record<SubRole, Permission[]> = {
     'cashier.activate',
     'cashier.renew',
     'cashiers.manage',
+    'branches.manage',
     'reports.view',
     'audit.view',
     'phones.review',
   ],
+  // Same dashboard as the Super Admin, locked to the merchant's own data (the Backend enforces it).
+  merchant: [
+    'overview.admin',
+    'plans.view',
+    'plans.manage',
+    'cards.list',
+    'cards.manage',
+    'batches.manage',
+    'subscriptions.list',
+    'subscriptions.manage',
+    'customers.list',
+    'scan.use',
+    'payments.list',
+    'payments.confirm',
+    'redemptions.list',
+    'redemptions.cancel',
+    'redemptions.register',
+    'cashier.activate',
+    'cashier.renew',
+    'cashiers.manage',
+    'branches.manage',
+    'reports.view',
+    'audit.view',
+  ],
+  // Read-only: own cards, benefits and history. A customer never registers a redemption.
+  customer: ['customer.cards'],
   cashier: [
     'overview.cashier',
     'plans.view',

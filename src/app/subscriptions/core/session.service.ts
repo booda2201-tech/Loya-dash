@@ -8,6 +8,7 @@ import { SubRole, SessionProfile } from './models';
 import { Permission, ROLE_PERMISSIONS } from './permissions';
 
 const ROLE_KEY = 'loya-sub-role';
+export const PREVIEW_ROLES: SubRole[] = ['superAdmin', 'merchant', 'cashier', 'customer'];
 
 /**
  * Who is using the module and what the UI may show.
@@ -31,17 +32,41 @@ export class SubSessionService {
 
   get role(): SubRole {
     if (this.isPreview) {
-      return localStorage.getItem(ROLE_KEY) === 'cashier' ? 'cashier' : 'superAdmin';
+      const saved = localStorage.getItem(ROLE_KEY) as SubRole | null;
+      return saved && PREVIEW_ROLES.includes(saved) ? saved : 'superAdmin';
     }
-    return this.auth.isAdmin ? 'superAdmin' : 'cashier';
+    if (this.auth.isAdmin) {
+      return 'superAdmin';
+    }
+    if (this.auth.isMerchant) {
+      return 'merchant';
+    }
+    if (this.auth.isCustomer) {
+      return 'customer';
+    }
+    return 'cashier';
   }
 
+  /** Platform Super Admin (sees every merchant). */
   get isAdmin(): boolean {
     return this.role === 'superAdmin';
   }
 
+  get isMerchant(): boolean {
+    return this.role === 'merchant';
+  }
+
+  /** Super Admin or merchant: the management dashboard. */
+  get isManager(): boolean {
+    return this.role === 'superAdmin' || this.role === 'merchant';
+  }
+
   get isCashier(): boolean {
     return this.role === 'cashier';
+  }
+
+  get isCustomer(): boolean {
+    return this.role === 'customer';
   }
 
   get allowed(): boolean {

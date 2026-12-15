@@ -2,8 +2,17 @@
 // Imported before _subscriptions.scss so anything defined there wins on conflict.
 
 .sx-toolbar {
+  display: grid;
+  gap: 0.75rem;
   padding: 0.85rem 1rem;
   border-radius: var(--radius);
+
+  // Scope (branch / period) on top, the page's own filters under a quiet divider.
+  > sx-scope + .sx-filters,
+  > .sx-filters + .sx-filters {
+    padding-top: 0.75rem;
+    border-top: 1px dashed var(--line);
+  }
 }
 
 .sx-filters {
@@ -35,13 +44,14 @@
     pointer-events: none;
   }
 
+  // Same height, radius and fill as the app-pick triggers next to it.
   input {
     width: 100%;
-    height: 2.6rem;
+    height: 2.65rem;
     padding-inline: 2.7rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--surface);
+    border: 1px solid transparent;
+    border-radius: 0.95rem;
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
     color: var(--ink);
     font: inherit;
     font-size: 0.9rem;
@@ -249,7 +259,16 @@
 .sx-finder-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.6rem;
+
+  .sx-lookup-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
 
   .sx-input {
     flex: 1 1 14rem;

@@ -13,27 +13,32 @@ export interface SubNavItem {
   perm?: Permission[];
 }
 
+const MANAGERS: SubRole[] = ['superAdmin', 'merchant'];
+
 export const SUB_NAV: SubNavItem[] = [
-  { path: '', label: 'nav.overview', icon: 'overview', exact: true, roles: ['superAdmin', 'cashier'], group: 'nav.group.main' },
-  { path: 'scan', label: 'nav.scan', cashierLabel: 'nav.scanRedeem', icon: 'scan', roles: ['superAdmin', 'cashier'], group: 'nav.group.main' },
+  { path: 'my-cards', label: 'nav.myCards', icon: 'card', roles: ['customer'], group: 'nav.group.main' },
+
+  { path: '', label: 'nav.overview', icon: 'overview', exact: true, roles: [...MANAGERS, 'cashier'], group: 'nav.group.main' },
+  { path: 'scan', label: 'nav.scan', cashierLabel: 'nav.scanRedeem', icon: 'scan', roles: [...MANAGERS, 'cashier'], group: 'nav.group.main' },
 
   { path: 'activate', label: 'nav.activate', icon: 'activate', roles: ['cashier'], group: 'nav.group.work' },
   { path: 'renew', label: 'nav.renew', icon: 'renew', roles: ['cashier'], group: 'nav.group.work' },
   { path: 'digital-payments', label: 'nav.digital', icon: 'digital', roles: ['cashier'], group: 'nav.group.work' },
-  { path: 'customers', label: 'nav.customers', cashierLabel: 'nav.lookup', icon: 'customers', roles: ['superAdmin', 'cashier'], group: 'nav.group.work' },
-  { path: 'plans', label: 'nav.plans', cashierLabel: 'nav.availablePlans', icon: 'plans', roles: ['superAdmin', 'cashier'], group: 'nav.group.work' },
+  { path: 'customers', label: 'nav.customers', cashierLabel: 'nav.lookup', icon: 'customers', roles: [...MANAGERS, 'cashier'], group: 'nav.group.work' },
+  { path: 'plans', label: 'nav.plans', cashierLabel: 'nav.availablePlans', icon: 'plans', roles: [...MANAGERS, 'cashier'], group: 'nav.group.work' },
   { path: 'transactions', label: 'nav.transactions', icon: 'history', roles: ['cashier'], group: 'nav.group.work' },
 
-  { path: 'subscriptions', label: 'nav.subscriptions', icon: 'subscriptions', roles: ['superAdmin'], group: 'nav.group.sales' },
-  { path: 'cards', label: 'nav.cards', icon: 'card', roles: ['superAdmin'], group: 'nav.group.sales' },
-  { path: 'batches', label: 'nav.batches', icon: 'batch', roles: ['superAdmin'], group: 'nav.group.sales' },
-  { path: 'payments', label: 'nav.payments', icon: 'payments', roles: ['superAdmin'], group: 'nav.group.sales' },
-  { path: 'redemptions', label: 'nav.redemptions', icon: 'redeem', roles: ['superAdmin'], group: 'nav.group.sales' },
+  { path: 'subscriptions', label: 'nav.subscriptions', icon: 'subscriptions', roles: MANAGERS, group: 'nav.group.sales' },
+  { path: 'cards', label: 'nav.cards', icon: 'card', roles: MANAGERS, group: 'nav.group.sales' },
+  { path: 'batches', label: 'nav.batches', icon: 'batch', roles: MANAGERS, group: 'nav.group.sales' },
+  { path: 'payments', label: 'nav.payments', icon: 'payments', roles: MANAGERS, group: 'nav.group.sales' },
+  { path: 'redemptions', label: 'nav.redemptions', icon: 'redeem', roles: MANAGERS, group: 'nav.group.sales' },
 
   { path: 'merchants', label: 'nav.merchants', icon: 'store', roles: ['superAdmin'], group: 'nav.group.admin', perm: ['merchants.view'] },
-  { path: 'cashiers', label: 'nav.cashiers', icon: 'cashier', roles: ['superAdmin'], group: 'nav.group.admin' },
-  { path: 'reports', label: 'nav.reports', icon: 'reports', roles: ['superAdmin'], group: 'nav.group.admin' },
-  { path: 'audit', label: 'nav.audit', icon: 'audit', roles: ['superAdmin'], group: 'nav.group.admin' },
+  { path: 'branches', label: 'nav.branches', icon: 'store', roles: MANAGERS, group: 'nav.group.admin' },
+  { path: 'cashiers', label: 'nav.cashiers', icon: 'cashier', roles: MANAGERS, group: 'nav.group.admin' },
+  { path: 'reports', label: 'nav.reports', icon: 'reports', roles: MANAGERS, group: 'nav.group.admin' },
+  { path: 'audit', label: 'nav.audit', icon: 'audit', roles: MANAGERS, group: 'nav.group.admin' },
   { path: 'phone-review', label: 'nav.phoneReview', icon: 'phone', roles: ['superAdmin'], group: 'nav.group.admin' },
 ];
 
@@ -52,7 +57,9 @@ export interface NavGroup {
 /** Pages pinned to the mobile dock. The scan orb sits beside it and "More" opens everything else. */
 const MOBILE_TABS: Record<SubRole, string[]> = {
   superAdmin: ['', 'subscriptions', 'customers'],
+  merchant: ['', 'subscriptions', 'customers'],
   cashier: ['', 'customers', 'transactions'],
+  customer: ['my-cards'],
 };
 
 /** Path of the page behind the bar's centre button. */

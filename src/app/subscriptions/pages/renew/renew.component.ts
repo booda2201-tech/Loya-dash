@@ -63,11 +63,14 @@ type Step = 1 | 2 | 3 | 4;
             <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ 'common.days' | t: { n: q.durationDays } }}</dd></div>
             <div><dt>{{ 'common.price' | t }}</dt><dd class="sx-big">{{ q.price | money }}</dd></div>
           </dl>
+          <h3 class="sx-section-title">{{ 'renew.newBenefits' | t }}</h3>
+          <sx-plan-benefits [benefits]="q.plan.benefits" [activeOnly]="true"></sx-plan-benefits>
+          <div class="sx-banner tone-info" *ngIf="q.subscription.status === 'active'"><sx-icon name="calendar"></sx-icon><span>{{ 'renew.earlyNote' | t }}</span></div>
           <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'activate.readonly' | t }}</span></div>
           <ul class="sx-messages" *ngIf="q.reasons.length">
             <li *ngFor="let m of q.reasons"><sx-icon name="info"></sx-icon><span>{{ m.message }}</span></li>
           </ul>
-          <div class="sx-field" *ngIf="session.isAdmin && q.canRenew">
+          <div class="sx-field" *ngIf="!session.isCashier && q.canRenew">
             <label>{{ 'common.branch' | t }} *</label>
             <app-pick [options]="branchOptions" [(ngModel)]="branchId" name="branch" [placeholder]="'common.choose' | t"></app-pick>
           </div>
@@ -116,7 +119,7 @@ type Step = 1 | 2 | 3 | 4;
           </dl>
           <div class="sx-banner tone-info" *ngIf="r.replayed"><sx-icon name="info"></sx-icon><span>{{ 'renew.replayed' | t }}</span></div>
           <div class="sx-form-actions">
-            <button type="button" class="btn btn-ghost" *ngIf="session.isAdmin" [routerLink]="['/subscriptions/subscriptions', r.subscription.id]">{{ 'cards.openSubscription' | t }}</button>
+            <button type="button" class="btn btn-ghost" *ngIf="session.isManager" [routerLink]="['/subscriptions/subscriptions', r.subscription.id]">{{ 'cards.openSubscription' | t }}</button>
             <button type="button" class="btn" (click)="restart()"><sx-icon name="renew"></sx-icon>{{ 'renew.another' | t }}</button>
           </div>
         </article>
@@ -181,7 +184,8 @@ export class RenewPageComponent implements OnInit {
     this.searching = true;
     this.findError = null;
     this.matches = [];
-    this.api.scan(query).subscribe({
+    // Read-only lookup: a scan here could register a benefit.
+    this.api.inspect(query).subscribe({
       next: (rows: ScanResult[]) => {
         this.searching = false;
         this.matches = rows.map((row) => row.subscription).filter((row): row is SubscriptionRow => !!row);
@@ -210,8 +214,9 @@ export class RenewPageComponent implements OnInit {
         // A different subscription is a different renewal, so it gets its own key.
         this.key = newIdempotencyKey();
         this.submitError = null;
-        this.branchId = '';
         this.branchOptions = this.lookups.branchOptions(quote.subscription.merchantId, false).filter((option) => !!option.value);
+        const scoped = this.scope.branchId;
+        this.branchId = this.branchOptions.some((option) => option.value === scoped) ? scoped : '';
         this.step = 2;
       },
       error: (error: unknown) => {

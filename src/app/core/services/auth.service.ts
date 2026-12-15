@@ -45,6 +45,14 @@ export class AuthService {
     return this.user?.role === 'merchant';
   }
 
+  get isCashier(): boolean {
+    return this.user?.role === 'cashier';
+  }
+
+  get isCustomer(): boolean {
+    return this.user?.role === 'customer';
+  }
+
   get merchantId(): string | undefined {
     return this.user?.merchantId;
   }
@@ -55,6 +63,12 @@ export class AuthService {
     }
     if (this.isAdmin) {
       return 'مدير';
+    }
+    if (this.isCashier) {
+      return 'كاشير';
+    }
+    if (this.isCustomer) {
+      return 'عميل';
     }
     return '';
   }
@@ -179,7 +193,7 @@ export class AuthService {
   }
 
   private inferRole(user: AuthUser, fallbackRole?: Role): Observable<AuthUser> {
-    if (user.role === 'admin' || user.role === 'merchant') {
+    if (user.role !== 'user') {
       return of(user);
     }
     if (fallbackRole === 'admin' || fallbackRole === 'merchant') {

@@ -38,5 +38,12 @@ export const subPermissionGuard: CanActivateFn = (route) => {
   const router = inject(Router);
   const needed = (route.data['perm'] as Permission | Permission[] | undefined) ?? [];
   const list = Array.isArray(needed) ? needed : [needed];
-  return session.can(...list) || router.parseUrl('/subscriptions/forbidden');
+  if (session.can(...list)) {
+    return true;
+  }
+  // The customer app has its own home; any dashboard link takes the customer there instead of a dead end.
+  if (session.isCustomer && route.routeConfig?.path === '') {
+    return router.parseUrl('/subscriptions/my-cards');
+  }
+  return router.parseUrl('/subscriptions/forbidden');
 };

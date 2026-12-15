@@ -385,6 +385,12 @@
 
 .sx-context-value {
   font-size: 0.95rem;
+
+  &.is-warn {
+    color: var(--danger);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
 }
 
 .sx-context-note {
@@ -930,8 +936,15 @@ textarea.sx-input {
 }
 
 .sx-range-text {
+  margin-inline-start: auto;
+  padding: 0.4rem 0.8rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 // ───────────────────────── finder / scanner ─────────────────────────

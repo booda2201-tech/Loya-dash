@@ -8,7 +8,6 @@ import { SubSessionService } from './session.service';
 export type ActionId =
   | 'activate'
   | 'renew'
-  | 'redeem'
   | 'suspend'
   | 'resume'
   | 'terminate'
@@ -37,7 +36,6 @@ export interface ActionContext {
 const DEFS: Record<ActionId, ActionDef & { perm: Permission; flag: keyof Eligibility }> = {
   activate: { id: 'activate', label: 'action.activate', icon: 'activate', perm: 'cashier.activate', flag: 'canActivate' },
   renew: { id: 'renew', label: 'action.renew', icon: 'renew', perm: 'cashier.renew', flag: 'canRenew' },
-  redeem: { id: 'redeem', label: 'action.redeem', icon: 'redeem', perm: 'redemptions.register', flag: 'canRedeem' },
   suspend: { id: 'suspend', label: 'action.suspend', icon: 'pause', tone: 'warn', perm: 'subscriptions.manage', flag: 'canSuspend' },
   resume: { id: 'resume', label: 'action.resume', icon: 'play', perm: 'subscriptions.manage', flag: 'canResume' },
   terminate: { id: 'terminate', label: 'action.terminate', icon: 'stop', tone: 'danger', perm: 'subscriptions.manage', flag: 'canTerminate' },
@@ -48,10 +46,11 @@ const DEFS: Record<ActionId, ActionDef & { perm: Permission; flag: keyof Eligibi
   replace: { id: 'replace', label: 'action.replace', icon: 'swap', perm: 'cards.manage', flag: 'canReplaceCard' },
 };
 
+// Benefits are never redeemed from these menus: only from a benefit card, using the period benefit id of a scan.
 const ORDER: Record<'card' | 'subscription' | 'scan', ActionId[]> = {
-  card: ['activate', 'renew', 'redeem', 'block', 'unblock', 'replace'],
-  subscription: ['renew', 'redeem', 'suspend', 'resume', 'blockOnly', 'blockSuspend', 'unblock', 'replace', 'terminate'],
-  scan: ['redeem', 'activate', 'renew', 'suspend', 'resume', 'blockOnly', 'blockSuspend', 'unblock', 'replace', 'terminate'],
+  card: ['activate', 'renew', 'block', 'unblock', 'replace'],
+  subscription: ['renew', 'suspend', 'resume', 'blockOnly', 'blockSuspend', 'unblock', 'replace', 'terminate'],
+  scan: ['activate', 'renew', 'suspend', 'resume', 'blockOnly', 'blockSuspend', 'unblock', 'replace', 'terminate'],
 };
 
 /**
@@ -90,8 +89,6 @@ export class SubActionRunner {
       case 'renew':
         void this.router.navigate(['/subscriptions/renew'], { queryParams: { subscription: ctx.subscriptionId } });
         return false;
-      case 'redeem':
-        return ctx.subscriptionId ? this.ops.redeem(ctx.subscriptionId, ctx.merchantId, ctx.cardNumber) : false;
       case 'suspend':
         return this.ops.suspend(target);
       case 'resume':

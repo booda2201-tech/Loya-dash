@@ -153,7 +153,7 @@ export class CustomersPageComponent implements OnInit {
 
   private loadCards(phone: string): void {
     this.loadingCards = true;
-    this.api.scan(phone).subscribe({
+    this.api.inspect(phone).subscribe({
       next: (rows) => {
         this.cards = rows;
         this.loadingCards = false;
@@ -211,8 +211,8 @@ type CustomerTab = 'subscriptions' | 'cards' | 'payments' | 'redemptions';
           </div>
           <div class="sx-scroll" *ngSwitchCase="'redemptions'">
             <table class="sx-table" *ngIf="c.redemptions.length; else none">
-              <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'common.cardNumber' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
-              <tbody><tr *ngFor="let r of c.redemptions"><td>{{ r.at | sdatetime }}</td><td><code class="sx-code">{{ r.cardNumber }}</code></td><td>{{ r.branch | loc }}</td><td><sx-badge kind="redemption" [value]="r.status"></sx-badge></td></tr></tbody>
+              <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'benefit.one' | t }}</th><th>{{ 'common.cardNumber' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
+              <tbody><tr *ngFor="let r of c.redemptions"><td>{{ r.at | sdatetime }}</td><td>{{ r.benefit ? (r.benefit | loc) : '—' }}</td><td><code class="sx-code">{{ r.cardNumber }}</code></td><td>{{ r.branch | loc }}</td><td><sx-badge kind="redemption" [value]="r.status"></sx-badge></td></tr></tbody>
             </table>
           </div>
           <ng-template #none><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>

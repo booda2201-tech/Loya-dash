@@ -14,7 +14,64 @@ export interface Loc {
   en: string;
 }
 
-export type SubRole = 'superAdmin' | 'cashier';
+export type SubRole = 'superAdmin' | 'merchant' | 'cashier' | 'customer';
+
+export type BenefitType = 'percentageDiscount' | 'fixedDiscount' | 'freeQuantity';
+export type UsageLimitType = 'unlimited' | 'daily' | 'weekly' | 'monthly' | 'perSubscription';
+/** Decided by the Backend for the current usage window; the UI only renders it. */
+export type BenefitStatus = 'available' | 'usedToday' | 'limitReached' | 'unavailable' | 'suspended' | 'expired';
+
+export const BENEFIT_TYPES: BenefitType[] = ['percentageDiscount', 'fixedDiscount', 'freeQuantity'];
+export const USAGE_LIMIT_TYPES: UsageLimitType[] = ['unlimited', 'daily', 'weekly', 'monthly', 'perSubscription'];
+
+/** A benefit as defined on the plan (template for future periods). */
+export interface PlanBenefit {
+  id: string;
+  name: Loc;
+  description: Loc;
+  type: BenefitType;
+  /** PercentageDiscount only. */
+  percentage: number | null;
+  /** FixedDiscount only. */
+  fixedAmount: number | null;
+  usageLimitType: UsageLimitType;
+  /** Null when unlimited. */
+  usageLimit: number | null;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface PlanBenefitInput extends Omit<PlanBenefit, 'id'> {
+  /** Null for a benefit that does not exist on the Backend yet. */
+  id: string | null;
+}
+
+/**
+ * A benefit copied into one paid period, with its balance as computed by the Backend.
+ * Redemptions are registered against `periodBenefitId`, never against the plan benefit id.
+ */
+export interface PeriodBenefit {
+  periodBenefitId: string;
+  planBenefitId: string | null;
+  name: Loc;
+  description: Loc;
+  type: BenefitType;
+  percentage: number | null;
+  fixedAmount: number | null;
+  usageLimitType: UsageLimitType;
+  usageLimit: number | null;
+  used: number;
+  /** Null when unlimited or when the Backend did not send a balance. */
+  remaining: number | null;
+  status: BenefitStatus;
+  canUse: boolean;
+  windowStart: string | null;
+  windowEnd: string | null;
+  nextAvailableAt: string | null;
+  lastUsedAt: string | null;
+  /** Backend explanation when the benefit cannot be used. */
+  message: string;
+}
 
 export type CardStatus = 'unassigned' | 'active' | 'expired' | 'disabled' | 'blocked' | 'replaced' | 'revoked';
 export type SubscriptionStatus = 'notStarted' | 'active' | 'expired' | 'suspended' | 'terminated';
@@ -25,7 +82,6 @@ export type PaymentChannel = 'cash' | 'digital';
 export type RedemptionStatus = 'completed' | 'cancelled';
 export type AccountStatus = 'enabled' | 'disabled';
 export type AssignmentStatus = 'assigned' | 'unassigned';
-export type TodayRedemption = 'available' | 'redeemed' | 'unavailable';
 export type PeriodKind = 'current' | 'future' | 'previous';
 
 export interface Merchant {
@@ -39,6 +95,20 @@ export interface Branch {
   id: string;
   merchantId: string;
   name: Loc;
+  active: boolean;
+}
+
+export interface BranchRecord extends Branch {
+  merchant: Loc;
+  address: Loc;
+  phone: string;
+}
+
+export interface BranchInput {
+  merchantId: string;
+  name: Loc;
+  address: Loc;
+  phone: string;
   active: boolean;
 }
 
@@ -88,7 +158,7 @@ export interface Plan {
   description: Loc;
   durationDays: number;
   price: number;
-  dailyBenefit: Loc;
+  benefits: PlanBenefit[];
   status: PlanStatus;
   activeSubscriptions: number;
   createdAt: string;
@@ -100,7 +170,8 @@ export interface PlanInput {
   description: Loc;
   durationDays: number;
   price: number;
-  dailyBenefit: Loc;
+  active: boolean;
+  benefits: PlanBenefitInput[];
 }
 
 export interface PhysicalCard {
@@ -135,6 +206,8 @@ export interface PaidPeriod {
   startDate: string;
   endDate: string;
   amount: number;
+  /** Benefits of this period with their own balances; undefined when the Backend did not send them. */
+  benefits?: PeriodBenefit[];
 }
 
 export interface SubscriptionRow {
@@ -144,6 +217,7 @@ export interface SubscriptionRow {
   phone: string;
   merchantId: string;
   merchant: Loc;
+  planId: string;
   plan: Loc;
   planStatus: PlanStatus;
   cardNumber: string;
@@ -153,13 +227,14 @@ export interface SubscriptionRow {
   remainingDays: number;
   paidAmount: number;
   status: SubscriptionStatus;
-  todayRedemption: TodayRedemption;
   flags: Eligibility;
 }
 
 export interface SubscriptionDetail extends SubscriptionRow {
   customer: Customer;
   card: PhysicalCard;
+  /** Current period benefits; null when the Backend could not return them. */
+  benefits: PeriodBenefit[] | null;
   periods: PaidPeriod[];
   payments: Payment[];
   redemptions: Redemption[];
@@ -211,6 +286,8 @@ export interface Redemption {
   plan: Loc;
   cardNumber: string;
   subscriptionId: string;
+  benefit: Loc | null;
+  benefitType: BenefitType | null;
   at: string;
   performedBy: string;
   status: RedemptionStatus;
@@ -271,6 +348,8 @@ export interface CashierTransaction {
   branch: Loc;
   customerName: string;
   cardNumber: string;
+  /** Redemptions only. */
+  benefit: Loc | null;
   amount: number | null;
   at: string;
   status: 'completed' | 'cancelled';
@@ -318,8 +397,6 @@ export interface PhoneIssue {
 export type ScanState =
   | 'unassigned'
   | 'active'
-  | 'redeemable'
-  | 'redeemedToday'
   | 'notStarted'
   | 'expired'
   | 'blocked'
@@ -330,8 +407,22 @@ export type ScanState =
   | 'revoked'
   | 'invalid';
 
+/**
+ * What the scan did, as reported by the Backend:
+ * - `redeemed`: the Backend registered the only eligible benefit by itself (no further request is sent);
+ * - `selectionRequired`: several benefits are usable, the cashier must pick one and confirm;
+ * - `notAllowed`: nothing can be used now (the Backend message says why);
+ * - `info`: a read-only lookup (no subscription in use, or a lookup that never redeems).
+ */
+export type ScanOutcome = 'redeemed' | 'selectionRequired' | 'notAllowed' | 'info';
+
 export interface ScanResult {
   query: string;
+  outcome: ScanOutcome;
+  /** Backend reason code and name (e.g. 13 / SelectionRequired). */
+  reason: number | null;
+  reasonName: string;
+  message: string;
   states: ScanState[];
   flags: Eligibility;
   messages: ApiMessage[];
@@ -339,6 +430,19 @@ export interface ScanResult {
   subscription: SubscriptionRow | null;
   plan: Plan | null;
   customer: Customer | null;
+  /** Current period benefits with their balances. */
+  benefits: PeriodBenefit[];
+  /** Set when the scan registered a redemption automatically. */
+  redemption: Redemption | null;
+  redeemedBenefit: PeriodBenefit | null;
+}
+
+export interface RedeemInput {
+  /** Card number or QR payload that was scanned. */
+  code: string;
+  periodBenefitId: string;
+  branchId: string;
+  idempotencyKey: string;
 }
 
 export interface ActivationQuote {
@@ -356,6 +460,8 @@ export interface ActivationInput {
   cardNumber: string;
   phone: string;
   customerName: string | null;
+  /** Optional, new customers only. */
+  email: string | null;
   branchId: string;
 }
 
@@ -398,7 +504,12 @@ export interface OpResult {
 }
 
 export interface RedeemResult extends OpResult {
-  redemption: Redemption;
+  redemption: Redemption | null;
+  /** The benefit after the redemption, with the balance the Backend computed. */
+  benefit: PeriodBenefit | null;
+  /** All benefits after the redemption, when the Backend returns them. */
+  benefits: PeriodBenefit[] | null;
+  replayed: boolean;
 }
 
 export interface Page<T> {
@@ -430,9 +541,26 @@ export interface AdminOverview {
   availableCards: number;
   soldCards: number;
   todayRedemptions: number;
+  totalRedemptions: number;
   series: { date: string; sales: number; renewals: number; redemptions: number }[];
   merchants: { name: Loc; revenue: number; subscriptions: number; redemptions: number }[];
   branches: { name: Loc; revenue: number; subscriptions: number; redemptions: number }[];
+  cardStatuses: { status: CardStatus; count: number }[];
+  benefitUsage: { name: Loc; type: BenefitType | null; count: number }[];
+  cashiers: { name: string; activations: number; renewals: number; redemptions: number }[];
+  recent: RecentOperation[];
+}
+
+export interface RecentOperation {
+  id: string;
+  type: TransactionType;
+  at: string;
+  customerName: string;
+  cardNumber: string;
+  benefit: Loc | null;
+  branch: Loc;
+  performedBy: string;
+  amount: number | null;
 }
 
 export interface CashierOverview {
@@ -449,6 +577,7 @@ export type ReportType =
   | 'revenue'
   | 'renewals'
   | 'redemptions'
+  | 'benefitUsage'
   | 'merchantPerformance'
   | 'branchPerformance'
   | 'cashierPerformance'
@@ -471,8 +600,43 @@ export interface SessionProfile {
   id: string;
   name: string;
   role: SubRole;
-  /** Cashier only. */
+  /** Cashier and merchant only. */
   merchant: Loc | null;
   merchantId: string | null;
   branches: { id: string; name: Loc }[];
+}
+
+/** A card in the customer app. Only what the Backend returns for the signed-in customer. */
+export interface MemberCard {
+  id: string;
+  subscriptionId: string | null;
+  cardNumber: string;
+  /** QR image (URL or data URI) when the Backend provides one. It is never generated in the UI. */
+  qrImage: string | null;
+  merchant: Loc;
+  merchantLogo: string | null;
+  plan: Loc;
+  cardStatus: CardStatus;
+  subscriptionStatus: SubscriptionStatus | null;
+  startDate: string | null;
+  endDate: string | null;
+  remainingDays: number | null;
+  benefitsCount: number;
+}
+
+export interface MemberUsage {
+  id: string;
+  at: string;
+  benefit: Loc;
+  branch: Loc;
+  status: RedemptionStatus;
+}
+
+export interface MemberSubscription extends MemberCard {
+  totalDays: number | null;
+  /** Null when the Backend could not return them. */
+  benefits: PeriodBenefit[] | null;
+  periods: PaidPeriod[];
+  /** Null when the Backend does not provide a usage history. */
+  history: MemberUsage[] | null;
 }

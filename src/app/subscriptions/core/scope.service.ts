@@ -42,6 +42,11 @@ export class SubScopeService {
       this.branchId = profile.branches.some((branch) => branch.id === saved)
         ? (saved as string)
         : (profile.branches[0]?.id ?? 'all');
+    } else if (profile.role === 'merchant' && profile.merchantId) {
+      // A merchant sees all of its own branches; it can narrow down to one but never leave its merchant.
+      this.lockedMerchant = profile.merchantId;
+      this.merchantId = profile.merchantId;
+      this.branchId = 'all';
     } else {
       this.lockedMerchant = null;
       this.merchantId = 'all';

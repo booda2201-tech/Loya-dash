@@ -36,6 +36,11 @@ import { TableCol } from '../../ui/table.component';
               <sx-badge class="sx-rec-end" kind="redemption" [value]="row.status"></sx-badge>
             </div>
             <dl class="sx-rec-facts">
+              <div class="is-wide">
+                <dt>{{ 'benefit.one' | t }}</dt>
+                <dd><span class="sx-benefit-inline" *ngIf="row.benefit; else noBenefit"><sx-badge *ngIf="row.benefitType" kind="benefitType" [value]="row.benefitType"></sx-badge>{{ row.benefit | loc }}</span><ng-template #noBenefit>—</ng-template></dd>
+              </div>
+              <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ row.plan | loc }}</dd></div>
               <div><dt>{{ 'common.dateTime' | t }}</dt><dd>{{ row.at | sdatetime }}</dd></div>
               <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ row.branch | loc }}</dd></div>
             </dl>
@@ -78,6 +83,7 @@ export class RedemptionsPageComponent implements OnInit {
     this.cols = [
       { key: 'at', label: t('common.dateTime'), nowrap: true },
       { key: 'customer', label: t('common.customer') },
+      { key: 'benefit', label: t('benefit.one') },
       { key: 'place', label: t('common.branch'), hide: 'md' },
       { key: 'status', label: t('common.status') },
     ];
@@ -111,6 +117,7 @@ const TRANSACTION_TYPES: TransactionType[] = ['activation', 'renewal', 'paymentC
             <ng-container *ngSwitchCase="'type'"><sx-badge kind="tx" [value]="row.type"></sx-badge></ng-container>
             <ng-container *ngSwitchCase="'customer'">{{ row.customerName }}</ng-container>
             <ng-container *ngSwitchCase="'card'"><code class="sx-code">{{ row.cardNumber }}</code></ng-container>
+            <ng-container *ngSwitchCase="'benefit'">{{ row.benefit ? (row.benefit | loc) : '—' }}</ng-container>
             <ng-container *ngSwitchCase="'branch'">{{ row.branch | loc }}</ng-container>
             <ng-container *ngSwitchCase="'amount'"><span class="sx-num">{{ row.amount === null ? '—' : (row.amount | money) }}</span></ng-container>
             <ng-container *ngSwitchCase="'status'"><sx-badge kind="redemption" [value]="row.status"></sx-badge></ng-container>
@@ -145,6 +152,7 @@ export class TransactionsPageComponent implements OnInit {
       { key: 'type', label: t('transactions.type') },
       { key: 'customer', label: t('common.customer') },
       { key: 'card', label: t('common.cardNumber'), hide: 'md' },
+      { key: 'benefit', label: t('benefit.one'), hide: 'md' },
       { key: 'branch', label: t('common.branch'), hide: 'md' },
       { key: 'amount', label: t('common.amount'), align: 'end' },
       { key: 'status', label: t('common.status'), hide: 'md' },

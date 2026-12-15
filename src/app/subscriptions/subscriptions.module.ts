@@ -19,6 +19,8 @@ import { SubSessionService } from './core/session.service';
 import { ToastService } from './core/toast.service';
 import { ActivatePageComponent } from './pages/activate/activate.component';
 import { BatchesPageComponent } from './pages/batches/batches.component';
+import { BranchesPageComponent } from './pages/branches/branches.component';
+import { MemberQrComponent, MyCardDetailPageComponent, MyCardsPageComponent } from './pages/my-cards/my-cards.components';
 import { CardsPageComponent } from './pages/cards/cards.component';
 import { CashiersPageComponent } from './pages/cashiers/cashiers.component';
 import { MerchantsPageComponent } from './pages/merchants/merchants.component';
@@ -34,6 +36,7 @@ import { ScanPageComponent } from './pages/scan/scan.component';
 import { SubscriptionDetailPageComponent, SubscriptionsPageComponent } from './pages/subscriptions/subscriptions.components';
 import { SubShellComponent } from './shell/shell.component';
 import { PageHeadComponent, ModalComponent, StatCardComponent, StateViewComponent, StatusBadgeComponent } from './ui/basic.components';
+import { BenefitCardComponent, BenefitsEditorComponent, PlanBenefitsComponent } from './ui/benefits.components';
 import { CompareChartComponent, LineChartComponent } from './ui/charts.component';
 import { OverlaysComponent } from './ui/dialogs.component';
 import { FinderComponent } from './ui/finder.component';
@@ -74,7 +77,10 @@ const routes: Routes = [
       { path: 'payments', component: PaymentsPageComponent, ...guarded('payments.list', 'nav.payments') },
       { path: 'redemptions', component: RedemptionsPageComponent, ...guarded('redemptions.list', 'nav.redemptions') },
       { path: 'merchants', component: MerchantsPageComponent, ...guarded('merchants.view', 'nav.merchants') },
+      { path: 'branches', component: BranchesPageComponent, ...guarded('branches.manage', 'nav.branches') },
       { path: 'cashiers', component: CashiersPageComponent, ...guarded('cashiers.manage', 'nav.cashiers') },
+      { path: 'my-cards', component: MyCardsPageComponent, ...guarded('customer.cards', 'nav.myCards') },
+      { path: 'my-cards/:id', component: MyCardDetailPageComponent, ...guarded('customer.cards', 'nav.myCards') },
       { path: 'reports', component: ReportsPageComponent, ...guarded('reports.view', 'nav.reports') },
       { path: 'reports/:type', component: ReportsPageComponent, ...guarded('reports.view', 'nav.reports') },
       { path: 'audit', component: AuditPageComponent, ...guarded('audit.view', 'nav.audit') },
@@ -105,6 +111,10 @@ const routes: Routes = [
     LineChartComponent,
     CompareChartComponent,
     ActionMenuComponent,
+    BenefitCardComponent,
+    PlanBenefitsComponent,
+    BenefitsEditorComponent,
+    MemberQrComponent,
     // helpers
     TPipe,
     StatusTextPipe,
@@ -135,6 +145,9 @@ const routes: Routes = [
     TransactionsPageComponent,
     MerchantsPageComponent,
     CashiersPageComponent,
+    BranchesPageComponent,
+    MyCardsPageComponent,
+    MyCardDetailPageComponent,
     ReportsPageComponent,
     AuditPageComponent,
     PhoneReviewPageComponent,

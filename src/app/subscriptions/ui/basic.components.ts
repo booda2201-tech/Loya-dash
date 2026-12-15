@@ -39,7 +39,9 @@ const TONES: Record<string, Record<string, Tone>> = {
   payment: { confirmed: 'ok', pending: 'warn' },
   operation: { activation: 'brand', renewal: 'info' },
   redemption: { completed: 'ok', cancelled: 'bad' },
-  today: { available: 'ok', redeemed: 'info', unavailable: 'mute' },
+  benefit: { available: 'ok', usedToday: 'info', limitReached: 'warn', unavailable: 'mute', suspended: 'warn', expired: 'mute' },
+  benefitType: { percentageDiscount: 'brand', fixedDiscount: 'info', freeQuantity: 'ok' },
+  outcome: { redeemed: 'ok', selectionRequired: 'info', notAllowed: 'warn', info: 'mute' },
   account: { enabled: 'ok', disabled: 'mute' },
   assignment: { assigned: 'ok', unassigned: 'warn' },
   period: { current: 'ok', future: 'info', previous: 'mute' },
@@ -47,7 +49,7 @@ const TONES: Record<string, Record<string, Tone>> = {
   channel: { cash: 'mute', digital: 'info' },
   tx: { activation: 'brand', paymentConfirmation: 'info', renewal: 'info', redemption: 'ok' },
   scan: {
-    unassigned: 'mute', active: 'ok', redeemable: 'ok', redeemedToday: 'info', notStarted: 'info', expired: 'warn',
+    unassigned: 'mute', active: 'ok', notStarted: 'info', expired: 'warn',
     blocked: 'bad', suspended: 'warn', replaced: 'info', terminated: 'bad', disabled: 'mute', revoked: 'bad', invalid: 'bad',
   },
 };

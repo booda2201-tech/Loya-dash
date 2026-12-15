@@ -12,6 +12,9 @@ import {
   ApiMessage,
   AuditEntry,
   BatchExport,
+  BenefitStatus,
+  BranchInput,
+  BranchRecord,
   CardBatch,
   CashierAccount,
   CashierInput,
@@ -24,14 +27,19 @@ import {
   ListQuery,
   Lookups,
   Loc,
+  MemberCard,
+  MemberSubscription,
   OpResult,
   Page,
   PaidPeriod,
   Payment,
+  PeriodBenefit,
   PhoneIssue,
   PhysicalCard,
   Plan,
   PlanInput,
+  RecentOperation,
+  RedeemInput,
   RedeemResult,
   Redemption,
   RenewalQuote,
@@ -46,7 +54,6 @@ import {
   SubscriptionDetail,
   SubscriptionRow,
   TempPassword,
-  TodayRedemption,
 } from '../models';
 import {
   ADMIN_ID,
@@ -56,7 +63,9 @@ import {
   CustRec,
   Db,
   ME_CASHIER,
+  ME_MERCHANT,
   PayRec,
+  PeriodBenefitRec,
   PeriodRec,
   PlanRec,
   RedRec,
@@ -64,6 +73,9 @@ import {
   at,
   audit,
   buildDb,
+  newPeriod,
+  usageWindow,
+  usedIn,
 } from './mock-db';
 
 const PHONE_PATTERN = /^(\+?20|0)1[0125]\d{8}$/;
@@ -151,32 +163,74 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     return this.role === 'cashier';
   }
 
+  private get isMerchant(): boolean {
+    return this.role === 'merchant';
+  }
+
+  private get isCustomer(): boolean {
+    return this.role === 'customer';
+  }
+
   private get me(): CashierRec {
     return this.db.cashiers.find((item) => item.id === ME_CASHIER) as CashierRec;
   }
 
-  private get actor(): { id: string; name: string } {
-    return this.isCashier ? { id: this.me.id, name: this.me.name } : { id: ADMIN_ID, name: ADMIN_NAME };
+  private get merchantManagerName(): string {
+    return `${this.merchantName(ME_MERCHANT).en} Manager`;
   }
 
-  private adminOnly(): void {
+  /** The merchant a cashier or merchant account is bound to; null for the Super Admin. */
+  private get ownMerchant(): string | null {
+    return this.isCashier ? this.me.merchantId : this.isMerchant ? ME_MERCHANT : null;
+  }
+
+  private get actor(): { id: string; name: string } {
     if (this.isCashier) {
+      return { id: this.me.id, name: this.me.name };
+    }
+    return this.isMerchant ? { id: 'merchant', name: this.merchantManagerName } : { id: ADMIN_ID, name: ADMIN_NAME };
+  }
+
+  /** Management endpoints: Super Admin, or a merchant on its own data. */
+  private adminOnly(): void {
+    if (this.isCashier || this.isCustomer) {
+      this.fail('FORBIDDEN', 'msg.FORBIDDEN', 403);
+    }
+  }
+
+  private superOnly(): void {
+    if (this.role !== 'superAdmin') {
+      this.fail('FORBIDDEN', 'msg.FORBIDDEN', 403);
+    }
+  }
+
+  private staffOnly(): void {
+    if (this.isCustomer) {
       this.fail('FORBIDDEN', 'msg.FORBIDDEN', 403);
     }
   }
 
   private cashierMustBeActive(): void {
+    this.staffOnly();
     if (this.isCashier && !this.me.enabled) {
       this.fail('INACTIVE_CASHIER', 'msg.INACTIVE_CASHIER', 403);
     }
   }
 
   private visibleMerchant(merchantId: string | undefined): string | undefined {
-    return this.isCashier ? this.me.merchantId : merchantId;
+    return this.ownMerchant ?? merchantId;
+  }
+
+  private foreign(merchantId: string): boolean {
+    return !!this.ownMerchant && merchantId !== this.ownMerchant;
   }
 
   private allowedBranch(branchId: string): boolean {
-    return !this.isCashier || this.me.branchIds.includes(branchId);
+    if (this.isCashier) {
+      return this.me.branchIds.includes(branchId);
+    }
+    const branch = this.db.branches.find((item) => item.id === branchId);
+    return !!branch && !this.foreign(branch.merchantId);
   }
 
   private nextId(head: string): string {
@@ -185,7 +239,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
 
   // ───────────────────────────── lookups of records ─────────────────────────────
 
-  private plan(id: string): PlanRec {
+  private planRec(id: string): PlanRec {
     return this.db.plans.find((item) => item.id === id) as PlanRec;
   }
 
@@ -203,7 +257,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
 
   private cardRec(id: string): CardRec {
     const card = this.db.cards.find((item) => item.id === id);
-    if (!card || (this.isCashier && card.merchantId !== this.me.merchantId)) {
+    if (!card || this.foreign(card.merchantId)) {
       this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
     }
     return card;
@@ -211,7 +265,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
 
   private subRec(id: string): SubRec {
     const sub = this.db.subs.find((item) => item.id === id);
-    if (!sub || (this.isCashier && sub.merchantId !== this.me.merchantId)) {
+    if (!sub || this.foreign(sub.merchantId)) {
       this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
     }
     return sub;
@@ -231,12 +285,85 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     return sub.periods[sub.periods.length - 1].end;
   }
 
-  private redeemedToday(sub: SubRec): boolean {
-    return this.db.redemptions.some((item) => item.subId === sub.id && item.status === 'completed' && dayOf(item.at) === this.today);
+  /** The period in use today; a subscription that has not started shows its first period. */
+  private periodNow(sub: SubRec): PeriodRec {
+    const today = this.today;
+    return (
+      sub.periods.find((period) => period.start <= today && period.end >= today) ??
+      sub.periods.find((period) => period.start > today) ??
+      sub.periods[sub.periods.length - 1]
+    );
+  }
+
+  /** Balance and availability of one period benefit (Backend stand-in: the UI never computes this). */
+  private benefitView(sub: SubRec, period: PeriodRec, item: PeriodBenefitRec): PeriodBenefit {
+    const today = this.today;
+    const def = item.def;
+    const card = this.cardOfSub(sub);
+    const unlimited = def.usageLimitType === 'unlimited';
+    const window = usageWindow(def, period, today);
+    const used = usedIn(this.db, item.id, unlimited ? period : window);
+    const remaining = unlimited ? null : Math.max(0, (def.usageLimit ?? 0) - used);
+    let status: BenefitStatus = 'available';
+    let message = '';
+    let nextAvailableAt: string | null = null;
+    if (sub.status === 'suspended') {
+      status = 'suspended';
+      message = this.i18n.t('msg.SUBSCRIPTION_SUSPENDED');
+    } else if (sub.status === 'expired' || sub.status === 'terminated' || period.end < today) {
+      status = 'expired';
+      message = this.i18n.t('msg.SUBSCRIPTION_EXPIRED', { date: this.i18n.date(period.end) });
+    } else if (period.start > today || sub.status === 'notStarted') {
+      status = 'unavailable';
+      message = this.i18n.t('msg.SUBSCRIPTION_NOT_STARTED', { date: this.i18n.date(period.start) });
+    } else if (card.status !== 'active') {
+      status = 'unavailable';
+      message = this.reasonsFor(card, sub)[0]?.message ?? this.i18n.t('msg.BENEFIT_UNAVAILABLE');
+    } else if (remaining === 0) {
+      status = def.usageLimitType === 'daily' ? 'usedToday' : 'limitReached';
+      message = this.i18n.t(def.usageLimitType === 'daily' ? 'msg.BENEFIT_USED_TODAY' : 'msg.LIMIT_REACHED');
+      const next = addDays(window.end, 1);
+      nextAvailableAt = def.usageLimitType !== 'perSubscription' && next <= period.end ? at(next, 0) : null;
+    }
+    const last = this.db.redemptions.find((red) => red.periodBenefitId === item.id && red.status === 'completed');
+    return {
+      periodBenefitId: item.id,
+      planBenefitId: item.planBenefitId,
+      name: def.name,
+      description: def.description,
+      type: def.type,
+      percentage: def.percentage,
+      fixedAmount: def.fixedAmount,
+      usageLimitType: def.usageLimitType,
+      usageLimit: def.usageLimit,
+      used,
+      remaining,
+      status,
+      canUse: status === 'available',
+      windowStart: unlimited ? null : window.start,
+      windowEnd: unlimited ? null : window.end,
+      nextAvailableAt,
+      lastUsedAt: last?.at ?? null,
+      message,
+    };
+  }
+
+  private benefitsOf(sub: SubRec, period: PeriodRec = this.periodNow(sub)): PeriodBenefit[] {
+    return period.benefits.map((item) => this.benefitView(sub, period, item));
+  }
+
+  private findPeriodBenefit(sub: SubRec, periodBenefitId: string): { period: PeriodRec; item: PeriodBenefitRec } | null {
+    for (const period of sub.periods) {
+      const item = period.benefits.find((row) => row.id === periodBenefitId);
+      if (item) {
+        return { period, item };
+      }
+    }
+    return null;
   }
 
   private flagsFor(card: CardRec, sub: SubRec | null): Eligibility {
-    const plan = this.plan(card.planId);
+    const plan = this.planRec(card.planId);
     const none: Eligibility = {
       canActivate: false,
       canRenew: false,
@@ -260,7 +387,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     return {
       canActivate: false,
       canRenew: cardOk && plan.active && (sub.status === 'active' || sub.status === 'expired' || sub.status === 'notStarted'),
-      canRedeem: card.status === 'active' && sub.status === 'active' && !this.redeemedToday(sub),
+      canRedeem: card.status === 'active' && sub.status === 'active' && this.benefitsOf(sub).some((item) => item.canUse),
       canSuspend: live && (sub.status === 'active' || sub.status === 'notStarted'),
       canResume: sub.status === 'suspended',
       canTerminate: live,
@@ -274,7 +401,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   private reasonsFor(card: CardRec, sub: SubRec | null): ApiMessage[] {
     const list: ApiMessage[] = [];
     const add = (code: string) => list.push({ code, message: this.i18n.t(`msg.${code}`) });
-    const plan = this.plan(card.planId);
+    const plan = this.planRec(card.planId);
     if (card.status === 'unassigned' && !plan.active) {
       add('INACTIVE_PLAN');
     }
@@ -303,8 +430,8 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       if (sub.status === 'notStarted') {
         list.push({ code: 'SUBSCRIPTION_NOT_STARTED', message: this.i18n.t('msg.SUBSCRIPTION_NOT_STARTED', { date: this.i18n.date(this.startOf(sub)) }) });
       }
-      if (sub.status === 'active' && this.redeemedToday(sub)) {
-        add('ALREADY_REDEEMED_TODAY');
+      if (sub.status === 'active' && card.status === 'active' && !this.benefitsOf(sub).some((item) => item.canUse)) {
+        add('NO_BENEFIT_AVAILABLE');
       }
       if (!plan.active && (sub.status === 'active' || sub.status === 'expired')) {
         add('INACTIVE_PLAN_RENEWAL');
@@ -323,7 +450,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       SUBSCRIPTION_EXPIRED: 'SUBSCRIPTION_EXPIRED',
       SUBSCRIPTION_SUSPENDED: 'SUBSCRIPTION_SUSPENDED',
       SUBSCRIPTION_TERMINATED: 'SUBSCRIPTION_TERMINATED',
-      ALREADY_REDEEMED_TODAY: 'ALREADY_REDEEMED_TODAY',
+      NO_BENEFIT_AVAILABLE: 'BENEFIT_UNAVAILABLE',
     };
     return new ApiError(map[first?.code ?? ''] ?? 'CONFLICT', first?.message ?? this.i18n.t('msg.CONFLICT'), 409);
   }
@@ -336,6 +463,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       endDate: period.end,
       amount: period.amount,
       kind: period.end < today ? 'previous' : period.start > today ? 'future' : 'current',
+      benefits: this.benefitsOf(sub, period),
     }));
   }
 
@@ -375,7 +503,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       cardNumber: card.number,
       merchantId: card.merchantId,
       merchant: this.merchantName(card.merchantId),
-      plan: this.plan(card.planId).name,
+      plan: this.planRec(card.planId).name,
       customerName: sub ? this.cust(sub.customerId).name : null,
       customerId: sub?.customerId ?? null,
       subscriptionId: card.subId,
@@ -391,12 +519,11 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   private subRow(sub: SubRec): SubscriptionRow {
     const card = this.cardOfSub(sub);
     const customer = this.cust(sub.customerId);
-    const plan = this.plan(sub.planId);
+    const plan = this.planRec(sub.planId);
     const flags = this.flagsFor(card, sub);
-    const redeemed = this.redeemedToday(sub);
-    const today: TodayRedemption = redeemed ? 'redeemed' : flags.canRedeem ? 'available' : 'unavailable';
     return {
       id: sub.id,
+      planId: sub.planId,
       customerId: customer.id,
       customerName: customer.name,
       phone: customer.phone,
@@ -411,7 +538,6 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       remainingDays: Math.max(0, diffDays(this.today, this.endOf(sub)) + (this.endOf(sub) >= this.today ? 1 : 0)),
       paidAmount: sub.periods.reduce((sum, period) => sum + period.amount, 0),
       status: sub.status,
-      todayRedemption: today,
       flags,
     };
   }
@@ -425,7 +551,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       description: plan.description,
       durationDays: plan.durationDays,
       price: plan.price,
-      dailyBenefit: plan.dailyBenefit,
+      benefits: [...plan.benefits].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => ({ ...item })),
       status: plan.active ? 'active' : 'inactive',
       activeSubscriptions: this.db.subs.filter((sub) => sub.planId === plan.id && sub.status === 'active').length,
       createdAt: plan.createdAt,
@@ -433,7 +559,8 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   }
 
   private customerView(customer: CustRec): Customer {
-    const subs = this.db.subs.filter((sub) => sub.customerId === customer.id);
+    // A merchant or cashier never learns about the customer's subscriptions with other merchants.
+    const subs = this.db.subs.filter((sub) => sub.customerId === customer.id && !this.foreign(sub.merchantId));
     const merchantIds = [...new Set(subs.map((sub) => sub.merchantId))];
     return {
       id: customer.id,
@@ -441,7 +568,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       phone: customer.phone,
       merchants: merchantIds.map((id) => this.merchantName(id)),
       subscriptionsCount: subs.length,
-      cardsCount: this.db.cards.filter((card) => card.customerId === customer.id).length,
+      cardsCount: this.db.cards.filter((card) => card.customerId === customer.id && !this.foreign(card.merchantId)).length,
       createdAt: customer.createdAt,
     };
   }
@@ -457,7 +584,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       merchant: this.merchantName(sub.merchantId),
       branch: this.branchName(pay.branchId),
       subscriptionId: sub.id,
-      plan: this.plan(sub.planId).name,
+      plan: this.planRec(sub.planId).name,
       cardNumber: card.number,
       amount: pay.amount,
       operation: pay.op,
@@ -473,20 +600,28 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     const sub = this.db.subs.find((item) => item.id === red.subId) as SubRec;
     const card = this.cardOfSub(sub);
     const staff = this.db.cashiers.find((item) => item.id === red.byId);
+    const def = this.findPeriodBenefit(sub, red.periodBenefitId)?.item.def ?? null;
     return {
       id: red.id,
       customerName: this.cust(sub.customerId).name,
       merchant: this.merchantName(sub.merchantId),
       branch: this.branchName(red.branchId),
-      plan: this.plan(sub.planId).name,
+      plan: this.planRec(sub.planId).name,
       cardNumber: card.number,
       subscriptionId: sub.id,
+      benefit: def?.name ?? null,
+      benefitType: def?.type ?? null,
       at: red.at,
-      performedBy: staff?.name ?? ADMIN_NAME,
+      performedBy: staff?.name ?? (red.byId === 'merchant' ? this.merchantManagerName : ADMIN_NAME),
       status: red.status,
       cancelReason: red.cancelReason,
       canCancel: red.status === 'completed' && dayOf(red.at) === this.today && !this.isCashier,
     };
+  }
+
+  private benefitNameOf(red: RedRec): Loc | null {
+    const sub = this.db.subs.find((item) => item.id === red.subId);
+    return sub ? (this.findPeriodBenefit(sub, red.periodBenefitId)?.item.def.name ?? null) : null;
   }
 
   private cashierView(row: CashierRec): CashierAccount {
@@ -509,9 +644,13 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       canActivate: false, canRenew: false, canRedeem: false, canSuspend: false, canResume: false, canTerminate: false,
       canBlockCard: false, canUnblockCard: false, canBlockAndSuspend: false, canReplaceCard: false,
     };
-    if (!card || (this.isCashier && card.merchantId !== this.me.merchantId)) {
+    if (!card || this.foreign(card.merchantId)) {
       return {
         query,
+        outcome: 'notAllowed',
+        reason: null,
+        reasonName: 'InvalidCard',
+        message: this.i18n.t('msg.INVALID_CARD'),
         states: ['invalid'],
         flags: empty,
         messages: [{ code: 'INVALID_CARD', message: this.i18n.t('msg.INVALID_CARD') }],
@@ -519,6 +658,9 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         subscription: null,
         plan: null,
         customer: null,
+        benefits: [],
+        redemption: null,
+        redeemedBenefit: null,
       };
     }
     const sub = card.subId ? (this.db.subs.find((item) => item.id === card.subId) ?? null) : null;
@@ -542,12 +684,6 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     if (live) {
       if (live.status === 'active') {
         states.push('active');
-        const flags = this.flagsFor(card, live);
-        if (this.redeemedToday(live)) {
-          states.push('redeemedToday');
-        } else if (flags.canRedeem) {
-          states.push('redeemable');
-        }
       }
       if (live.status === 'notStarted') {
         states.push('notStarted');
@@ -564,14 +700,59 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     }
     return {
       query,
+      outcome: 'info',
+      reason: null,
+      reasonName: '',
+      message: '',
       states,
       flags: this.flagsFor(card, live),
       messages: this.reasonsFor(card, live),
       card: this.cardView(card),
       subscription: live ? this.subRow(live) : null,
-      plan: this.planView(this.plan(card.planId)),
+      plan: this.planView(this.planRec(card.planId)),
       customer: live ? this.customerView(this.cust(live.customerId)) : null,
+      benefits: live ? this.benefitsOf(live) : [],
+      redemption: null,
+      redeemedBenefit: null,
     };
+  }
+
+  /** Registers one use of a period benefit after every Backend check. */
+  private registerUse(sub: SubRec, card: CardRec, branchId: string, periodBenefitId: string): { red: RedRec; benefit: PeriodBenefit } {
+    const found = this.findPeriodBenefit(sub, periodBenefitId);
+    if (!found) {
+      this.fail('BENEFIT_UNAVAILABLE', 'msg.BENEFIT_NOT_FOUND', 404);
+    }
+    const before = this.benefitView(sub, found.period, found.item);
+    if (!before.canUse) {
+      throw new ApiError(before.status === 'usedToday' || before.status === 'limitReached' ? 'LIMIT_REACHED' : 'BENEFIT_UNAVAILABLE', before.message || this.i18n.t('msg.BENEFIT_UNAVAILABLE'), 409);
+    }
+    const red: RedRec = {
+      id: this.nextId('red'),
+      subId: sub.id,
+      periodBenefitId,
+      branchId,
+      at: new Date().toISOString(),
+      byId: this.actor.id,
+      status: 'completed',
+      cancelReason: null,
+    };
+    this.db.redemptions.unshift(red);
+    this.log('registerRedemption', card, sub, 'available', 'redeemed', null, branchId);
+    return { red, benefit: this.benefitView(sub, found.period, found.item) };
+  }
+
+  private checkBranch(branchId: string, merchantId: string): void {
+    if (!branchId || branchId === 'all') {
+      this.fail('BRANCH_REQUIRED', 'msg.BRANCH_REQUIRED', 422);
+    }
+    const branch = this.db.branches.find((item) => item.id === branchId);
+    if (!branch || branch.merchantId !== merchantId || !this.allowedBranch(branchId)) {
+      this.fail('FORBIDDEN', 'msg.BRANCH_NOT_ALLOWED', 403);
+    }
+    if (!branch.active) {
+      this.fail('INACTIVE_BRANCH', 'msg.INACTIVE_BRANCH', 409);
+    }
   }
 
   // ───────────────────────────── session & reference data ─────────────────────────────
@@ -590,18 +771,40 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
           branches: me.branchIds.map((id) => ({ id, name: this.branchName(id) })),
         };
       }
+      if (role === 'merchant') {
+        return {
+          id: 'merchant',
+          name: this.merchantManagerName,
+          role,
+          merchant: this.merchantName(ME_MERCHANT),
+          merchantId: ME_MERCHANT,
+          branches: this.db.branches.filter((item) => item.merchantId === ME_MERCHANT && item.active).map((item) => ({ id: item.id, name: item.name })),
+        };
+      }
+      if (role === 'customer') {
+        const customer = this.cust(this.db.meCustomer);
+        return { id: customer.id, name: customer.name, role, merchant: null, merchantId: null, branches: [] };
+      }
       return { id: ADMIN_ID, name: ADMIN_NAME, role, merchant: null, merchantId: null, branches: [] };
     });
   }
 
   override lookups(): Observable<Lookups> {
     return this.reply(() => {
-      const mine = this.isCashier ? this.me : null;
+      this.staffOnly();
+      const own = this.ownMerchant;
+      const cashier = this.isCashier ? this.me : null;
       return {
-        merchants: this.db.merchants.filter((item) => !mine || item.id === mine.merchantId),
-        branches: this.db.branches.filter((item) => !mine || mine.branchIds.includes(item.id)),
-        plans: this.db.plans.filter((item) => !mine || item.merchantId === mine.merchantId).map((item) => ({ id: item.id, merchantId: item.merchantId, name: item.name })),
-        staff: this.db.cashiers.filter((item) => !mine || item.id === mine.id).map((item) => ({ id: item.id, name: item.name, merchantId: item.merchantId })),
+        merchants: this.db.merchants.filter((item) => !own || item.id === own),
+        branches: this.db.branches
+          .filter((item) => !own || item.merchantId === own)
+          .filter((item) => !cashier || cashier.branchIds.includes(item.id))
+          .map(({ id, merchantId, name, active }) => ({ id, merchantId, name, active })),
+        plans: this.db.plans.filter((item) => !own || item.merchantId === own).map((item) => ({ id: item.id, merchantId: item.merchantId, name: item.name })),
+        staff: this.db.cashiers
+          .filter((item) => !own || item.merchantId === own)
+          .filter((item) => !cashier || item.id === cashier.id)
+          .map((item) => ({ id: item.id, name: item.name, merchantId: item.merchantId })),
       };
     });
   }
@@ -615,7 +818,8 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override adminOverview(scope: ScopeQuery): Observable<AdminOverview> {
     return this.reply(() => {
       this.adminOnly();
-      const inM = (merchantId: string) => !scope.merchantId || scope.merchantId === merchantId;
+      const scopeMerchant = this.visibleMerchant(scope.merchantId);
+      const inM = (merchantId: string) => !scopeMerchant || scopeMerchant === merchantId;
       const pays = this.db.payments.filter((pay) => {
         const sub = this.db.subs.find((item) => item.id === pay.subId) as SubRec;
         return pay.status === 'confirmed' && inM(sub.merchantId) && (!scope.branchId || pay.branchId === scope.branchId) && between(dayOf(pay.at), scope.from, scope.to);
@@ -634,7 +838,70 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       const merchants = this.db.merchants.filter((item) => inM(item.id));
       const branches = this.db.branches.filter((item) => inM(item.merchantId) && (!scope.branchId || item.id === scope.branchId));
       const subMerchant = (subId: string) => (this.db.subs.find((item) => item.id === subId) as SubRec).merchantId;
+      const redsInRange = reds.filter((red) => between(dayOf(red.at), scope.from, scope.to));
+      const usage = new Map<string, { name: Loc; type: PeriodBenefit['type'] | null; count: number }>();
+      redsInRange.forEach((red) => {
+        const sub = this.db.subs.find((item) => item.id === red.subId) as SubRec;
+        const def = this.findPeriodBenefit(sub, red.periodBenefitId)?.item.def;
+        const key = def ? `${sub.planId}:${def.id}` : 'unknown';
+        const row = usage.get(key) ?? { name: def?.name ?? { ar: '—', en: '—' }, type: def?.type ?? null, count: 0 };
+        row.count += 1;
+        usage.set(key, row);
+      });
+      const cardStatuses = (['unassigned', 'active', 'expired', 'blocked', 'disabled', 'replaced', 'revoked'] as const).map((status) => ({
+        status,
+        count: cardsIn.filter((card) => card.status === status).length,
+      }));
+      const cashiers = this.db.cashiers
+        .filter((row) => inM(row.merchantId))
+        .map((row) => ({
+          name: row.name,
+          activations: pays.filter((pay) => pay.byId === row.id && pay.op === 'activation').length,
+          renewals: pays.filter((pay) => pay.byId === row.id && pay.op === 'renewal').length,
+          redemptions: redsInRange.filter((red) => red.byId === row.id).length,
+        }))
+        .sort((a, b) => b.redemptions + b.activations - (a.redemptions + a.activations));
+      const recent: RecentOperation[] = [
+        ...this.db.payments
+          .filter((pay) => pay.status === 'confirmed' && inM(subMerchant(pay.subId)) && (!scope.branchId || pay.branchId === scope.branchId))
+          .slice(0, 12)
+          .map((pay) => {
+            const sub = this.db.subs.find((item) => item.id === pay.subId) as SubRec;
+            return {
+              id: pay.id,
+              type: pay.op,
+              at: pay.at,
+              customerName: this.cust(sub.customerId).name,
+              cardNumber: this.cardOfSub(sub).number,
+              benefit: null,
+              branch: this.branchName(pay.branchId),
+              performedBy: this.db.cashiers.find((item) => item.id === pay.byId)?.name ?? ADMIN_NAME,
+              amount: pay.amount,
+            } as RecentOperation;
+          }),
+        ...reds.slice(0, 12).map((red) => {
+          const sub = this.db.subs.find((item) => item.id === red.subId) as SubRec;
+          return {
+            id: red.id,
+            type: 'redemption',
+            at: red.at,
+            customerName: this.cust(sub.customerId).name,
+            cardNumber: this.cardOfSub(sub).number,
+            benefit: this.benefitNameOf(red),
+            branch: this.branchName(red.branchId),
+            performedBy: this.db.cashiers.find((item) => item.id === red.byId)?.name ?? ADMIN_NAME,
+            amount: null,
+          } as RecentOperation;
+        }),
+      ]
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .slice(0, 10);
       return {
+        totalRedemptions: redsInRange.length,
+        cardStatuses,
+        benefitUsage: [...usage.values()].sort((a, b) => b.count - a.count),
+        cashiers,
+        recent,
         totalRevenue: sum(pays),
         todayRevenue: sum(pays.filter((pay) => dayOf(pay.at) === this.today)),
         activeSubscriptions: subsIn.filter((sub) => sub.status === 'active').length,
@@ -702,18 +969,71 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     });
   }
 
+  override plan(id: string): Observable<Plan> {
+    return this.reply(() => {
+      this.staffOnly();
+      const plan = this.db.plans.find((item) => item.id === id);
+      if (!plan || this.foreign(plan.merchantId)) {
+        this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
+      }
+      return this.planView(plan);
+    });
+  }
+
+  private checkBenefits(input: PlanInput): void {
+    for (const item of input.benefits) {
+      const limited = item.usageLimitType !== 'unlimited';
+      if (
+        !item.name.ar.trim() ||
+        !item.name.en.trim() ||
+        (item.type === 'percentageDiscount' && !(Number(item.percentage) > 0 && Number(item.percentage) <= 100)) ||
+        (item.type === 'fixedDiscount' && !(Number(item.fixedAmount) > 0)) ||
+        (limited && !(Number.isInteger(item.usageLimit) && Number(item.usageLimit) >= 1)) ||
+        (!limited && item.usageLimit !== null)
+      ) {
+        this.fail('VALIDATION', 'msg.BENEFIT_INVALID', 422);
+      }
+    }
+    if (input.active && !input.benefits.some((item) => item.active)) {
+      this.fail('VALIDATION', 'msg.BENEFIT_REQUIRED', 422);
+    }
+  }
+
   override savePlan(id: string | null, input: PlanInput): Observable<OpResult> {
     return this.reply(() => {
       this.adminOnly();
-      if (!input.merchantId || !this.db.merchants.some((item) => item.id === input.merchantId)) {
+      const merchantId = this.ownMerchant ?? input.merchantId;
+      if (!merchantId || !this.db.merchants.some((item) => item.id === merchantId)) {
         this.fail('VALIDATION', 'msg.MERCHANT_REQUIRED', 422);
       }
       if (!input.name.ar.trim() || !input.name.en.trim() || input.durationDays < 1 || input.price <= 0) {
         this.fail('VALIDATION', 'msg.PLAN_INVALID', 422);
       }
+      this.checkBenefits(input);
+      const toDef = (item: PlanInput['benefits'][number], benefitId: string) => ({
+        id: benefitId,
+        name: { ...item.name },
+        description: { ...item.description },
+        type: item.type,
+        percentage: item.type === 'percentageDiscount' ? Number(item.percentage) : null,
+        fixedAmount: item.type === 'fixedDiscount' ? Number(item.fixedAmount) : null,
+        usageLimitType: item.usageLimitType,
+        usageLimit: item.usageLimitType === 'unlimited' ? null : Number(item.usageLimit),
+        sortOrder: Number(item.sortOrder) || 0,
+        active: item.active,
+      });
       if (id) {
-        const plan = this.plan(id);
-        Object.assign(plan, { name: input.name, description: input.description, durationDays: input.durationDays, price: input.price, dailyBenefit: input.dailyBenefit });
+        const plan = this.db.plans.find((item) => item.id === id);
+        if (!plan || this.foreign(plan.merchantId)) {
+          this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
+        }
+        // Only future periods read the plan; periods already sold keep their own copy of the benefits.
+        const benefits = plan.benefits.map((existing) => {
+          const edited = input.benefits.find((item) => item.id === existing.id);
+          return edited ? toDef(edited, existing.id) : existing;
+        });
+        input.benefits.filter((item) => !item.id).forEach((item) => benefits.push(toDef(item, this.nextId('pb'))));
+        Object.assign(plan, { name: input.name, description: input.description, durationDays: input.durationDays, price: input.price, active: input.active, benefits });
         this.log('updatePlan', null, null, null, null, null);
         this.db.audit[0].subscriptionRef = plan.name.en;
         this.db.audit[0].merchant = this.merchantName(plan.merchantId);
@@ -721,13 +1041,13 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       }
       const created: PlanRec = {
         id: this.nextId('p'),
-        merchantId: input.merchantId,
+        merchantId,
         name: input.name,
         description: input.description,
         durationDays: input.durationDays,
         price: input.price,
-        dailyBenefit: input.dailyBenefit,
-        active: true,
+        benefits: input.benefits.map((item) => toDef(item, this.nextId('pb'))),
+        active: input.active,
         createdAt: new Date().toISOString(),
       };
       this.db.plans.push(created);
@@ -741,12 +1061,15 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override setPlanActive(id: string, active: boolean): Observable<OpResult> {
     return this.reply(() => {
       this.adminOnly();
-      const plan = this.plan(id);
-      if (!plan) {
+      const plan = this.planRec(id);
+      if (!plan || this.foreign(plan.merchantId)) {
         this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
       }
       if (plan.active === active) {
         this.fail('CONFLICT', 'msg.PLAN_SAME_STATE', 409);
+      }
+      if (active && !plan.benefits.some((item) => item.active)) {
+        this.fail('VALIDATION', 'msg.BENEFIT_REQUIRED', 422);
       }
       plan.active = active;
       this.log(active ? 'activatePlan' : 'deactivatePlan', null, null, active ? 'inactive' : 'active', active ? 'active' : 'inactive', null);
@@ -761,7 +1084,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override cards(query: ListQuery): Observable<Page<PhysicalCard>> {
     return this.reply(() => {
       this.adminOnly();
-      const merchantId = text(query, 'merchantId');
+      const merchantId = this.visibleMerchant(text(query, 'merchantId'));
       const planId = text(query, 'planId');
       const status = text(query, 'status');
       const needle = (query.search ?? '').toLowerCase();
@@ -810,7 +1133,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override batches(query: ListQuery): Observable<Page<CardBatch>> {
     return this.reply(() => {
       this.adminOnly();
-      const merchantId = text(query, 'merchantId');
+      const merchantId = this.visibleMerchant(text(query, 'merchantId'));
       const needle = (query.search ?? '').toLowerCase();
       const rows = this.db.batches
         .filter((batch) => !merchantId || batch.merchantId === merchantId)
@@ -827,7 +1150,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       id: batch.id,
       code: batch.code,
       merchant: this.merchantName(batch.merchantId),
-      plan: this.plan(batch.planId).name,
+      plan: this.planRec(batch.planId).name,
       quantity: batch.quantity,
       eligibleForPrint: this.db.cards.filter((card) => card.batchId === id && card.status === 'unassigned').length,
       createdAt: batch.createdAt,
@@ -841,7 +1164,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     return this.reply(() => {
       this.adminOnly();
       const plan = this.db.plans.find((item) => item.id === input.planId && item.merchantId === input.merchantId);
-      if (!plan) {
+      if (!plan || this.foreign(input.merchantId)) {
         this.fail('VALIDATION', 'msg.PLAN_MERCHANT_MISMATCH', 422);
       }
       if (!plan.active) {
@@ -884,7 +1207,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     return this.reply(() => {
       this.adminOnly();
       const batch = this.db.batches.find((item) => item.id === id);
-      if (!batch) {
+      if (!batch || this.foreign(batch.merchantId)) {
         this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
       }
       // Only cards still waiting to be printed leave the system, and their codes never change on re-export.
@@ -907,15 +1230,13 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override subscriptions(query: ListQuery): Observable<Page<SubscriptionRow>> {
     return this.reply(() => {
       this.adminOnly();
-      const merchantId = text(query, 'merchantId');
+      const merchantId = this.visibleMerchant(text(query, 'merchantId'));
       const planId = text(query, 'planId');
       const status = text(query, 'status');
-      const redemption = text(query, 'today');
       const needle = (query.search ?? '').toLowerCase();
       const rows = this.db.subs
         .filter((sub) => (!merchantId || sub.merchantId === merchantId) && (!planId || sub.planId === planId) && (!status || sub.status === status))
         .map((sub) => this.subRow(sub))
-        .filter((row) => !redemption || row.todayRedemption === redemption)
         .filter((row) => !needle || row.customerName.toLowerCase().includes(needle) || row.phone.includes(needle) || row.cardNumber.toLowerCase().includes(needle))
         .sort((a, b) => a.endDate.localeCompare(b.endDate));
       return page(rows, query);
@@ -932,6 +1253,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         ...row,
         customer: this.customerView(this.cust(sub.customerId)),
         card: this.cardView(card),
+        benefits: this.benefitsOf(sub),
         periods: this.statusOnTime(sub),
         payments: this.db.payments.filter((pay) => pay.subId === id).map((pay) => this.payView(pay)),
         redemptions: this.db.redemptions.filter((red) => red.subId === id).map((red) => this.redView(red)),
@@ -1034,25 +1356,36 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     );
   }
 
-  override redeem(subscriptionId: string, branchId: string): Observable<RedeemResult> {
+  override redeem(input: RedeemInput): Observable<RedeemResult> {
     return this.reply(() => {
+      const cached = this.idem.get(`redeem:${input.idempotencyKey}`) as RedeemResult | undefined;
+      if (cached) {
+        return { ...cached, replayed: true };
+      }
       this.cashierMustBeActive();
-      const sub = this.subRec(subscriptionId);
-      const card = this.cardOfSub(sub);
-      const branch = this.db.branches.find((item) => item.id === branchId);
-      if (!branch || branch.merchantId !== sub.merchantId || !this.allowedBranch(branchId)) {
-        this.fail('FORBIDDEN', 'msg.BRANCH_NOT_ALLOWED', 403);
+      const key = cardKey(input.code);
+      const card = this.db.cards.find((item) => item.number === key || item.qr === key);
+      if (!card || this.foreign(card.merchantId)) {
+        this.fail('INVALID_CARD', 'msg.INVALID_CARD', 404);
       }
-      if (!branch.active) {
-        this.fail('INACTIVE_BRANCH', 'msg.INACTIVE_BRANCH', 409);
+      const sub = card.subId ? this.db.subs.find((item) => item.id === card.subId && item.cardId === card.id) : undefined;
+      if (!sub) {
+        throw this.errorCodeFor(this.reasonsFor(card, null).length ? this.reasonsFor(card, null) : [{ code: 'INVALID_CARD', message: this.i18n.t('msg.INVALID_CARD') }]);
       }
-      if (!this.flagsFor(card, sub).canRedeem) {
+      this.checkBranch(input.branchId, sub.merchantId);
+      if (card.status !== 'active' || sub.status !== 'active') {
         throw this.errorCodeFor(this.reasonsFor(card, sub));
       }
-      const row: RedRec = { id: this.nextId('red'), subId: sub.id, branchId, at: new Date().toISOString(), byId: this.actor.id, status: 'completed', cancelReason: null };
-      this.db.redemptions.unshift(row);
-      this.log('registerRedemption', card, sub, 'available', 'redeemed', null, branchId);
-      return { redemption: this.redView(row), message: this.i18n.t('msg.REDEEMED', { name: this.cust(sub.customerId).name }) };
+      const { red, benefit } = this.registerUse(sub, card, input.branchId, input.periodBenefitId);
+      const result: RedeemResult = {
+        message: this.i18n.t('msg.BENEFIT_REDEEMED', { benefit: this.i18n.loc(benefit.name), name: this.cust(sub.customerId).name }),
+        redemption: this.redView(red),
+        benefit,
+        benefits: this.benefitsOf(sub),
+        replayed: false,
+      };
+      this.idem.set(`redeem:${input.idempotencyKey}`, result);
+      return result;
     });
   }
 
@@ -1062,7 +1395,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     return this.reply(() => {
       const sub = this.subRec(subscriptionId);
       const card = this.cardOfSub(sub);
-      const plan = this.plan(sub.planId);
+      const plan = this.planRec(sub.planId);
       const flags = this.flagsFor(card, sub);
       const newStart = this.endOf(sub) >= this.today ? addDays(this.endOf(sub), 1) : this.today;
       return {
@@ -1087,7 +1420,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       this.cashierMustBeActive();
       const sub = this.subRec(subscriptionId);
       const card = this.cardOfSub(sub);
-      const plan = this.plan(sub.planId);
+      const plan = this.planRec(sub.planId);
       const branch = this.db.branches.find((item) => item.id === branchId);
       if (!branch || branch.merchantId !== sub.merchantId || !this.allowedBranch(branchId)) {
         this.fail('FORBIDDEN', 'msg.BRANCH_NOT_ALLOWED', 403);
@@ -1099,8 +1432,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         throw this.errorCodeFor(this.reasonsFor(card, sub));
       }
       const start = this.endOf(sub) >= this.today ? addDays(this.endOf(sub), 1) : this.today;
-      const period: PeriodRec = { id: this.nextId('per'), start, end: addDays(start, plan.durationDays - 1), amount: plan.price };
-      sub.periods.push(period);
+      sub.periods.push(newPeriod(this.db, plan, start, addDays(start, plan.durationDays - 1)));
       const previous = sub.status;
       if (sub.status === 'expired') {
         sub.status = start > this.today ? 'notStarted' : 'active';
@@ -1133,10 +1465,10 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   private quoteFor(cardNumber: string): ActivationQuote {
     const number = cardKey(cardNumber);
     const card = this.db.cards.find((item) => item.number === number || item.qr === number);
-    if (!card || (this.isCashier && card.merchantId !== this.me.merchantId)) {
+    if (!card || this.foreign(card.merchantId)) {
       this.fail('INVALID_CARD', 'msg.INVALID_CARD', 404);
     }
-    const plan = this.plan(card.planId);
+    const plan = this.planRec(card.planId);
     if (card.status === 'blocked') {
       this.fail('CARD_BLOCKED', 'msg.CARD_BLOCKED', 409);
     }
@@ -1192,7 +1524,11 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         if (name.length < 2) {
           this.fail('VALIDATION', 'msg.NAME_REQUIRED', 422);
         }
-        customer = { id: this.nextId('cu'), name, phone, createdAt: new Date().toISOString() };
+        const email = (input.email ?? '').trim();
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          this.fail('INVALID_EMAIL', 'msg.INVALID_EMAIL', 422);
+        }
+        customer = { id: this.nextId('cu'), name, phone, email: email || null, createdAt: new Date().toISOString() };
         this.db.customers.push(customer);
         temp = `Ly-${Math.random().toString(36).slice(2, 8)}${Math.floor(10 + Math.random() * 89)}`;
       }
@@ -1204,7 +1540,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         planId: card.planId,
         cardId: card.id,
         status: 'active',
-        periods: [{ id: this.nextId('per'), start: quote.startDate, end: quote.endDate, amount: quote.price }],
+        periods: [newPeriod(this.db, this.planRec(card.planId), quote.startDate, quote.endDate)],
       };
       this.db.subs.push(sub);
       card.status = 'active';
@@ -1242,7 +1578,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override customers(query: ListQuery): Observable<Page<Customer>> {
     return this.reply(() => {
       this.adminOnly();
-      const merchantId = text(query, 'merchantId');
+      const merchantId = this.visibleMerchant(text(query, 'merchantId'));
       const needle = digits(query.search ?? '').toLowerCase();
       const nameNeedle = (query.search ?? '').trim().toLowerCase();
       const rows = this.db.customers
@@ -1260,12 +1596,17 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       if (!customer) {
         this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
       }
-      const subs = this.db.subs.filter((sub) => sub.customerId === id);
+      const subs = this.db.subs.filter((sub) => sub.customerId === id && !this.foreign(sub.merchantId));
+      if (this.ownMerchant && !subs.length) {
+        this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
+      }
       const ids = new Set(subs.map((sub) => sub.id));
       return {
         ...this.customerView(customer),
         subscriptions: subs.map((sub) => this.subRow(sub)),
-        cards: this.db.cards.filter((card) => card.customerId === id || (card.subId && ids.has(card.subId))).map((card) => this.cardView(card)),
+        cards: this.db.cards
+          .filter((card) => !this.foreign(card.merchantId) && (card.customerId === id || (card.subId && ids.has(card.subId))))
+          .map((card) => this.cardView(card)),
         payments: this.db.payments.filter((pay) => ids.has(pay.subId)).map((pay) => this.payView(pay)),
         redemptions: this.db.redemptions.filter((red) => ids.has(red.subId)).map((red) => this.redView(red)),
       };
@@ -1286,8 +1627,54 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     });
   }
 
-  override scan(queryInput: string): Observable<ScanResult[]> {
+  /**
+   * The cashier scan: registers the benefit by itself when the period has a single usable benefit,
+   * asks for a selection (reason 13) when several benefits exist, and never registers anything otherwise.
+   */
+  override scan(code: string, branchId: string): Observable<ScanResult[]> {
     return this.reply(() => {
+      this.cashierMustBeActive();
+      const key = cardKey(code);
+      if (!key) {
+        this.fail('VALIDATION', 'msg.SCAN_EMPTY', 422);
+      }
+      const card = this.db.cards.find((item) => item.number === key || item.qr === key) ?? null;
+      const result = this.scanOf(card, card ? card.number : key);
+      if (!card || !result.subscription) {
+        return [result];
+      }
+      const sub = this.subRec(result.subscription.id);
+      if (card.status !== 'active' || sub.status !== 'active') {
+        const first = result.messages[0];
+        return [{ ...result, outcome: 'notAllowed', reasonName: first?.code ?? '', message: first?.message ?? '' }];
+      }
+      this.checkBranch(branchId, sub.merchantId);
+      const usable = result.benefits.filter((item) => item.canUse);
+      if (!usable.length) {
+        const only = result.benefits.length === 1 ? result.benefits[0] : null;
+        return [{ ...result, outcome: 'notAllowed', reasonName: 'NoBenefitAvailable', message: only?.message || this.i18n.t('msg.NO_BENEFIT_AVAILABLE') }];
+      }
+      if (result.benefits.length === 1) {
+        const { red, benefit } = this.registerUse(sub, card, branchId, usable[0].periodBenefitId);
+        return [
+          {
+            ...this.scanOf(card, card.number),
+            outcome: 'redeemed',
+            reasonName: 'Redeemed',
+            message: this.i18n.t('msg.BENEFIT_REDEEMED', { benefit: this.i18n.loc(benefit.name), name: this.cust(sub.customerId).name }),
+            redemption: this.redView(red),
+            redeemedBenefit: benefit,
+          },
+        ];
+      }
+      return [{ ...result, outcome: 'selectionRequired', reason: 13, reasonName: 'SelectionRequired', message: this.i18n.t('msg.SELECTION_REQUIRED') }];
+    });
+  }
+
+  /** Read-only lookup by card number, QR or phone. Never registers a redemption. */
+  override inspect(queryInput: string): Observable<ScanResult[]> {
+    return this.reply(() => {
+      this.staffOnly();
       const query = digits(queryInput).toUpperCase();
       if (!query) {
         this.fail('VALIDATION', 'msg.SCAN_EMPTY', 422);
@@ -1303,7 +1690,10 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         if (!customer) {
           this.fail('NOT_FOUND', 'msg.CUSTOMER_NOT_FOUND', 404);
         }
-        const cards = this.db.cards.filter((card) => card.customerId === customer.id && card.status !== 'replaced');
+        const cards = this.db.cards.filter((card) => card.customerId === customer.id && card.status !== 'replaced' && !this.foreign(card.merchantId));
+        if (!cards.length) {
+          this.fail('NOT_FOUND', 'msg.CUSTOMER_NOT_FOUND', 404);
+        }
         return cards.map((card) => this.scanOf(card, query));
       }
       const key = cardKey(queryInput);
@@ -1368,7 +1758,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       pay.byId = this.actor.id;
       const card = this.cardOfSub(sub);
       if (sub.status === 'notStarted') {
-        const plan = this.plan(sub.planId);
+        const plan = this.planRec(sub.planId);
         sub.periods = [{ ...sub.periods[0], start: this.today, end: addDays(this.today, plan.durationDays - 1) }];
         sub.status = 'active';
         card.activationDate = this.today;
@@ -1381,7 +1771,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override redemptions(query: ListQuery): Observable<Page<Redemption>> {
     return this.reply(() => {
       this.adminOnly();
-      const merchantId = text(query, 'merchantId');
+      const merchantId = this.visibleMerchant(text(query, 'merchantId'));
       const branchId = text(query, 'branchId');
       const status = text(query, 'status');
       const staffId = text(query, 'staffId');
@@ -1429,7 +1819,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override cashiers(query: ListQuery): Observable<Page<CashierAccount>> {
     return this.reply(() => {
       this.adminOnly();
-      const merchantId = text(query, 'merchantId');
+      const merchantId = this.visibleMerchant(text(query, 'merchantId'));
       const status = text(query, 'status');
       const needle = (query.search ?? '').toLowerCase();
       const rows = this.db.cashiers
@@ -1461,6 +1851,9 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       if (!this.db.merchants.some((item) => item.id === input.merchantId)) {
         this.fail('VALIDATION', 'msg.MERCHANT_REQUIRED', 422);
       }
+      if (this.foreign(input.merchantId)) {
+        this.fail('FORBIDDEN', 'msg.FORBIDDEN', 403);
+      }
       this.checkBranches(input.merchantId, input.branchIds);
       const login = input.login.trim().toLowerCase();
       if (this.db.cashiers.some((row) => row.login === login && row.id !== id)) {
@@ -1490,7 +1883,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     return this.reply(() => {
       this.adminOnly();
       const row = this.db.cashiers.find((item) => item.id === id);
-      if (!row) {
+      if (!row || this.foreign(row.merchantId)) {
         this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
       }
       this.checkBranches(row.merchantId, branchIds);
@@ -1506,7 +1899,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     return this.reply(() => {
       this.adminOnly();
       const row = this.db.cashiers.find((item) => item.id === id);
-      if (!row) {
+      if (!row || this.foreign(row.merchantId)) {
         this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
       }
       if (row.enabled === enabled) {
@@ -1524,7 +1917,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     return this.reply(() => {
       this.adminOnly();
       const row = this.db.cashiers.find((item) => item.id === id);
-      if (!row) {
+      if (!row || this.foreign(row.merchantId)) {
         this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
       }
       this.log('resetPassword', null, null, null, null, null);
@@ -1539,7 +1932,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override audit(query: ListQuery): Observable<Page<AuditEntry>> {
     return this.reply(() => {
       this.adminOnly();
-      const merchant = this.db.merchants.find((item) => item.id === text(query, 'merchantId'));
+      const merchant = this.db.merchants.find((item) => item.id === this.visibleMerchant(text(query, 'merchantId')));
       const branch = this.db.branches.find((item) => item.id === text(query, 'branchId'));
       const operation = text(query, 'operation');
       const family = text(query, 'family');
@@ -1558,7 +1951,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
 
   override phoneIssues(query: ListQuery): Observable<Page<PhoneIssue>> {
     return this.reply(() => {
-      this.adminOnly();
+      this.superOnly();
       const kind = text(query, 'kind');
       const needle = digits(query.search ?? '');
       const rows = this.db.issues.filter((issue) => (!kind || issue.kind === kind) && (!needle || digits(issue.phone).includes(needle) || issue.accounts.some((account) => account.name.includes(query.search ?? ''))));
@@ -1568,50 +1961,169 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
 
   override myTransactions(query: ListQuery): Observable<Page<CashierTransaction>> {
     return this.reply(() => {
-      const me = this.me;
-      const branchId = text(query, 'branchId');
-      const type = text(query, 'type');
-      const rows: CashierTransaction[] = [];
-      this.db.payments
-        .filter((pay) => pay.byId === me.id)
-        .forEach((pay) => {
-          const sub = this.db.subs.find((item) => item.id === pay.subId) as SubRec;
-          rows.push({
-            id: pay.id,
-            type: pay.channel === 'digital' && pay.status === 'confirmed' ? 'paymentConfirmation' : pay.op,
-            branch: this.branchName(pay.branchId),
-            customerName: this.cust(sub.customerId).name,
-            cardNumber: this.cardOfSub(sub).number,
-            amount: pay.amount,
-            at: pay.at,
-            status: 'completed',
-            reference: pay.ref,
-          });
-          void branchId;
+      this.staffOnly();
+      return this.transactionsOf(this.me.id, query);
+    });
+  }
+
+  override cashierOperations(id: string, query: ListQuery): Observable<Page<CashierTransaction>> {
+    return this.reply(() => {
+      this.adminOnly();
+      const row = this.db.cashiers.find((item) => item.id === id);
+      if (!row || this.foreign(row.merchantId)) {
+        this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
+      }
+      return this.transactionsOf(id, query);
+    });
+  }
+
+  private transactionsOf(staffId: string, query: ListQuery): Page<CashierTransaction> {
+    const branchId = text(query, 'branchId');
+    const type = text(query, 'type');
+    const rows: (CashierTransaction & { branchId: string })[] = [];
+    this.db.payments
+      .filter((pay) => pay.byId === staffId)
+      .forEach((pay) => {
+        const sub = this.db.subs.find((item) => item.id === pay.subId) as SubRec;
+        rows.push({
+          id: pay.id,
+          branchId: pay.branchId,
+          type: pay.channel === 'digital' && pay.status === 'confirmed' ? 'paymentConfirmation' : pay.op,
+          branch: this.branchName(pay.branchId),
+          customerName: this.cust(sub.customerId).name,
+          cardNumber: this.cardOfSub(sub).number,
+          benefit: null,
+          amount: pay.amount,
+          at: pay.at,
+          status: 'completed',
+          reference: pay.ref,
         });
-      this.db.redemptions
-        .filter((red) => red.byId === me.id)
-        .forEach((red) => {
-          const sub = this.db.subs.find((item) => item.id === red.subId) as SubRec;
-          rows.push({
-            id: red.id,
-            type: 'redemption',
-            branch: this.branchName(red.branchId),
-            customerName: this.cust(sub.customerId).name,
-            cardNumber: this.cardOfSub(sub).number,
-            amount: null,
-            at: red.at,
-            status: red.status === 'cancelled' ? 'cancelled' : 'completed',
-            reference: red.id.toUpperCase(),
-          });
+      });
+    this.db.redemptions
+      .filter((red) => red.byId === staffId)
+      .forEach((red) => {
+        const sub = this.db.subs.find((item) => item.id === red.subId) as SubRec;
+        rows.push({
+          id: red.id,
+          branchId: red.branchId,
+          type: 'redemption',
+          branch: this.branchName(red.branchId),
+          customerName: this.cust(sub.customerId).name,
+          cardNumber: this.cardOfSub(sub).number,
+          benefit: this.benefitNameOf(red),
+          amount: null,
+          at: red.at,
+          status: red.status === 'cancelled' ? 'cancelled' : 'completed',
+          reference: red.id.toUpperCase(),
         });
-      const branchOf = (id: string) => (this.db.payments.find((item) => item.id === id) ?? this.db.redemptions.find((item) => item.id === id))?.branchId;
-      const filtered = rows
-        .filter((row) => !type || row.type === type)
-        .filter((row) => !branchId || branchOf(row.id) === branchId)
-        .filter((row) => between(dayOf(row.at), query.from, query.to))
-        .sort((a, b) => b.at.localeCompare(a.at));
-      return page(filtered, query);
+      });
+    const filtered = rows
+      .filter((row) => !type || row.type === type)
+      .filter((row) => !branchId || row.branchId === branchId)
+      .filter((row) => between(dayOf(row.at), query.from, query.to))
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .map(({ branchId: _branch, ...row }) => row);
+    return page(filtered, query);
+  }
+
+  // ───────────────────────────── branches ─────────────────────────────
+
+  override branches(query: ListQuery): Observable<Page<BranchRecord>> {
+    return this.reply(() => {
+      this.adminOnly();
+      const merchantId = this.visibleMerchant(text(query, 'merchantId'));
+      const status = text(query, 'status');
+      const needle = (query.search ?? '').trim().toLowerCase();
+      const rows = this.db.branches
+        .filter((row) => (!merchantId || row.merchantId === merchantId) && (!status || (status === 'active') === row.active))
+        .filter((row) => !needle || `${row.name.ar} ${row.name.en} ${row.address.ar} ${row.address.en} ${row.phone}`.toLowerCase().includes(needle))
+        .map((row) => ({ ...row, merchant: this.merchantName(row.merchantId) }));
+      return page(rows, query);
+    });
+  }
+
+  override saveBranch(id: string | null, input: BranchInput): Observable<OpResult> {
+    return this.reply(() => {
+      this.adminOnly();
+      const merchantId = this.ownMerchant ?? input.merchantId;
+      if (!merchantId || !this.db.merchants.some((item) => item.id === merchantId)) {
+        this.fail('VALIDATION', 'msg.MERCHANT_REQUIRED', 422);
+      }
+      if (!input.name.ar.trim() || !input.name.en.trim()) {
+        this.fail('VALIDATION', 'msg.BRANCH_INVALID', 422);
+      }
+      const fields = { name: { ...input.name }, address: { ...input.address }, phone: input.phone.trim(), active: input.active };
+      if (id) {
+        const row = this.db.branches.find((item) => item.id === id);
+        if (!row || this.foreign(row.merchantId)) {
+          this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
+        }
+        Object.assign(row, fields);
+        this.log('updateBranch', null, null, null, row.active ? 'active' : 'inactive', null, row.id);
+        this.db.audit[0].merchant = this.merchantName(row.merchantId);
+        return {};
+      }
+      const created = { id: this.nextId('b'), merchantId, ...fields };
+      this.db.branches.push(created);
+      this.log('createBranch', null, null, null, created.active ? 'active' : 'inactive', null, created.id);
+      this.db.audit[0].merchant = this.merchantName(merchantId);
+      return {};
+    });
+  }
+
+  // ───────────────────────────── customer app ─────────────────────────────
+
+  private memberCard(card: CardRec, sub: SubRec | null): MemberCard {
+    const merchant = this.db.merchants.find((item) => item.id === card.merchantId);
+    const end = sub ? this.endOf(sub) : null;
+    return {
+      id: card.id,
+      subscriptionId: sub?.id ?? null,
+      cardNumber: card.number,
+      // The preview has no QR renderer; the real Backend may return an image.
+      qrImage: null,
+      merchant: merchant?.name ?? { ar: '—', en: '—' },
+      merchantLogo: null,
+      plan: this.planRec(card.planId).name,
+      cardStatus: card.status,
+      subscriptionStatus: sub?.status ?? null,
+      startDate: sub ? this.startOf(sub) : null,
+      endDate: end,
+      remainingDays: end ? Math.max(0, diffDays(this.today, end) + (end >= this.today ? 1 : 0)) : null,
+      benefitsCount: sub ? this.periodNow(sub).benefits.length : 0,
+    };
+  }
+
+  override myCards(): Observable<MemberCard[]> {
+    return this.reply(() => {
+      if (!this.isCustomer) {
+        this.fail('FORBIDDEN', 'msg.FORBIDDEN', 403);
+      }
+      return this.db.subs
+        .filter((sub) => sub.customerId === this.db.meCustomer)
+        .map((sub) => this.memberCard(this.cardOfSub(sub), sub));
+    });
+  }
+
+  override mySubscription(id: string): Observable<MemberSubscription> {
+    return this.reply(() => {
+      if (!this.isCustomer) {
+        this.fail('FORBIDDEN', 'msg.FORBIDDEN', 403);
+      }
+      const sub = this.db.subs.find((item) => item.id === id && item.customerId === this.db.meCustomer);
+      if (!sub) {
+        this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
+      }
+      const plan = this.planRec(sub.planId);
+      return {
+        ...this.memberCard(this.cardOfSub(sub), sub),
+        totalDays: sub.periods.reduce((total, period) => total + diffDays(period.start, period.end) + 1, 0) || plan.durationDays,
+        benefits: this.benefitsOf(sub),
+        periods: this.statusOnTime(sub),
+        history: this.db.redemptions
+          .filter((red) => red.subId === sub.id)
+          .map((red) => ({ id: red.id, at: red.at, benefit: this.benefitNameOf(red) ?? { ar: '—', en: '—' }, branch: this.branchName(red.branchId), status: red.status })),
+      };
     });
   }
 
@@ -1623,7 +2135,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   }
 
   private buildReport(type: ReportType, query: ListQuery): ReportResult {
-    const merchantId = text(query, 'merchantId');
+    const merchantId = this.visibleMerchant(text(query, 'merchantId'));
     const branchId = text(query, 'branchId');
     const subOf = (id: string) => this.db.subs.find((item) => item.id === id) as SubRec;
     const pays = this.db.payments.filter(
@@ -1689,6 +2201,41 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         columns: [col('branch', 'الفرع', 'Branch', 'loc'), col('merchant', 'التاجر', 'Merchant', 'loc'), col('completed', 'استلامات', 'Redemptions', 'number'), col('cancelled', 'ملغاة', 'Cancelled', 'number')],
         rows,
         summary: [{ label: { ar: 'إجمالي الاستلامات', en: 'Total redemptions' }, value: rows.reduce((t, r) => t + r.completed, 0), kind: 'number' }],
+      };
+    }
+    if (type === 'benefitUsage') {
+      const groups = new Map<string, { benefit: Loc; plan: Loc; merchant: Loc; kind: string; completed: number; cancelled: number }>();
+      reds.forEach((red) => {
+        const sub = subOf(red.subId);
+        const def = this.findPeriodBenefit(sub, red.periodBenefitId)?.item.def;
+        const key = `${sub.planId}:${def?.id ?? '?'}`;
+        const row = groups.get(key) ?? {
+          benefit: def?.name ?? { ar: '—', en: '—' },
+          plan: this.planRec(sub.planId).name,
+          merchant: this.merchantName(sub.merchantId),
+          kind: def ? this.i18n.t(`benefit.type.${def.type}`) : '—',
+          completed: 0,
+          cancelled: 0,
+        };
+        if (red.status === 'completed') {
+          row.completed += 1;
+        } else {
+          row.cancelled += 1;
+        }
+        groups.set(key, row);
+      });
+      const rows = [...groups.values()].sort((a, b) => b.completed - a.completed);
+      return {
+        columns: [
+          col('benefit', 'الميزة', 'Benefit', 'loc'),
+          col('kind', 'النوع', 'Type', 'text'),
+          col('plan', 'الباقة', 'Plan', 'loc'),
+          col('merchant', 'التاجر', 'Merchant', 'loc'),
+          col('completed', 'استفادات', 'Uses', 'number'),
+          col('cancelled', 'ملغاة', 'Cancelled', 'number'),
+        ],
+        rows,
+        summary: [{ label: { ar: 'إجمالي الاستفادات', en: 'Total uses' }, value: rows.reduce((t, r) => t + r.completed, 0), kind: 'number' }],
       };
     }
     if (type === 'merchantPerformance') {

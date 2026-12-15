@@ -12,7 +12,7 @@ import { I18nService } from '../core/i18n.service';
 import { SubLookupsService } from '../core/lookups.service';
 import { SubRole } from '../core/models';
 import { SubScopeService } from '../core/scope.service';
-import { SubSessionService } from '../core/session.service';
+import { PREVIEW_ROLES, SubSessionService } from '../core/session.service';
 import { MobileNav, NavGroup, mobileNavFor, navFor } from './nav';
 
 @Component({
@@ -20,6 +20,7 @@ import { MobileNav, NavGroup, mobileNavFor, navFor } from './nav';
   templateUrl: './shell.component.html',
 })
 export class SubShellComponent implements OnInit, OnDestroy {
+  readonly previewRoles = PREVIEW_ROLES;
   groups: NavGroup[] = [];
   titleKey = 'nav.overview';
   merchantOptions: PickOption[] = [];
@@ -79,6 +80,11 @@ export class SubShellComponent implements OnInit, OnDestroy {
 
   get cashierMerchant(): string {
     return this.i18n.loc(this.session.profile?.merchant);
+  }
+
+  get hasCashierMerchant(): boolean {
+    const merchant = this.session.profile?.merchant;
+    return !!(merchant && (merchant.ar.trim() || merchant.en.trim()));
   }
 
   get singleBranch(): string {
@@ -206,6 +212,10 @@ export class SubShellComponent implements OnInit, OnDestroy {
 
   private loadReference(): void {
     this.refDataError = '';
+    // The customer app needs no merchant reference data (and has no access to it).
+    if (this.session.isCustomer) {
+      return;
+    }
     this.lookups.load().subscribe({
       next: () => this.buildOptions(),
       error: (error: unknown) => {
@@ -217,7 +227,7 @@ export class SubShellComponent implements OnInit, OnDestroy {
 
   private buildOptions(): void {
     this.merchantOptions = this.lookups.merchantOptions(true);
-    this.branchOptions = this.lookups.branchOptions('all', false);
+    this.branchOptions = this.lookups.branchOptions('all', this.session.isMerchant);
   }
 
   /** A back arrow is shown on detail pages and on pages reached from the "More" sheet, not on the tab roots. */

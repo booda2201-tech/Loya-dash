@@ -95,23 +95,20 @@ export function initialsFrom(name: string): string {
   return `${parts[0]?.charAt(0) ?? ''}${parts[1]?.charAt(0) ?? ''}`.trim() || 'ل';
 }
 
+/** Strongest role wins when a token carries several (e.g. ["User", "Admin"] is an admin). */
+const ROLE_NAMES: [Role, string[]][] = [
+  ['admin', ['admin', 'administrator', 'admins', 'superadmin']],
+  ['merchant', ['merchant', 'merchants', 'partner']],
+  ['cashier', ['cashier', 'cashiers', 'staff']],
+  ['customer', ['customer', 'customers', 'user', 'users', 'member']],
+];
+
 export function mapRole(raw: unknown): Role {
-  const parts = Array.isArray(raw) ? raw : [raw];
-  for (const part of parts) {
-    const lower = String(part ?? '')
-      .trim()
-      .toLowerCase();
-    if (!lower || lower.includes('@') || lower.length > 48) {
-      continue;
-    }
-    if (lower === 'admin' || lower === 'administrator' || lower === 'admins') {
-      return 'admin';
-    }
-    if (lower === 'merchant' || lower === 'merchants' || lower === 'partner') {
-      return 'merchant';
-    }
-  }
-  return 'user';
+  const parts = (Array.isArray(raw) ? raw : [raw])
+    .map((part) => String(part ?? '').trim().toLowerCase())
+    .filter((lower) => lower && !lower.includes('@') && lower.length <= 48);
+  const found = ROLE_NAMES.find(([, names]) => parts.some((part) => names.includes(part)));
+  return found ? found[0] : 'user';
 }
 
 export function roleFromAuth(profile: Record<string, unknown>, jwt: Record<string, unknown>): Role {
@@ -122,13 +119,11 @@ export function roleFromAuth(profile: Record<string, unknown>, jwt: Record<strin
     'Roles',
     'http://schemas.microsoft.com/ws/2008/06/identity/claims/role',
   ];
-  for (const source of [profile, jwt]) {
-    const mapped = mapRole(claim(source, ...keys));
-    if (mapped !== 'user') {
-      return mapped;
-    }
-  }
-  return 'user';
+  const all = [profile, jwt].flatMap((source) => {
+    const value = claim(source, ...keys);
+    return Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
+  });
+  return mapRole(all);
 }
 
 export function extractToken(payload: unknown): string | null {

@@ -9,6 +9,7 @@ import {
   PaymentOperation,
   PaymentStatus,
   PhoneIssue,
+  PlanBenefit,
   RedemptionStatus,
   SubscriptionStatus,
 } from '../models';
@@ -26,9 +27,22 @@ export interface PlanRec {
   description: Loc;
   durationDays: number;
   price: number;
-  dailyBenefit: Loc;
+  /** Template for future periods. Editing it never changes periods already sold. */
+  benefits: PlanBenefit[];
   active: boolean;
   createdAt: string;
+}
+
+/** A benefit copied onto a paid period when it was sold (its id is the periodBenefitId). */
+export interface PeriodBenefitRec {
+  id: string;
+  planBenefitId: string;
+  def: PlanBenefit;
+}
+
+export interface BranchRec extends Branch {
+  address: Loc;
+  phone: string;
 }
 
 export interface CardRec {
@@ -49,6 +63,7 @@ export interface CustRec {
   id: string;
   name: string;
   phone: string;
+  email?: string | null;
   createdAt: string;
 }
 
@@ -57,6 +72,7 @@ export interface PeriodRec {
   start: string;
   end: string;
   amount: number;
+  benefits: PeriodBenefitRec[];
 }
 
 export interface SubRec {
@@ -85,6 +101,7 @@ export interface PayRec {
 export interface RedRec {
   id: string;
   subId: string;
+  periodBenefitId: string;
   branchId: string;
   at: string;
   byId: string;
@@ -126,7 +143,7 @@ export interface ReplRec {
 
 export interface Db {
   merchants: Merchant[];
-  branches: Branch[];
+  branches: BranchRec[];
   plans: PlanRec[];
   cards: CardRec[];
   customers: CustRec[];
@@ -139,6 +156,8 @@ export interface Db {
   audit: AuditEntry[];
   issues: PhoneIssue[];
   samples: { label: string; value: string }[];
+  /** The customer the preview session signs in as (holds cards of two merchants). */
+  meCustomer: string;
   seq: number;
 }
 
@@ -146,6 +165,8 @@ export const ADMIN_ID = 'admin';
 export const ADMIN_NAME = 'Super Admin';
 /** The cashier the preview session signs in as. */
 export const ME_CASHIER = 'c1';
+/** The merchant account the preview session signs in as. */
+export const ME_MERCHANT = 'm1';
 
 const NAMES = [
   'أحمد محمد', 'محمود السيد', 'سارة عادل', 'منى حسن', 'كريم فتحي', 'ياسمين علي', 'عمر خالد', 'نورهان سمير',
@@ -187,21 +208,40 @@ export function buildDb(): Db {
       { id: 'm3', name: loc('كيوي بيكري', 'Kiwi Bakery'), initials: 'KB', active: true },
     ],
     branches: [
-      { id: 'b1', merchantId: 'm1', name: loc('حدائق الأهرام', 'Hadayek El-Ahram'), active: true },
-      { id: 'b2', merchantId: 'm1', name: loc('فيل أب', 'Fill Up'), active: true },
-      { id: 'b3', merchantId: 'm1', name: loc('زويل', 'Zewail'), active: true },
-      { id: 'b4', merchantId: 'm2', name: loc('المعادي', 'Maadi'), active: true },
-      { id: 'b5', merchantId: 'm2', name: loc('الشيخ زايد', 'Sheikh Zayed'), active: true },
-      { id: 'b6', merchantId: 'm3', name: loc('مدينة نصر', 'Nasr City'), active: true },
-      { id: 'b7', merchantId: 'm3', name: loc('مصر الجديدة', 'Heliopolis'), active: false },
+      branch('b1', 'm1', loc('حدائق الأهرام', 'Hadayek El-Ahram'), loc('البوابة الرابعة، حدائق الأهرام', 'Gate 4, Hadayek El-Ahram'), '01001112201', true),
+      branch('b2', 'm1', loc('فيل أب', 'Fill Up'), loc('محطة فيل أب، طريق الواحات', 'Fill Up station, Wahat Road'), '01001112202', true),
+      branch('b3', 'm1', loc('زويل', 'Zewail'), loc('مدينة زويل، الشيخ زايد', 'Zewail City, Sheikh Zayed'), '01001112203', true),
+      branch('b4', 'm2', loc('فورتو كار سنتر', 'Forto Car Center'), loc('المحور المركزي، 6 أكتوبر', 'Central Axis, 6th of October'), '01221113301', true),
+      branch('b5', 'm2', loc('الشيخ زايد', 'Sheikh Zayed'), loc('الحي السادس عشر، الشيخ زايد', 'District 16, Sheikh Zayed'), '01221113302', true),
+      branch('b6', 'm3', loc('مدينة نصر', 'Nasr City'), loc('شارع عباس العقاد', 'Abbas El-Akkad St.'), '01111114401', true),
+      branch('b7', 'm3', loc('مصر الجديدة', 'Heliopolis'), loc('ميدان الكوربة', 'Korba Square'), '01111114402', false),
     ],
     plans: [
-      plan('p1', 'm1', loc('نادي الصباح', 'Morning Club'), loc('مشروب صباحي يومي لمدة شهر.', 'A morning drink every day for a month.'), 30, 450, loc('مشروب صباحي مجاني يوميًا', 'Free morning drink daily'), true),
-      plan('p2', 'm1', loc('نادي الصباح بلس', 'Morning Club Plus'), loc('مشروب وسناك يوميًا لمدة شهرين.', 'A drink and a snack every day for two months.'), 60, 800, loc('مشروب + سناك يوميًا', 'Drink + snack daily'), true),
-      plan('p3', 'm1', loc('باس نهاية الأسبوع', 'Weekend Pass'), loc('خطة موقوفة لعطلات نهاية الأسبوع.', 'Paused plan for weekends.'), 30, 250, loc('مشروب في عطلة الأسبوع', 'Weekend drink'), false),
-      plan('p4', 'm2', loc('قهوة فورتو اليومية', 'Forto Daily Coffee'), loc('قهوة مختصة كل يوم لمدة شهر.', 'A specialty coffee every day for a month.'), 30, 600, loc('قهوة مختصة يوميًا', 'Specialty coffee daily'), true),
-      plan('p5', 'm2', loc('فورتو ربع سنوي', 'Forto Quarter'), loc('قهوة يوميًا لمدة ثلاثة أشهر بسعر مخفض.', 'Daily coffee for three months at a lower price.'), 90, 1500, loc('قهوة مختصة يوميًا', 'Specialty coffee daily'), true),
-      plan('p6', 'm3', loc('بداية منعشة', 'Fresh Start'), loc('عصير وساندوتش إفطار يوميًا.', 'Juice and a breakfast sandwich every day.'), 30, 380, loc('عصير + ساندوتش', 'Juice + sandwich'), true),
+      plan('p1', 'm1', loc('باقة الفطار', 'Breakfast Plan'), loc('وجبة فطار مجانية كل يوم لمدة شهر.', 'A free breakfast every day for a month.'), 30, 299, true, [
+        benefit('pb1', loc('وجبة فطار مجانية', 'Free breakfast'), 'freeQuantity', null, null, 'daily', 1, 1),
+      ]),
+      plan('p2', 'm1', loc('باقة الفطار بلس', 'Breakfast Plus'), loc('فطار يومي وخصم على الطلبات لمدة شهرين.', 'Daily breakfast and a discount on orders for two months.'), 60, 549, true, [
+        benefit('pb2', loc('وجبة فطار مجانية', 'Free breakfast'), 'freeQuantity', null, null, 'daily', 1, 1),
+        benefit('pb3', loc('خصم على الطلبات', 'Order discount'), 'percentageDiscount', 15, null, 'unlimited', null, 2),
+        benefit('pb4', loc('مشروب مجاني', 'Free drink'), 'freeQuantity', null, null, 'weekly', 2, 3),
+      ]),
+      plan('p3', 'm1', loc('باس نهاية الأسبوع', 'Weekend Pass'), loc('خطة موقوفة لعطلات نهاية الأسبوع.', 'Paused plan for weekends.'), 30, 199, false, [
+        benefit('pb5', loc('مشروب نهاية الأسبوع', 'Weekend drink'), 'freeQuantity', null, null, 'weekly', 2, 1),
+      ]),
+      plan('p4', 'm2', loc('عضوية فورتو السنوية', 'Forto Annual Membership'), loc('خصومات على خدمات السيارة ووجبات مجانية لمدة سنة.', 'Car service discounts and free meals for a year.'), 365, 1000, true, [
+        benefit('pb6', loc('غسيل السيارة', 'Car Washing'), 'percentageDiscount', 10, null, 'unlimited', null, 1),
+        benefit('pb7', loc('صيانة السيارة', 'Car Maintenance'), 'percentageDiscount', 7, null, 'unlimited', null, 2),
+        benefit('pb8', loc('حماية السيارة', 'Car Protection'), 'percentageDiscount', 20, null, 'unlimited', null, 3),
+        benefit('pb9', loc('وجبات مجانية', 'Free Meals'), 'freeQuantity', null, null, 'perSubscription', 10, 4),
+      ]),
+      plan('p5', 'm2', loc('فورتو ربع سنوي', 'Forto Quarter'), loc('خصم على الغسيل وقسيمة شهرية لمدة ثلاثة أشهر.', 'A washing discount and a monthly voucher for three months.'), 90, 400, true, [
+        benefit('pb10', loc('غسيل السيارة', 'Car Washing'), 'percentageDiscount', 10, null, 'unlimited', null, 1),
+        benefit('pb11', loc('قسيمة شهرية', 'Monthly voucher'), 'fixedDiscount', null, 50, 'monthly', 1, 2),
+      ]),
+      plan('p6', 'm3', loc('بداية منعشة', 'Fresh Start'), loc('عصير يومي وخصم ثابت أسبوعي.', 'A daily juice and a weekly fixed discount.'), 30, 380, true, [
+        benefit('pb12', loc('عصير مجاني', 'Free juice'), 'freeQuantity', null, null, 'daily', 1, 1),
+        benefit('pb13', loc('خصم ساندوتش', 'Sandwich discount'), 'fixedDiscount', null, 20, 'weekly', 2, 2),
+      ]),
     ].map((row) => ({ ...row, createdAt: at(addDays(today, -rnd(90, 160)), 11) })),
     cards: [],
     customers: [],
@@ -221,6 +261,7 @@ export function buildDb(): Db {
     audit: [],
     issues: [],
     samples: [],
+    meCustomer: '',
     seq: 1000,
   };
 
@@ -361,11 +402,11 @@ export function buildDb(): Db {
       planId: card.planId,
       cardId: card.id,
       status,
-      periods: [{ id: nextId('per'), start, end, amount: planRec.price }],
+      periods: [newPeriod(db, planRec, start, end)],
     };
-    if (scenario === 'active' && random() < 0.3) {
+    if (scenario === 'active' && random() < 0.3 && duration < 365) {
       const nextStart = addDays(end, 1);
-      sub.periods.push({ id: nextId('per'), start: nextStart, end: addDays(nextStart, duration - 1), amount: planRec.price });
+      sub.periods.push(newPeriod(db, planRec, nextStart, addDays(nextStart, duration - 1)));
     }
     db.subs.push(sub);
     card.subId = sub.id;
@@ -418,46 +459,47 @@ export function buildDb(): Db {
       audit(db, adminEntry(db, 'terminateSubscription', card, customer.name, sub.id, 'active', 'terminated', 'Customer requested permanent cancellation', addDays(today, -4)));
     }
 
-    // Redemption history for periods that have already run.
-    const redeemable = status === 'active' || status === 'expired' || scenario === 'blocked';
-    if (redeemable) {
-      const from = start;
+    if (scenario === 'active' && planRec.benefits.filter((item) => item.active).length > 1) {
+      sample('multi', 'sample.multi', card.number);
+    }
+
+    // Redemption history: some days use one benefit, always within that benefit's limit.
+    const period = sub.periods[0];
+    const pushRedemption = (choice: PeriodBenefitRec, day: string, cancelled: boolean) => {
+      db.redemptions.push({
+        id: nextId('red'),
+        subId: sub.id,
+        periodBenefitId: choice.id,
+        branchId: pick(branchesOf(card.merchantId)).id,
+        at: at(day, day === today ? 8 : rnd(7, 20), rnd(0, 59)),
+        byId: cashierOf(card.merchantId).id,
+        status: cancelled ? 'cancelled' : 'completed',
+        cancelReason: cancelled ? 'Scanned the wrong card' : null,
+      });
+      if (cancelled) {
+        audit(db, adminEntry(db, 'cancelRedemption', card, customer.name, sub.id, 'completed', 'cancelled', 'Scanned the wrong card', day));
+      }
+    };
+    const used = status === 'active' || status === 'expired' || scenario === 'blocked';
+    if (used && period.benefits.length) {
       const last = status === 'expired' ? end : addDays(today, -1);
+      const from = period.start < addDays(last, -60) ? addDays(last, -60) : period.start;
       for (let day = from; day <= last; day = addDays(day, 1)) {
-        if (random() < 0.62) {
-          const branch = pick(branchesOf(card.merchantId));
-          const who = cashierOf(card.merchantId);
-          db.redemptions.push({
-            id: nextId('red'),
-            subId: sub.id,
-            branchId: branch.id,
-            at: at(day, rnd(7, 11), rnd(0, 59)),
-            byId: who.id,
-            status: random() < 0.02 ? 'cancelled' : 'completed',
-            cancelReason: null,
-          });
-          const last = db.redemptions[db.redemptions.length - 1];
-          if (last.status === 'cancelled') {
-            last.cancelReason = 'Scanned the wrong card';
-            audit(db, adminEntry(db, 'cancelRedemption', card, customer.name, sub.id, 'completed', 'cancelled', last.cancelReason, day));
+        if (random() < 0.55) {
+          const choice = pick(period.benefits);
+          if (remainingOn(db, period, choice, day) !== 0) {
+            pushRedemption(choice, day, random() < 0.02);
           }
         }
       }
-      // The card kept as the "active" sample stays redeemable today so that state can be previewed.
-      const keptRedeemable = db.samples.some((item) => item.label === 'sample.active' && item.value === card.number);
-      if (status === 'active' && scenario === 'active' && !keptRedeemable && random() < 0.4) {
-        const branch = pick(branchesOf(card.merchantId));
-        const who = cashierOf(card.merchantId);
-        db.redemptions.push({
-          id: nextId('red'),
-          subId: sub.id,
-          branchId: branch.id,
-          at: at(today, rnd(7, 11), rnd(0, 59)),
-          byId: who.id,
-          status: 'completed',
-          cancelReason: null,
-        });
-        sample('redeemedToday', 'sample.redeemedToday', card.number);
+      // Some cards already used a daily benefit today, so the "used today" answer can be previewed.
+      const kept = db.samples.some((item) => (item.label === 'sample.active' || item.label === 'sample.multi') && item.value === card.number);
+      const daily = period.benefits.find((item) => item.def.usageLimitType === 'daily');
+      if (status === 'active' && scenario === 'active' && !kept && daily && period.benefits.length === 1 && random() < 0.4) {
+        if (remainingOn(db, period, daily, today) !== 0) {
+          pushRedemption(daily, today, false);
+          sample('usedToday', 'sample.usedToday', card.number);
+        }
       }
     }
   };
@@ -509,7 +551,7 @@ export function buildDb(): Db {
       planId: card.planId,
       cardId: card.id,
       status: 'notStarted',
-      periods: [{ id: nextId('per'), start: today, end: addDays(today, planRec.durationDays - 1), amount: planRec.price }],
+      periods: [newPeriod(db, planRec, today, addDays(today, planRec.durationDays - 1))],
     };
     db.subs.push(sub);
     card.subId = sub.id;
@@ -626,14 +668,110 @@ export function buildDb(): Db {
     },
   ];
 
+  // The preview customer: the holder of the first active Bubble Hope card, who also gets a Forto membership.
+  const first = db.subs.find((sub) => sub.merchantId === 'm1' && sub.status === 'active');
+  const forto = db.subs.find((sub) => sub.merchantId === 'm2' && sub.status === 'active' && !db.samples.some((item) => item.value === db.cards.find((card) => card.id === sub.cardId)?.number));
+  if (first) {
+    db.meCustomer = first.customerId;
+    if (forto) {
+      forto.customerId = first.customerId;
+      const card = db.cards.find((item) => item.id === forto.cardId);
+      if (card) {
+        card.customerId = first.customerId;
+      }
+    }
+  }
+
   db.audit.sort((a, b) => b.at.localeCompare(a.at));
   db.payments.sort((a, b) => b.at.localeCompare(a.at));
   db.redemptions.sort((a, b) => b.at.localeCompare(a.at));
   return db;
 }
 
-function plan(id: string, merchantId: string, name: Loc, description: Loc, durationDays: number, price: number, dailyBenefit: Loc, active: boolean): Omit<PlanRec, 'createdAt'> {
-  return { id, merchantId, name, description, durationDays, price, dailyBenefit, active };
+function plan(
+  id: string,
+  merchantId: string,
+  name: Loc,
+  description: Loc,
+  durationDays: number,
+  price: number,
+  active: boolean,
+  benefits: PlanBenefit[],
+): Omit<PlanRec, 'createdAt'> {
+  return { id, merchantId, name, description, durationDays, price, active, benefits };
+}
+
+function branch(id: string, merchantId: string, name: Loc, address: Loc, phone: string, active: boolean): BranchRec {
+  return { id, merchantId, name, address, phone, active };
+}
+
+function benefit(
+  id: string,
+  name: Loc,
+  type: PlanBenefit['type'],
+  percentage: number | null,
+  fixedAmount: number | null,
+  usageLimitType: PlanBenefit['usageLimitType'],
+  usageLimit: number | null,
+  sortOrder: number,
+): PlanBenefit {
+  return { id, name, description: loc('', ''), type, percentage, fixedAmount, usageLimitType, usageLimit, sortOrder, active: true };
+}
+
+/** A new paid period keeps a copy of the plan's active benefits as they are at the time of sale. */
+export function newPeriod(db: Db, planRec: PlanRec, start: string, end: string): PeriodRec {
+  return {
+    id: `per${(db.seq += 1)}`,
+    start,
+    end,
+    amount: planRec.price,
+    benefits: planRec.benefits
+      .filter((item) => item.active)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((def) => ({
+        id: `pbn${(db.seq += 1)}`,
+        planBenefitId: def.id,
+        def: { ...def, name: { ...def.name }, description: { ...def.description } },
+      })),
+  };
+}
+
+/** The usage window of a limited benefit on a given Cairo day (weeks start on Saturday), clipped to the period. */
+export function usageWindow(def: PlanBenefit, period: { start: string; end: string }, day: string): { start: string; end: string } {
+  let start = period.start;
+  let end = period.end;
+  if (def.usageLimitType === 'daily') {
+    start = day;
+    end = day;
+  } else if (def.usageLimitType === 'weekly') {
+    start = addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 1) % 7));
+    end = addDays(start, 6);
+  } else if (def.usageLimitType === 'monthly') {
+    start = `${day.slice(0, 7)}-01`;
+    const next = new Date(`${start}T12:00:00Z`);
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    end = addDays(next.toISOString().slice(0, 10), -1);
+  }
+  return { start: start < period.start ? period.start : start, end: end > period.end ? period.end : end };
+}
+
+export function usedIn(db: Db, periodBenefitId: string, window: { start: string; end: string }): number {
+  return db.redemptions.filter((row) => {
+    if (row.periodBenefitId !== periodBenefitId || row.status !== 'completed') {
+      return false;
+    }
+    const day = cairoDate(new Date(row.at));
+    return day >= window.start && day <= window.end;
+  }).length;
+}
+
+/** Remaining uses in the window around `day`; null means unlimited. */
+export function remainingOn(db: Db, period: PeriodRec, item: PeriodBenefitRec, day: string): number | null {
+  if (item.def.usageLimitType === 'unlimited') {
+    return null;
+  }
+  const window = usageWindow(item.def, period, day);
+  return Math.max(0, (item.def.usageLimit ?? 0) - usedIn(db, item.id, window));
 }
 
 function secret(prefix: string, n: number): string {

@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
 import { Observable, of } from 'rxjs';
-import { shareReplay, tap } from 'rxjs/operators';
+import { map, shareReplay, tap } from 'rxjs/operators';
 import { SubscriptionsApi } from './api';
+import { SubSessionService } from './session.service';
 import { Branch, Lookups, Merchant, PlanRef, StaffRef } from './models';
 import { PickOption } from '../../shared/pick/pick.component';
 import { I18nService } from './i18n.service';
@@ -15,11 +16,13 @@ export class SubLookupsService {
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly i18n: I18nService,
+    private readonly session: SubSessionService,
   ) {}
 
   load(): Observable<Lookups> {
     if (!this.stream$) {
       this.stream$ = this.api.lookups().pipe(
+        map((data) => this.limitToCashier(data)),
         tap((data) => (this.data = data)),
         shareReplay(1),
       );
@@ -70,6 +73,23 @@ export class SubLookupsService {
   staffOptions(merchantId: string, withAll: boolean): PickOption[] {
     const rows = this.staffOf(merchantId).map((item) => ({ value: item.id, label: item.name }));
     return withAll ? [{ value: 'all', label: this.i18n.t('common.allStaff') }, ...rows] : rows;
+  }
+
+  /** A cashier may only pick its own merchant's assigned branches, whatever the branch list endpoint returns. */
+  private limitToCashier(data: Lookups): Lookups {
+    const profile = this.session.profile;
+    if (!this.session.isCashier || !profile) {
+      return data;
+    }
+    const merchantId = profile.merchantId ?? '';
+    const branches = profile.branches.map((branch) => ({
+      id: branch.id,
+      merchantId,
+      name: branch.name,
+      active: data.branches.find((row) => row.id === branch.id)?.active ?? true,
+    }));
+    const plans = data.plans.map((plan) => (plan.merchantId ? plan : { ...plan, merchantId }));
+    return { ...data, branches, plans };
   }
 
   ready(): Observable<Lookups> {

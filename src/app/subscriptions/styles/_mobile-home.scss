@@ -183,7 +183,9 @@
 
     .sx-range-text {
       grid-column: 1 / -1;
-      padding-inline: 0.4rem;
+      justify-self: start;
+      margin: 0;
+      padding: 0.3rem 0.7rem;
       font-size: 0.74rem;
       font-variant-numeric: tabular-nums;
     }

@@ -12,6 +12,7 @@ const REPORTS: { type: ReportType; icon: string }[] = [
   { type: 'revenue', icon: 'spark' },
   { type: 'renewals', icon: 'renew' },
   { type: 'redemptions', icon: 'redeem' },
+  { type: 'benefitUsage', icon: 'gift' },
   { type: 'merchantPerformance', icon: 'store' },
   { type: 'branchPerformance', icon: 'store' },
   { type: 'cashierPerformance', icon: 'cashier' },

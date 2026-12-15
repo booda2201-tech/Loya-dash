@@ -72,24 +72,83 @@ interface Kpi {
             <ng-template #chartSkel><i class="sx-skel sx-skel-chart"></i></ng-template>
           </article>
 
-          <article class="card sx-panel">
+          <article class="card sx-panel" *ngIf="session.isAdmin; else statusPanel">
             <div class="sx-panel-head">
               <h2>{{ 'overview.merchants' | t }}</h2>
               <span>{{ 'overview.merchantsHint' | t }}</span>
             </div>
-            <sx-compare *ngIf="!loader.loading || loader.data; else chartSkel2" [rows]="merchantRows"></sx-compare>
-            <ng-template #chartSkel2><i class="sx-skel sx-skel-chart"></i></ng-template>
+            <sx-compare *ngIf="!loader.loading || loader.data; else chartSkel" [rows]="merchantRows"></sx-compare>
           </article>
+        </section>
+
+        <section class="sx-grid sx-grid-2">
+          <article class="card sx-panel">
+            <div class="sx-panel-head">
+              <h2>{{ 'overview.benefitUsage' | t }}</h2>
+              <span>{{ 'overview.benefitUsageHint' | t }}</span>
+            </div>
+            <ng-container *ngIf="!loader.loading || loader.data; else chartSkel">
+              <sx-compare *ngIf="benefitRows.length; else noData" [rows]="benefitRows"></sx-compare>
+            </ng-container>
+          </article>
+
+          <article class="card sx-panel">
+            <div class="sx-panel-head">
+              <h2>{{ 'overview.cashiers' | t }}</h2>
+              <span>{{ 'overview.cashiersHint' | t }}</span>
+            </div>
+            <ng-container *ngIf="!loader.loading || loader.data; else chartSkel">
+              <sx-compare *ngIf="cashierRows.length; else noData" [rows]="cashierRows"></sx-compare>
+            </ng-container>
+          </article>
+        </section>
+
+        <section class="sx-grid" [class.sx-grid-2]="session.isAdmin">
+          <article class="card sx-panel">
+            <div class="sx-panel-head">
+              <h2>{{ 'overview.branches' | t }}</h2>
+              <span>{{ 'overview.branchesHint' | t }}</span>
+            </div>
+            <sx-compare *ngIf="!loader.loading || loader.data; else chartSkel" [rows]="branchRows"></sx-compare>
+          </article>
+          <ng-container *ngIf="session.isAdmin"><ng-container *ngTemplateOutlet="statusPanel"></ng-container></ng-container>
         </section>
 
         <article class="card sx-panel">
           <div class="sx-panel-head">
-            <h2>{{ 'overview.branches' | t }}</h2>
-            <span>{{ 'overview.branchesHint' | t }}</span>
+            <h2>{{ 'overview.recent' | t }}</h2>
+            <a class="sx-link" routerLink="/subscriptions/redemptions">{{ 'nav.redemptions' | t }}<sx-icon name="chevronEnd"></sx-icon></a>
           </div>
-          <sx-compare *ngIf="!loader.loading || loader.data; else chartSkel3" [rows]="branchRows"></sx-compare>
-          <ng-template #chartSkel3><i class="sx-skel sx-skel-chart"></i></ng-template>
+          <div class="sx-scroll" *ngIf="loader.data?.recent?.length; else noData">
+            <table class="sx-table">
+              <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'common.operation' | t }}</th><th>{{ 'common.customer' | t }}</th><th>{{ 'benefit.one' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.by' | t }}</th><th class="align-end">{{ 'common.amount' | t }}</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let op of loader.data!.recent">
+                  <td>{{ op.at | sdatetime }}</td>
+                  <td><sx-badge kind="tx" [value]="op.type"></sx-badge></td>
+                  <td>{{ op.customerName }}<br /><code class="sx-code">{{ op.cardNumber }}</code></td>
+                  <td>{{ op.benefit ? (op.benefit | loc) : '—' }}</td>
+                  <td>{{ op.branch | loc }}</td>
+                  <td>{{ op.performedBy }}</td>
+                  <td class="align-end">{{ op.amount === null ? '—' : (op.amount | money) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </article>
+
+        <ng-template #statusPanel>
+          <article class="card sx-panel">
+            <div class="sx-panel-head">
+              <h2>{{ 'overview.cardStatuses' | t }}</h2>
+              <span>{{ 'overview.cardStatusesHint' | t }}</span>
+            </div>
+            <ng-container *ngIf="!loader.loading || loader.data; else chartSkel">
+              <sx-compare *ngIf="statusRows.length; else noData" [rows]="statusRows"></sx-compare>
+            </ng-container>
+          </article>
+        </ng-template>
+        <ng-template #noData><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
       </ng-container>
     </div>
   `,
@@ -102,11 +161,15 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
   series: ChartSeries[] = [];
   merchantRows: CompareRow[] = [];
   branchRows: CompareRow[] = [];
+  benefitRows: CompareRow[] = [];
+  cashierRows: CompareRow[] = [];
+  statusRows: CompareRow[] = [];
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly scope: SubScopeService,
     private readonly i18n: I18nService,
+    readonly session: SubSessionService,
     destroyRef: DestroyRef,
   ) {
     this.scope.changes$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => this.load());
@@ -139,7 +202,13 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
       { key: 'cards', label: t('kpi.totalCards'), icon: 'card', value: n(data.totalCards) },
       { key: 'avail', label: t('kpi.availableCards'), icon: 'inbox', value: n(data.availableCards) },
       { key: 'sold', label: t('kpi.soldCards'), icon: 'tag', value: n(data.soldCards) },
-      { key: 'reds', label: t('kpi.todayRedemptions'), icon: 'redeem', value: n(data.todayRedemptions) },
+      {
+        key: 'reds',
+        label: t('kpi.redemptions'),
+        icon: 'redeem',
+        value: n(data.totalRedemptions),
+        hint: this.i18n.t('kpi.todayCount', { n: n(data.todayRedemptions) }),
+      },
     ];
     this.labels = data.series.map((point) => this.i18n.dayMonth(point.date));
     this.series = [
@@ -161,6 +230,24 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
         { name: revenue, color: 'var(--sx-pink)', value: row.revenue, text: this.i18n.money(row.revenue) },
         { name: t('nav.redemptions'), color: 'var(--sx-green)', value: row.redemptions, text: n(row.redemptions) },
       ],
+    }));
+    const uses = t('overview.uses');
+    this.benefitRows = data.benefitUsage.map((row) => ({
+      label: this.i18n.loc(row.name),
+      values: [{ name: uses, color: 'var(--sx-green)', value: row.count, text: n(row.count) }],
+    }));
+    this.cashierRows = data.cashiers.map((row) => ({
+      label: row.name,
+      values: [
+        { name: t('kpi.new'), color: 'var(--sx-pink)', value: row.activations, text: n(row.activations) },
+        { name: t('kpi.renewed'), color: 'var(--sx-blue)', value: row.renewals, text: n(row.renewals) },
+        { name: t('nav.redemptions'), color: 'var(--sx-green)', value: row.redemptions, text: n(row.redemptions) },
+      ],
+    }));
+    const cards = t('overview.cardsCount');
+    this.statusRows = data.cardStatuses.map((row) => ({
+      label: t(`status.card.${row.status}`),
+      values: [{ name: cards, color: 'var(--sx-blue)', value: row.count, text: n(row.count) }],
     }));
   }
 }

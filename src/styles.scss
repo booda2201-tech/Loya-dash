@@ -862,6 +862,7 @@ a {
 // Subscription Module (Super Admin + Cashier)
 @import "app/subscriptions/styles/records";
 @import "app/subscriptions/styles/subscriptions";
+@import "app/subscriptions/styles/benefits";
 
 // Mobile app shell (< 768px). Desktop and tablet layouts are untouched: every rule below sits inside a max-width media query.
 @import "app/subscriptions/styles/mobile-shell";

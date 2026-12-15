@@ -3,7 +3,8 @@ import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
-import { Plan, PlanInput } from '../../core/models';
+import { benefitInput, cleanBenefit, emptyBenefit, validateBenefits } from '../../core/benefits';
+import { Loc, Plan, PlanBenefitInput, PlanInput } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -18,24 +19,11 @@ interface PlanForm {
   nameEn: string;
   descAr: string;
   descEn: string;
-  benefitAr: string;
-  benefitEn: string;
   durationDays: number | null;
   price: number | null;
+  active: boolean;
+  benefits: PlanBenefitInput[];
 }
-
-const EMPTY_FORM: PlanForm = {
-  id: null,
-  merchantId: '',
-  nameAr: '',
-  nameEn: '',
-  descAr: '',
-  descEn: '',
-  benefitAr: '',
-  benefitEn: '',
-  durationDays: 30,
-  price: null,
-};
 
 @Component({
   selector: 'sx-plans-page',
@@ -60,16 +48,17 @@ const EMPTY_FORM: PlanForm = {
           <article class="sx-rec is-click" [class.is-quiet]="row.status === 'inactive'" tabindex="0" (click)="view(row)" (keydown.enter)="view(row)">
             <div class="sx-rec-top">
               <i class="sx-rec-mark" aria-hidden="true">{{ (row.name | loc).charAt(0) }}</i>
-              <div class="sx-rec-title"><b>{{ row.name | loc }}</b><small>{{ row.merchant | loc }}</small></div>
-              <sx-badge *ngIf="session.isAdmin" class="sx-rec-end" kind="plan" [value]="row.status"></sx-badge>
+              <div class="sx-rec-title"><b>{{ row.name | loc }}</b><small *ngIf="has(row.merchant)">{{ row.merchant | loc }}</small></div>
+              <sx-badge *ngIf="session.isManager" class="sx-rec-end" kind="plan" [value]="row.status"></sx-badge>
             </div>
             <div class="sx-rec-price"><b class="sx-num">{{ row.price | money }}</b><span>/ {{ 'common.days' | t: { n: row.durationDays } }}</span></div>
-            <p class="sx-rec-note" *ngIf="row.description | loc">{{ row.description | loc }}</p>
-            <dl class="sx-rec-facts">
-              <div class="is-wide"><dt>{{ 'plans.dailyBenefit' | t }}</dt><dd>{{ (row.dailyBenefit | loc) || '—' }}</dd></div>
-            </dl>
+            <p class="sx-rec-note" *ngIf="has(row.description)">{{ row.description | loc }}</p>
+            <section class="sx-plan-perks">
+              <header><span>{{ 'benefit.title' | t }}</span><b class="sx-num">{{ activeCount(row) | snum }}</b></header>
+              <sx-plan-benefits [benefits]="row.benefits" [max]="3" [compact]="true" [activeOnly]="!session.isManager"></sx-plan-benefits>
+            </section>
             <footer class="sx-rec-foot">
-              <span>{{ 'common.created' | t }}: {{ row.createdAt | sdate }}</span>
+              <span>{{ hasDate(row.createdAt) ? ('common.created' | t) + ': ' + (row.createdAt | sdate) : '' }}</span>
               <div class="sx-row-actions" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
                 <button type="button" class="btn btn-icon" [attr.title]="'common.view' | t" [attr.aria-label]="'common.view' | t" (click)="view(row)"><sx-icon name="eye"></sx-icon></button>
                 <ng-container *appCan="'plans.manage'">
@@ -84,33 +73,35 @@ const EMPTY_FORM: PlanForm = {
       </sx-table>
 
       <!-- Details -->
-      <sx-modal [open]="!!detail" [title]="(detail?.name | loc) || ''" size="md" (closed)="detail = null">
+      <sx-modal [open]="!!detail" [title]="(detail?.name | loc) || ''" size="lg" (closed)="detail = null">
         <ng-container *ngIf="detail as plan">
           <div class="sx-detail-head">
             <sx-badge kind="plan" [value]="plan.status"></sx-badge>
-            <span>{{ plan.merchant | loc }}</span>
+            <span *ngIf="session.isAdmin && has(plan.merchant)">{{ plan.merchant | loc }}</span>
           </div>
-          <p class="sx-lead">{{ plan.description | loc }}</p>
-          <dl class="sx-kv is-grid">
-            <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ 'common.days' | t: { n: plan.durationDays } }}</dd></div>
-            <div><dt>{{ 'common.price' | t }}</dt><dd>{{ plan.price | money }}</dd></div>
-            <div><dt>{{ 'plans.dailyBenefit' | t }}</dt><dd>{{ plan.dailyBenefit | loc }}</dd></div>
-            <div *appCan="'plans.manage'"><dt>{{ 'plans.activeSubs' | t }}</dt><dd>{{ plan.activeSubscriptions | snum }}</dd></div>
-            <div><dt>{{ 'common.created' | t }}</dt><dd>{{ plan.createdAt | sdate }}</dd></div>
-          </dl>
+          <p class="sx-lead" *ngIf="has(plan.description)">{{ plan.description | loc }}</p>
+          <div class="sx-plan-sum">
+            <div class="is-price"><small>{{ 'common.price' | t }}</small><b class="sx-num">{{ plan.price | money }}</b><span>/ {{ 'common.days' | t: { n: plan.durationDays } }}</span></div>
+            <div><small>{{ 'benefit.title' | t }}</small><b class="sx-num">{{ activeCount(plan) | snum }}</b></div>
+            <div *appCan="'plans.manage'"><small>{{ 'plans.activeSubs' | t }}</small><b class="sx-num">{{ plan.activeSubscriptions | snum }}</b></div>
+            <div *ngIf="hasDate(plan.createdAt)"><small>{{ 'common.created' | t }}</small><b>{{ plan.createdAt | sdate }}</b></div>
+          </div>
+          <h3 class="sx-section-title">{{ 'benefit.title' | t }}</h3>
+          <sx-plan-benefits [benefits]="plan.benefits" [tiles]="true" [activeOnly]="!session.isManager"></sx-plan-benefits>
           <div class="sx-banner tone-info" *ngIf="plan.status === 'inactive'">
             <sx-icon name="info"></sx-icon><span>{{ 'plans.inactiveNote' | t }}</span>
           </div>
         </ng-container>
         <div sx-footer>
           <button type="button" class="btn btn-ghost" (click)="detail = null">{{ 'common.close' | t }}</button>
+          <button *appCan="'plans.manage'" type="button" class="btn" (click)="editFromDetail()"><sx-icon name="edit"></sx-icon>{{ 'plans.manageBenefits' | t }}</button>
         </div>
       </sx-modal>
 
       <!-- Create / edit -->
-      <sx-modal [open]="!!form" [title]="(form?.id ? 'plans.edit' : 'plans.create') | t" size="lg" [busy]="saving" (closed)="form = null">
+      <sx-modal [open]="!!form" [title]="(form?.id ? 'plans.edit' : 'plans.create') | t" size="xl" [busy]="saving" (closed)="form = null">
         <form *ngIf="form as f" id="plan-form" (ngSubmit)="save()" novalidate class="sx-form">
-          <div class="sx-field" *ngIf="!f.id">
+          <div class="sx-field" *ngIf="!f.id && session.isAdmin">
             <label>{{ 'common.merchant' | t }} *</label>
             <app-pick [options]="merchantOptions" [(ngModel)]="f.merchantId" name="merchant" [placeholder]="'common.choose' | t"></app-pick>
             <small class="sx-error" *ngIf="errors['merchantId']">{{ errors['merchantId'] }}</small>
@@ -120,12 +111,15 @@ const EMPTY_FORM: PlanForm = {
             <div class="sx-field"><label for="p-name-en">{{ 'plans.nameEn' | t }} *</label><input id="p-name-en" class="sx-input" name="nameEn" [(ngModel)]="f.nameEn" [disabled]="saving" dir="ltr" /><small class="sx-error" *ngIf="errors['nameEn']">{{ errors['nameEn'] }}</small></div>
             <div class="sx-field"><label for="p-desc-ar">{{ 'plans.descAr' | t }}</label><textarea id="p-desc-ar" class="sx-input" rows="2" name="descAr" [(ngModel)]="f.descAr" [disabled]="saving" dir="rtl"></textarea></div>
             <div class="sx-field"><label for="p-desc-en">{{ 'plans.descEn' | t }}</label><textarea id="p-desc-en" class="sx-input" rows="2" name="descEn" [(ngModel)]="f.descEn" [disabled]="saving" dir="ltr"></textarea></div>
-            <div class="sx-field"><label for="p-ben-ar">{{ 'plans.benefitAr' | t }}</label><input id="p-ben-ar" class="sx-input" name="benefitAr" [(ngModel)]="f.benefitAr" [disabled]="saving" dir="rtl" /></div>
-            <div class="sx-field"><label for="p-ben-en">{{ 'plans.benefitEn' | t }}</label><input id="p-ben-en" class="sx-input" name="benefitEn" [(ngModel)]="f.benefitEn" [disabled]="saving" dir="ltr" /></div>
             <div class="sx-field"><label for="p-days">{{ 'plans.duration' | t }} ({{ 'common.daysUnit' | t }}) *</label><input id="p-days" class="sx-input" type="number" min="1" name="days" [(ngModel)]="f.durationDays" [disabled]="saving" /><small class="sx-error" *ngIf="errors['durationDays']">{{ errors['durationDays'] }}</small></div>
             <div class="sx-field"><label for="p-price">{{ 'common.price' | t }} ({{ 'common.currency' | t }}) *</label><input id="p-price" class="sx-input" type="number" min="1" name="price" [(ngModel)]="f.price" [disabled]="saving" /><small class="sx-error" *ngIf="errors['price']">{{ errors['price'] }}</small></div>
+            <div class="sx-field">
+              <label>{{ 'common.status' | t }}</label>
+              <label class="sx-check"><input type="checkbox" name="active" [(ngModel)]="f.active" [disabled]="saving" /><span>{{ 'plans.availableForSale' | t }}</span></label>
+            </div>
           </div>
-          <div class="sx-banner tone-warn" *ngIf="f.id"><sx-icon name="info"></sx-icon><span>{{ 'plans.editNote' | t }}</span></div>
+          <sx-benefits-editor [benefits]="f.benefits" [errors]="benefitErrors" [listError]="benefitListError" [disabled]="saving"></sx-benefits-editor>
+          <p class="sx-edit-note" *ngIf="f.id"><sx-icon name="info"></sx-icon><span>{{ 'plans.editNote' | t }}</span></p>
           <div class="sx-banner tone-bad" *ngIf="saveError" role="alert"><sx-icon name="xCircle"></sx-icon><span>{{ saveError }}</span></div>
         </form>
         <div sx-footer>
@@ -146,6 +140,8 @@ export class PlansPageComponent implements OnInit {
   saving = false;
   saveError = '';
   errors: Record<string, string> = {};
+  benefitErrors: Record<number, Record<string, string>> = {};
+  benefitListError = '';
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -168,8 +164,8 @@ export class PlansPageComponent implements OnInit {
       { key: 'description', label: t('common.description'), hide: 'lg' },
       { key: 'duration', label: t('plans.duration'), nowrap: true },
       { key: 'price', label: t('common.price'), nowrap: true },
-      { key: 'benefit', label: t('plans.dailyBenefit'), hide: 'md' },
-      ...(this.session.isAdmin ? [{ key: 'status', label: t('common.status') }] : []),
+      { key: 'benefits', label: t('benefit.title'), hide: 'md' },
+      ...(this.session.isManager ? [{ key: 'status', label: t('common.status') }] : []),
     ];
     this.statusOptions = [
       { value: 'all', label: t('common.allStatuses') },
@@ -184,8 +180,32 @@ export class PlansPageComponent implements OnInit {
     this.detail = plan;
   }
 
+  has(text: Loc | null | undefined): boolean {
+    return !!(text && (text.ar?.trim() || text.en?.trim()));
+  }
+
+  /** The API may send an empty or placeholder date (year 1) for older plans. */
+  hasDate(value: string | null | undefined): boolean {
+    const time = Date.parse(value ?? '');
+    return Number.isFinite(time) && new Date(time).getFullYear() > 2000;
+  }
+
+  activeCount(plan: Plan): number {
+    return plan.benefits.filter((item) => item.active).length;
+  }
+
+  editFromDetail(): void {
+    const plan = this.detail;
+    this.detail = null;
+    if (plan) {
+      this.openForm(plan);
+    }
+  }
+
   openForm(plan: Plan | null): void {
     this.errors = {};
+    this.benefitErrors = {};
+    this.benefitListError = '';
     this.saveError = '';
     this.form = plan
       ? {
@@ -195,12 +215,23 @@ export class PlansPageComponent implements OnInit {
           nameEn: plan.name.en,
           descAr: plan.description.ar,
           descEn: plan.description.en,
-          benefitAr: plan.dailyBenefit.ar,
-          benefitEn: plan.dailyBenefit.en,
           durationDays: plan.durationDays,
           price: plan.price,
+          active: plan.status === 'active',
+          benefits: plan.benefits.map(benefitInput),
         }
-      : { ...EMPTY_FORM, merchantId: this.scope.hasMerchant ? this.scope.merchantId : '' };
+      : {
+          id: null,
+          merchantId: this.scope.hasMerchant ? this.scope.merchantId : '',
+          nameAr: '',
+          nameEn: '',
+          descAr: '',
+          descEn: '',
+          durationDays: 30,
+          price: null,
+          active: true,
+          benefits: [emptyBenefit(1)],
+        };
   }
 
   async toggle(plan: Plan, active: boolean): Promise<void> {
@@ -231,17 +262,21 @@ export class PlansPageComponent implements OnInit {
     if (!f.price || f.price <= 0) {
       errors['price'] = this.i18n.t('validation.positive');
     }
+    const benefitCheck = validateBenefits(this.i18n, f.benefits, f.active);
     this.errors = errors;
-    if (Object.keys(errors).length) {
+    this.benefitErrors = benefitCheck.rows;
+    this.benefitListError = benefitCheck.list;
+    if (Object.keys(errors).length || Object.keys(benefitCheck.rows).length || benefitCheck.list) {
       return;
     }
     const input: PlanInput = {
       merchantId: f.merchantId,
       name: { ar: f.nameAr.trim(), en: f.nameEn.trim() },
       description: { ar: f.descAr.trim(), en: f.descEn.trim() },
-      dailyBenefit: { ar: f.benefitAr.trim(), en: f.benefitEn.trim() },
       durationDays: Number(f.durationDays),
       price: Number(f.price),
+      active: f.active,
+      benefits: f.benefits.map(cleanBenefit),
     };
     this.saving = true;
     this.saveError = '';

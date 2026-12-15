@@ -26,7 +26,6 @@ import { TableCol } from '../../ui/table.component';
         </label>
         <div class="sx-field is-inline"><app-pick [options]="planOptions" [ngModel]="list.filters['planId']" (ngModelChange)="list.setFilter('planId', $event)" [placeholder]="'common.plan' | t"></app-pick></div>
         <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)" [placeholder]="'subs.status' | t"></app-pick></div>
-        <div class="sx-field is-inline"><app-pick [options]="todayOptions" [ngModel]="list.filters['today']" (ngModelChange)="list.setFilter('today', $event)" [placeholder]="'subs.today' | t"></app-pick></div>
       </div></div>
 
       <sx-table [list]="list" [cols]="cols">
@@ -51,7 +50,7 @@ import { TableCol } from '../../ui/table.component';
               </div>
             </div>
             <footer class="sx-rec-foot">
-              <sx-badge kind="today" [value]="row.todayRedemption"></sx-badge>
+              <span>{{ 'subs.end' | t }}: {{ row.endDate | sdate }}</span>
               <div class="sx-row-actions" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
                 <sx-menu [actions]="row.flags | actions: 'subscription'" (pick)="run($event, row)"></sx-menu>
               </div>
@@ -67,7 +66,6 @@ export class SubscriptionsPageComponent implements OnInit {
   cols: TableCol[] = [];
   planOptions: PickOption[] = [];
   statusOptions: PickOption[] = [];
-  todayOptions: PickOption[] = [];
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -78,7 +76,7 @@ export class SubscriptionsPageComponent implements OnInit {
     private readonly i18n: I18nService,
     destroyRef: DestroyRef,
   ) {
-    this.list = new PagedList((query) => this.api.subscriptions(query), destroyRef, scope, { merchant: true }, { planId: 'all', status: 'all', today: 'all' });
+    this.list = new PagedList((query) => this.api.subscriptions(query), destroyRef, scope, { merchant: true }, { planId: 'all', status: 'all' });
     this.scope.changes$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
       if (this.list.filters['planId'] !== 'all') {
         this.list.setFilter('planId', 'all');
@@ -96,15 +94,10 @@ export class SubscriptionsPageComponent implements OnInit {
       { key: 'period', label: t('subs.period') },
       { key: 'paid', label: t('subs.paid'), hide: 'lg', align: 'end' },
       { key: 'status', label: t('subs.status') },
-      { key: 'today', label: t('subs.today'), hide: 'md' },
     ];
     this.statusOptions = [
       { value: 'all', label: t('common.allStatuses') },
       ...(['notStarted', 'active', 'expired', 'suspended', 'terminated'] as const).map((value) => ({ value, label: t(`status.subscription.${value}`) })),
-    ];
-    this.todayOptions = [
-      { value: 'all', label: t('subs.todayAll') },
-      ...(['available', 'redeemed', 'unavailable'] as const).map((value) => ({ value, label: t(`status.today.${value}`) })),
     ];
     this.lookups.load().subscribe(() => (this.planOptions = this.lookups.planOptions(this.scope.merchantId, true)));
     this.list.start();
@@ -137,7 +130,7 @@ export class SubscriptionsPageComponent implements OnInit {
   }
 }
 
-type DetailTab = 'overview' | 'periods' | 'payments' | 'redemptions' | 'replacements' | 'activity';
+type DetailTab = 'overview' | 'benefits' | 'periods' | 'payments' | 'redemptions' | 'replacements' | 'activity';
 
 @Component({
   selector: 'sx-subscription-detail-page',
@@ -217,15 +210,32 @@ type DetailTab = 'overview' | 'periods' | 'payments' | 'redemptions' | 'replacem
               </article>
             </section>
 
+            <!-- Read-only: benefits are registered only from a card scan. -->
+            <section *ngSwitchCase="'benefits'" class="sx-stack">
+              <div class="sx-banner tone-info"><sx-icon name="info"></sx-icon><span>{{ 'subs.benefitsReadOnly' | t }}</span></div>
+              <sx-state *ngIf="sub.benefits === null" [compact]="true" code="UNKNOWN" [message]="'subs.benefitsUnavailable' | t"></sx-state>
+              <sx-state *ngIf="sub.benefits?.length === 0" [compact]="true" code="EMPTY" [message]="'subs.noCurrentPeriod' | t"></sx-state>
+              <div class="sx-benefits-grid" *ngIf="sub.benefits?.length">
+                <sx-benefit-card *ngFor="let b of sub.benefits" [benefit]="b"></sx-benefit-card>
+              </div>
+            </section>
+
             <section *ngSwitchCase="'periods'" class="sx-stack">
               <article class="card sx-panel" *ngFor="let kind of periodKinds">
                 <div class="sx-panel-head"><h2>{{ 'subs.period.' + kind | t }}</h2><span>{{ countOf(sub, kind) | snum }}</span></div>
                 <div class="sx-scroll" *ngIf="countOf(sub, kind); else noPeriods">
                   <table class="sx-table">
-                    <thead><tr><th>{{ 'subs.start' | t }}</th><th>{{ 'subs.end' | t }}</th><th class="align-end">{{ 'common.amount' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
+                    <thead><tr><th>{{ 'subs.start' | t }}</th><th>{{ 'subs.end' | t }}</th><th class="align-end">{{ 'common.amount' | t }}</th><th>{{ 'benefit.title' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
                     <tbody>
                       <ng-container *ngFor="let p of sub.periods">
-                        <tr *ngIf="p.kind === kind"><td>{{ p.startDate | sdate }}</td><td>{{ p.endDate | sdate }}</td><td class="align-end">{{ p.amount | money }}</td><td><sx-badge kind="period" [value]="p.kind"></sx-badge></td></tr>
+                        <tr *ngIf="p.kind === kind">
+                          <td>{{ p.startDate | sdate }}</td><td>{{ p.endDate | sdate }}</td><td class="align-end">{{ p.amount | money }}</td>
+                          <td>
+                            <span class="sx-tags" *ngIf="p.benefits?.length; else noBenefits"><span class="sx-tag" *ngFor="let b of p.benefits">{{ b.name | loc }}</span></span>
+                            <ng-template #noBenefits>—</ng-template>
+                          </td>
+                          <td><sx-badge kind="period" [value]="p.kind"></sx-badge></td>
+                        </tr>
                       </ng-container>
                     </tbody>
                   </table>
@@ -254,10 +264,12 @@ type DetailTab = 'overview' | 'periods' | 'payments' | 'redemptions' | 'replacem
             <article *ngSwitchCase="'redemptions'" class="card sx-panel">
               <div class="sx-scroll" *ngIf="sub.redemptions.length; else none">
                 <table class="sx-table">
-                  <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.by' | t }}</th><th>{{ 'common.status' | t }}</th><th>{{ 'common.reason' | t }}</th></tr></thead>
+                  <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'benefit.one' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.by' | t }}</th><th>{{ 'common.status' | t }}</th><th>{{ 'common.reason' | t }}</th></tr></thead>
                   <tbody>
                     <tr *ngFor="let r of sub.redemptions">
-                      <td>{{ r.at | sdatetime }}</td><td>{{ r.branch | loc }}</td><td>{{ r.performedBy }}</td>
+                      <td>{{ r.at | sdatetime }}</td>
+                      <td><span class="sx-benefit-inline" *ngIf="r.benefit; else noName"><sx-badge *ngIf="r.benefitType" kind="benefitType" [value]="r.benefitType"></sx-badge>{{ r.benefit | loc }}</span><ng-template #noName>—</ng-template></td>
+                      <td>{{ r.branch | loc }}</td><td>{{ r.performedBy }}</td>
                       <td><sx-badge kind="redemption" [value]="r.status"></sx-badge></td><td>{{ r.cancelReason || '—' }}</td>
                     </tr>
                   </tbody>
@@ -302,7 +314,7 @@ type DetailTab = 'overview' | 'periods' | 'payments' | 'redemptions' | 'replacem
 })
 export class SubscriptionDetailPageComponent implements OnInit, OnDestroy {
   readonly loader = new Loader<SubscriptionDetail>();
-  readonly tabs: DetailTab[] = ['overview', 'periods', 'payments', 'redemptions', 'replacements', 'activity'];
+  readonly tabs: DetailTab[] = ['overview', 'benefits', 'periods', 'payments', 'redemptions', 'replacements', 'activity'];
   readonly periodKinds = ['current', 'future', 'previous'] as const;
   tab: DetailTab = 'overview';
   private id = '';

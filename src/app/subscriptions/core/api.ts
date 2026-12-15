@@ -6,6 +6,8 @@ import {
   AdminOverview,
   AuditEntry,
   BatchExport,
+  BranchInput,
+  BranchRecord,
   CardBatch,
   CashierAccount,
   CashierInput,
@@ -16,6 +18,8 @@ import {
   CustomerLookup,
   ListQuery,
   Lookups,
+  MemberCard,
+  MemberSubscription,
   OpResult,
   Page,
   PhoneIssue,
@@ -23,6 +27,7 @@ import {
   Plan,
   PlanInput,
   Payment,
+  RedeemInput,
   RedeemResult,
   Redemption,
   RenewalQuote,
@@ -46,11 +51,15 @@ export type ApiErrorCode =
   | 'VALIDATION'
   | 'INVALID_CARD'
   | 'INVALID_PHONE'
+  | 'INVALID_EMAIL'
   | 'CONFLICTING_PHONE'
   | 'INACTIVE_PLAN'
   | 'INACTIVE_BRANCH'
   | 'INACTIVE_CASHIER'
   | 'ALREADY_REDEEMED_TODAY'
+  | 'LIMIT_REACHED'
+  | 'BENEFIT_UNAVAILABLE'
+  | 'BRANCH_REQUIRED'
   | 'SUBSCRIPTION_EXPIRED'
   | 'SUBSCRIPTION_SUSPENDED'
   | 'SUBSCRIPTION_TERMINATED'
@@ -99,6 +108,9 @@ export abstract class SubscriptionsApi {
   abstract cashierOverview(branchId: string): Observable<CashierOverview>;
 
   abstract plans(query: ListQuery): Observable<Page<Plan>>;
+  /** One plan with all of its benefits. */
+  abstract plan(id: string): Observable<Plan>;
+  /** Saves the plan, then each benefit through the benefits endpoints. */
   abstract savePlan(id: string | null, input: PlanInput): Observable<OpResult>;
   abstract setPlanActive(id: string, active: boolean): Observable<OpResult>;
 
@@ -119,7 +131,8 @@ export abstract class SubscriptionsApi {
   abstract blockCardOnly(id: string, reason: string): Observable<OpResult>;
   abstract blockCardAndSuspend(id: string, reason: string): Observable<OpResult>;
   abstract replaceCard(id: string, newCardNumber: string, reason: string): Observable<OpResult>;
-  abstract redeem(subscriptionId: string, branchId: string): Observable<RedeemResult>;
+  /** Registers one benefit chosen after a scan. The idempotency key identifies the intended operation. */
+  abstract redeem(input: RedeemInput): Observable<RedeemResult>;
 
   abstract renewalQuote(subscriptionId: string): Observable<RenewalQuote>;
   abstract renew(subscriptionId: string, branchId: string, idempotencyKey: string): Observable<RenewalResult>;
@@ -131,8 +144,13 @@ export abstract class SubscriptionsApi {
   abstract customer(id: string): Observable<CustomerDetail>;
   abstract lookupCustomer(phone: string): Observable<CustomerLookup>;
 
-  /** Card number, phone or raw QR payload. Several results when a phone owns several cards. */
-  abstract scan(query: string): Observable<ScanResult[]>;
+  /**
+   * Scans a card (number or QR payload) at a branch. The Backend may register a redemption by itself
+   * (single eligible benefit), so this is only called on a deliberate scan, never to refresh a screen.
+   */
+  abstract scan(code: string, branchId: string): Observable<ScanResult[]>;
+  /** Read-only lookup by card number or phone. Never registers anything. */
+  abstract inspect(query: string): Observable<ScanResult[]>;
 
   abstract payments(query: ListQuery): Observable<Page<Payment>>;
   abstract pendingPayments(query: ListQuery): Observable<Page<Payment>>;
@@ -146,6 +164,14 @@ export abstract class SubscriptionsApi {
   abstract assignBranches(id: string, branchIds: string[]): Observable<OpResult>;
   abstract setCashierEnabled(id: string, enabled: boolean, reason: string): Observable<OpResult>;
   abstract resetCashierPassword(id: string): Observable<OpResult & TempPassword>;
+  abstract cashierOperations(id: string, query: ListQuery): Observable<Page<CashierTransaction>>;
+
+  abstract branches(query: ListQuery): Observable<Page<BranchRecord>>;
+  abstract saveBranch(id: string | null, input: BranchInput): Observable<OpResult>;
+
+  /** Customer app: the signed-in customer's own cards and subscriptions only. */
+  abstract myCards(): Observable<MemberCard[]>;
+  abstract mySubscription(id: string): Observable<MemberSubscription>;
 
   abstract report(type: ReportType, query: ListQuery): Observable<ReportResult>;
   abstract audit(query: ListQuery): Observable<Page<AuditEntry>>;
