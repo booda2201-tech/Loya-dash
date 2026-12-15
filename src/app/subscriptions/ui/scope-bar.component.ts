@@ -4,13 +4,14 @@ import { PickOption } from '../../shared/pick/pick.component';
 import { I18nService } from '../core/i18n.service';
 import { SubLookupsService } from '../core/lookups.service';
 import { RangePreset, SubScopeService } from '../core/scope.service';
+import { SubSessionService } from '../core/session.service';
 
 /** Branch filter + date-range filter, bound to the global scope so every page stays in sync. */
 @Component({
   selector: 'sx-scope',
   template: `
     <div class="sx-scope">
-      <div class="sx-field is-inline" *ngIf="branch && !scope.merchantLocked">
+      <div class="sx-field is-inline" *ngIf="branch && showBranch">
         <app-pick [options]="branchOptions" [ngModel]="scope.branchId" (ngModelChange)="scope.setBranch($event)" [placeholder]="'common.branch' | t"></app-pick>
       </div>
       <ng-container *ngIf="dates">
@@ -41,6 +42,7 @@ export class ScopeBarComponent implements OnInit {
   constructor(
     readonly scope: SubScopeService,
     readonly i18n: I18nService,
+    private readonly session: SubSessionService,
     private readonly lookups: SubLookupsService,
     private readonly destroyRef: DestroyRef,
   ) {}
@@ -48,6 +50,11 @@ export class ScopeBarComponent implements OnInit {
   ngOnInit(): void {
     this.build();
     this.scope.changes$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.build());
+  }
+
+  /** Cashiers pick an assigned branch in the shell. Merchants may narrow their own branches, and the overview still works on all of them. */
+  get showBranch(): boolean {
+    return !this.scope.merchantLocked || this.session.isMerchant;
   }
 
   onPreset(value: string): void {

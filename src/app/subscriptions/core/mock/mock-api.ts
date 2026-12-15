@@ -512,6 +512,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       activationDate: card.activationDate,
       expirationDate: sub ? this.endOf(sub) : null,
       batchCode: this.db.batches.find((item) => item.id === card.batchId)?.code ?? '',
+      assignment: null,
       flags: this.flagsFor(card, current),
     };
   }
@@ -553,6 +554,8 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       price: plan.price,
       benefits: [...plan.benefits].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => ({ ...item })),
       status: plan.active ? 'active' : 'inactive',
+      assignmentMode: 'both',
+      lowStockThreshold: 0,
       activeSubscriptions: this.db.subs.filter((sub) => sub.planId === plan.id && sub.status === 'active').length,
       createdAt: plan.createdAt,
     };
@@ -914,6 +917,9 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         availableCards: cardsIn.filter((card) => card.status === 'unassigned').length,
         soldCards: cardsIn.filter((card) => card.status !== 'unassigned' && card.status !== 'disabled').length,
         todayRedemptions: reds.filter((red) => dayOf(red.at) === this.today).length,
+        pendingRequests: subsIn.filter((sub) => sub.status === 'pendingPayment').length,
+        lowStockPlans: 0,
+        totalMerchants: null,
         series: days.map((date) => ({
           date,
           sales: pays.filter((pay) => dayOf(pay.at) === date && pay.op === 'activation').length,
@@ -1160,7 +1166,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     };
   }
 
-  override generateBatch(input: { merchantId: string; planId: string; quantity: number }): Observable<CardBatch> {
+  override generateBatch(input: { merchantId: string; planId: string; quantity: number; idempotencyKey: string }): Observable<CardBatch> {
     return this.reply(() => {
       this.adminOnly();
       const plan = this.db.plans.find((item) => item.id === input.planId && item.merchantId === input.merchantId);
@@ -2123,6 +2129,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         history: this.db.redemptions
           .filter((red) => red.subId === sub.id)
           .map((red) => ({ id: red.id, at: red.at, benefit: this.benefitNameOf(red) ?? { ar: '—', en: '—' }, branch: this.branchName(red.branchId), status: red.status })),
+        payments: null,
       };
     });
   }

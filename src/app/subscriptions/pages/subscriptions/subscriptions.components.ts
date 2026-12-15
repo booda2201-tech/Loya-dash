@@ -8,7 +8,8 @@ import { MenuAction } from '../../ui/menu.component';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
 import { Loader } from '../../core/loader';
-import { SubscriptionDetail, SubscriptionRow } from '../../core/models';
+import { Payment, SubscriptionDetail, SubscriptionRow } from '../../core/models';
+import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { TableCol } from '../../ui/table.component';
@@ -27,6 +28,20 @@ import { TableCol } from '../../ui/table.component';
         <div class="sx-field is-inline"><app-pick [options]="planOptions" [ngModel]="list.filters['planId']" (ngModelChange)="list.setFilter('planId', $event)" [placeholder]="'common.plan' | t"></app-pick></div>
         <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)" [placeholder]="'subs.status' | t"></app-pick></div>
       </div></div>
+
+      <section class="card sx-panel" *ngIf="pending.length">
+        <div class="sx-panel-head"><h2>{{ 'subs.pending' | t }}</h2><span>{{ pending.length | snum }}</span></div>
+        <article class="sx-rec" *ngFor="let row of pending">
+          <div class="sx-rec-top">
+            <div class="sx-rec-title"><b>{{ row.customerName }}</b><small>{{ row.plan | loc }}</small></div>
+            <b>{{ row.amount | money }}</b>
+          </div>
+          <footer class="sx-rec-foot">
+            <span>{{ row.date | sdatetime }}</span>
+            <button *ngIf="row.canConfirm" type="button" class="btn" (click)="confirm(row)">{{ 'ops.confirmPayment.confirm' | t }}</button>
+          </footer>
+        </article>
+      </section>
 
       <sx-table [list]="list" [cols]="cols">
         <ng-template #card let-row>
@@ -66,6 +81,7 @@ export class SubscriptionsPageComponent implements OnInit {
   cols: TableCol[] = [];
   planOptions: PickOption[] = [];
   statusOptions: PickOption[] = [];
+  pending: Payment[] = [];
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -74,6 +90,7 @@ export class SubscriptionsPageComponent implements OnInit {
     private readonly scope: SubScopeService,
     private readonly router: Router,
     private readonly i18n: I18nService,
+    private readonly ops: SubOpsService,
     destroyRef: DestroyRef,
   ) {
     this.list = new PagedList((query) => this.api.subscriptions(query), destroyRef, scope, { merchant: true }, { planId: 'all', status: 'all' });
@@ -82,6 +99,20 @@ export class SubscriptionsPageComponent implements OnInit {
         this.list.setFilter('planId', 'all');
       }
       this.planOptions = this.lookups.planOptions(this.scope.merchantId, true);
+      this.loadPending();
+    });
+  }
+
+  confirm(row: Payment): void {
+    void this.ops.confirmPayment(row).then((ok) => {
+      if (ok) this.loadPending();
+    });
+  }
+
+  private loadPending(): void {
+    this.api.pendingPayments({ page: 1, pageSize: 20, merchantId: this.scope.merchantId }).subscribe({
+      next: (page) => (this.pending = page.items),
+      error: () => (this.pending = []),
     });
   }
 
@@ -97,10 +128,11 @@ export class SubscriptionsPageComponent implements OnInit {
     ];
     this.statusOptions = [
       { value: 'all', label: t('common.allStatuses') },
-      ...(['notStarted', 'active', 'expired', 'suspended', 'terminated'] as const).map((value) => ({ value, label: t(`status.subscription.${value}`) })),
+      ...(['pendingPayment', 'active', 'expired', 'cancelled', 'suspended', 'terminated'] as const).map((value) => ({ value, label: t(`status.subscription.${value}`) })),
     ];
     this.lookups.load().subscribe(() => (this.planOptions = this.lookups.planOptions(this.scope.merchantId, true)));
     this.list.start();
+    this.loadPending();
   }
 
   open(row: SubscriptionRow): void {

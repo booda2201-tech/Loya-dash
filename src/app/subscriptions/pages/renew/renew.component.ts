@@ -227,7 +227,7 @@ export class RenewPageComponent implements OnInit {
   }
 
   submit(): void {
-    if (this.submitting || !this.quote) {
+    if (this.submitting || !this.quote || !this.quote.canRenew) {
       return;
     }
     this.submitting = true;

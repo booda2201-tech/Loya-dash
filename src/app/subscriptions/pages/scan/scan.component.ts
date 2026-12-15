@@ -319,7 +319,7 @@ export class ScanPageComponent implements OnInit, OnDestroy {
   /** Scenario B: confirmation, then one redeem request with the scanned period benefit id. */
   async use(result: ScanResult, benefit: PeriodBenefit): Promise<void> {
     const card = result.card;
-    if (!card || this.redeeming || !benefit.canUse || !benefit.periodBenefitId) {
+    if (!card || this.redeeming || !benefit.canUse || (!benefit.periodBenefitId && !benefit.offerId)) {
       return;
     }
     this.redeeming = true;
@@ -335,21 +335,17 @@ export class ScanPageComponent implements OnInit, OnDestroy {
     if (!done) {
       return;
     }
-    const after = done.benefit ?? { ...benefit, canUse: false };
-    const benefits = done.benefits ?? result.benefits.map((item) => (item.periodBenefitId === benefit.periodBenefitId ? after : item));
-    const next: ScanResult = {
-      ...result,
-      outcome: done.benefits ? 'selectionRequired' : 'redeemed',
-      message: done.message || this.i18n.t('scan.outcome.redeemed.msg'),
-      redemption: done.redemption,
-      redeemedBenefit: after,
-      benefits,
-    };
-    // Without fresh balances from the Backend, the other benefits are shown but not offered again.
-    if (!done.benefits) {
-      this.stale.add(this.keyOf(result));
-    }
-    this.results = this.results.map((item) => (item === result ? next : item));
+    this.loading = true;
+    this.api.scan(card.cardNumber, this.branchId).subscribe({
+      next: (rows) => {
+        this.results = rows.length ? rows : this.results;
+        this.loading = false;
+      },
+      error: () => {
+        this.loading = false;
+        this.stale.add(this.keyOf(result));
+      },
+    });
   }
 
   async run(action: ActionDef, result: ScanResult): Promise<void> {

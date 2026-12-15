@@ -1,10 +1,12 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, OnInit } from '@angular/core';
+import { Router } from '@angular/router';
 import { Observable, forkJoin, of } from 'rxjs';
 import { catchError, map, switchMap } from 'rxjs/operators';
 import { environment } from '../../../../environments/environment';
 import { ApiError, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
+import { SubScopeService } from '../../core/scope.service';
 
 interface StoreBranch {
   id: string;
@@ -24,7 +26,8 @@ interface StoreCard {
   city: string;
   phone: string;
   offers: number;
-  active: boolean;
+  /** True or false only when the directory row includes `isActive`. Completion is not activation. */
+  active: boolean | null;
   branches: StoreBranch[];
 }
 
@@ -67,14 +70,14 @@ type Row = Record<string, unknown>;
           <b>{{ i18n.num(branchCount) }}</b>
           <span>{{ 'merchants.branches' | t }}</span>
         </article>
-        <article class="sx-mini-stat">
+        <article class="sx-mini-stat" *ngIf="activeKnown">
           <b>{{ i18n.num(activeCount) }}</b>
           <span>{{ 'merchants.active' | t }}</span>
         </article>
       </section>
 
       <section class="sx-store-grid" *ngIf="!loading && !error && visible.length">
-        <article class="card sx-store" *ngFor="let store of visible" [class.is-off]="!store.active">
+        <article class="card sx-store" *ngFor="let store of visible" [class.is-off]="store.active === false">
           <div class="sx-store-main">
             <header class="sx-store-id">
               <i class="sx-store-mark" aria-hidden="true">{{ store.initial }}</i>
@@ -82,14 +85,17 @@ type Row = Record<string, unknown>;
                 <h2>{{ store.name }}</h2>
                 <span class="sx-store-tag" *ngIf="store.category">{{ store.category }}</span>
               </div>
-              <span class="sx-store-state" [class.is-off]="!store.active">{{ (store.active ? 'merchants.live' : 'merchants.paused') | t }}</span>
+              <span class="sx-store-state" *ngIf="store.active !== null" [class.is-off]="!store.active">{{ (store.active ? 'merchants.live' : 'merchants.paused') | t }}</span>
             </header>
             <p class="sx-store-desc" *ngIf="store.description">{{ store.description }}</p>
+            <nav class="sx-pair">
+              <a *ngFor="let link of links" (click)="openScope(store.id, link.path)">{{ link.label | t }}</a>
+            </nav>
             <div class="sx-store-tiles">
               <div><span>{{ 'merchants.city' | t }}</span><b>{{ store.city || '—' }}</b></div>
               <div><span>{{ 'merchants.phone' | t }}</span><b dir="ltr">{{ store.phone || '—' }}</b></div>
               <div><span>{{ 'merchants.branches' | t }}</span><b>{{ i18n.num(store.branches.length) }}</b></div>
-              <div><span>{{ 'merchants.offers' | t }}</span><b>{{ store.active ? i18n.num(store.offers) : ('merchants.closed' | t) }}</b></div>
+              <div><span>{{ 'merchants.offers' | t }}</span><b>{{ store.active === false ? ('merchants.closed' | t) : i18n.num(store.offers) }}</b></div>
             </div>
           </div>
           <aside class="sx-store-branches" *ngIf="store.branches.length">
@@ -117,10 +123,26 @@ export class MerchantsPageComponent implements OnInit {
   loading = false;
   error: ApiError | null = null;
 
+  readonly links = [
+    { path: '/subscriptions/branches', label: 'nav.branches' },
+    { path: '/subscriptions/cashiers', label: 'nav.cashiers' },
+    { path: '/subscriptions/plans', label: 'nav.plans' },
+    { path: '/subscriptions/subscriptions', label: 'nav.subscriptions' },
+    { path: '/subscriptions/cards', label: 'nav.cards' },
+    { path: '/subscriptions/reports/branchPerformance', label: 'nav.reports' },
+  ];
+
   constructor(
     private readonly http: HttpClient,
+    private readonly scope: SubScopeService,
+    private readonly router: Router,
     readonly i18n: I18nService,
   ) {}
+
+  openScope(merchantId: string, path: string): void {
+    this.scope.setMerchant(merchantId);
+    void this.router.navigateByUrl(path);
+  }
 
   ngOnInit(): void {
     this.load();
@@ -139,8 +161,12 @@ export class MerchantsPageComponent implements OnInit {
     return this.visible.reduce((sum, store) => sum + store.branches.length, 0);
   }
 
+  get activeKnown(): boolean {
+    return this.stores.some((store) => store.active !== null);
+  }
+
   get activeCount(): number {
-    return this.visible.filter((store) => store.active).length;
+    return this.visible.filter((store) => store.active === true).length;
   }
 
   load(): void {
@@ -181,7 +207,7 @@ export class MerchantsPageComponent implements OnInit {
             city: str(row, 'cityNameAr', 'cityName') || cityName.get(str(row, 'cityId')) || '',
             phone: str(row, 'phone'),
             offers: num(row, 'activeOffers', 'offersCount', 'offerCount'),
-            active: row['isActive'] !== false && row['isCompleted'] !== false,
+            active: typeof row['isActive'] === 'boolean' ? row['isActive'] : null,
             branches: branchRows.filter((branch) => branch.merchantId === id),
           };
         });

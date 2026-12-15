@@ -4,6 +4,7 @@ import { SubscriptionsApi, asApiError } from '../../core/api';
 import { DialogService } from '../../core/dialog.service';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
+import { newIdempotencyKey } from '../../core/idempotency';
 import { BatchExport, CardBatch } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -21,7 +22,7 @@ const MAX_PER_BATCH = 200;
       <section class="card sx-panel">
         <div class="sx-panel-head"><h2>{{ 'batches.generate' | t }}</h2><span>{{ 'batches.max' | t: { n: max } }}</span></div>
         <form class="sx-form sx-gen" (ngSubmit)="generate()" novalidate>
-          <div class="sx-field">
+          <div class="sx-field" *ngIf="!scope.merchantLocked">
             <label>{{ 'common.merchant' | t }} *</label>
             <app-pick [options]="merchantOptions" [(ngModel)]="merchantId" name="merchant" (ngModelChange)="onMerchant()" [placeholder]="'common.choose' | t"></app-pick>
             <small class="sx-error" *ngIf="errors['merchant']">{{ errors['merchant'] }}</small>
@@ -97,13 +98,15 @@ export class BatchesPageComponent implements OnInit {
   busy = false;
   errors: Record<string, string> = {};
   created: CardBatch | null = null;
+  private batchKey = '';
+  private batchSignature = '';
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly dialog: DialogService,
     private readonly toast: ToastService,
     private readonly lookups: SubLookupsService,
-    private readonly scope: SubScopeService,
+    readonly scope: SubScopeService,
     private readonly i18n: I18nService,
     destroyRef: DestroyRef,
   ) {
@@ -132,7 +135,10 @@ export class BatchesPageComponent implements OnInit {
 
   onMerchant(): void {
     this.planId = '';
-    this.planOptions = this.lookups.planOptions(this.merchantId || 'none', false);
+    this.planOptions = this.lookups
+      .plansOf(this.merchantId || 'none')
+      .filter((plan) => plan.active !== false)
+      .map((plan) => ({ value: plan.id, label: this.i18n.loc(plan.name) }));
   }
 
   generate(): void {
@@ -157,6 +163,11 @@ export class BatchesPageComponent implements OnInit {
     }
     const merchant = this.lookups.merchant(this.merchantId);
     const plan = this.lookups.data.plans.find((item) => item.id === this.planId);
+    const signature = `${this.merchantId}|${this.planId}|${qty}`;
+    if (signature !== this.batchSignature) {
+      this.batchSignature = signature;
+      this.batchKey = newIdempotencyKey();
+    }
     this.busy = true;
     void this.dialog
       .confirm<CardBatch>({
@@ -169,12 +180,14 @@ export class BatchesPageComponent implements OnInit {
         ],
         reason: 'none',
         confirmLabel: this.i18n.t('batches.generateBtn'),
-        run: () => this.api.generateBatch({ merchantId: this.merchantId, planId: this.planId, quantity: qty }),
+        run: () => this.api.generateBatch({ merchantId: this.merchantId, planId: this.planId, quantity: qty, idempotencyKey: this.batchKey }),
       })
       .then((batch) => {
         this.busy = false;
         if (batch) {
           this.created = batch;
+          this.batchKey = '';
+          this.batchSignature = '';
           this.toast.success(this.i18n.t('toast.batchGenerated'));
           this.list.reload();
         }

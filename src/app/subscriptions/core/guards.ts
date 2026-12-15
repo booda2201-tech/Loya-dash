@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, map } from 'rxjs/operators';
 import { of } from 'rxjs';
+import { asApiError } from './api';
 import { Permission } from './permissions';
 import { SubLookupsService } from './lookups.service';
 import { SubScopeService } from './scope.service';
@@ -24,10 +25,12 @@ export const subAccessGuard: CanActivateFn = () => {
       }
       return true;
     }),
-    // Reference data is loaded lazily by the shell; a failure there is shown by the shell, not here.
-    catchError(() => {
+    // Stay inside the shell. Redirecting to another route during the first navigation cancels it and leaves `/` blank.
+    catchError((error: unknown) => {
       lookups.reset();
-      return of(router.parseUrl('/subscriptions/error'));
+      session.profile = null;
+      session.bootError = asApiError(error);
+      return of(true);
     }),
   );
 };

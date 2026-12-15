@@ -2,9 +2,9 @@ module.exports = [
   {
     context: ['/api'],
     target: 'https://alhendalcompany-001-site8.jtempurl.com',
-    secure: false,
+    secure: true,
     changeOrigin: true,
-    logLevel: 'debug',
+    logLevel: 'info',
     timeout: 120000,
     proxyTimeout: 120000,
   },

@@ -162,7 +162,8 @@ form {
   gap: 0.8rem;
 }
 
-label {
+label,
+.field {
   display: grid;
   gap: 0.35rem;
   color: var(--muted);
@@ -200,9 +201,16 @@ input:focus {
   cursor: not-allowed;
 }
 
+.gate-tools {
+  display: flex;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+
 .theme-btn {
   display: block;
-  margin: 1rem auto 0;
+  margin: 0;
   padding: 0.4rem 0.9rem;
   border: 0;
   border-radius: 999px;
@@ -218,6 +226,44 @@ input:focus {
 .theme-btn:hover {
   background: var(--primary-soft);
   color: var(--primary);
+}
+
+.roles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.roles button {
+  display: grid;
+  gap: 0.15rem;
+  min-height: 3.4rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.95rem;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.roles button small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.roles button.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.roles button.on small {
+  color: inherit;
+  opacity: 0.8;
 }
 
 .err {

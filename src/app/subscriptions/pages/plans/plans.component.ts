@@ -4,7 +4,7 @@ import { SubscriptionsApi, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
 import { benefitInput, cleanBenefit, emptyBenefit, validateBenefits } from '../../core/benefits';
-import { Loc, Plan, PlanBenefitInput, PlanInput } from '../../core/models';
+import { AssignmentMode, Loc, Plan, PlanBenefitInput, PlanInput } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -22,6 +22,8 @@ interface PlanForm {
   durationDays: number | null;
   price: number | null;
   active: boolean;
+  assignmentMode: AssignmentMode;
+  lowStockThreshold: number | null;
   benefits: PlanBenefitInput[];
 }
 
@@ -114,11 +116,20 @@ interface PlanForm {
             <div class="sx-field"><label for="p-days">{{ 'plans.duration' | t }} ({{ 'common.daysUnit' | t }}) *</label><input id="p-days" class="sx-input" type="number" min="1" name="days" [(ngModel)]="f.durationDays" [disabled]="saving" /><small class="sx-error" *ngIf="errors['durationDays']">{{ errors['durationDays'] }}</small></div>
             <div class="sx-field"><label for="p-price">{{ 'common.price' | t }} ({{ 'common.currency' | t }}) *</label><input id="p-price" class="sx-input" type="number" min="1" name="price" [(ngModel)]="f.price" [disabled]="saving" /><small class="sx-error" *ngIf="errors['price']">{{ errors['price'] }}</small></div>
             <div class="sx-field">
+              <label>{{ 'plans.assignment' | t }}</label>
+              <app-pick [options]="modeOptions" [(ngModel)]="f.assignmentMode" name="assignmentMode" [disabled]="saving"></app-pick>
+            </div>
+            <div class="sx-field">
+              <label for="p-stock">{{ 'plans.lowStock' | t }}</label>
+              <input id="p-stock" class="sx-input" type="number" min="0" step="1" name="lowStock" [(ngModel)]="f.lowStockThreshold" [disabled]="saving" />
+              <small class="sx-error" *ngIf="errors['lowStock']">{{ errors['lowStock'] }}</small>
+            </div>
+            <div class="sx-field">
               <label>{{ 'common.status' | t }}</label>
               <label class="sx-check"><input type="checkbox" name="active" [(ngModel)]="f.active" [disabled]="saving" /><span>{{ 'plans.availableForSale' | t }}</span></label>
             </div>
           </div>
-          <sx-benefits-editor [benefits]="f.benefits" [errors]="benefitErrors" [listError]="benefitListError" [disabled]="saving"></sx-benefits-editor>
+          <sx-benefits-editor [benefits]="f.benefits" [branches]="branchesFor(f.merchantId)" [errors]="benefitErrors" [listError]="benefitListError" [disabled]="saving"></sx-benefits-editor>
           <p class="sx-edit-note" *ngIf="f.id"><sx-icon name="info"></sx-icon><span>{{ 'plans.editNote' | t }}</span></p>
           <div class="sx-banner tone-bad" *ngIf="saveError" role="alert"><sx-icon name="xCircle"></sx-icon><span>{{ saveError }}</span></div>
         </form>
@@ -134,6 +145,7 @@ export class PlansPageComponent implements OnInit {
   readonly list: PagedList<Plan>;
   cols: TableCol[] = [];
   statusOptions: PickOption[] = [];
+  modeOptions: PickOption[] = [];
   merchantOptions: PickOption[] = [];
   detail: Plan | null = null;
   form: PlanForm | null = null;
@@ -172,6 +184,7 @@ export class PlansPageComponent implements OnInit {
       { value: 'active', label: t('status.plan.active') },
       { value: 'inactive', label: t('status.plan.inactive') },
     ];
+    this.modeOptions = (['both', 'digitalOnly', 'physicalOnly'] as AssignmentMode[]).map((value) => ({ value, label: t(`plans.mode.${value}`) }));
     this.lookups.load().subscribe(() => (this.merchantOptions = this.lookups.merchantOptions(false)));
     this.list.start();
   }
@@ -188,6 +201,11 @@ export class PlansPageComponent implements OnInit {
   hasDate(value: string | null | undefined): boolean {
     const time = Date.parse(value ?? '');
     return Number.isFinite(time) && new Date(time).getFullYear() > 2000;
+  }
+
+  branchesFor(merchantId: string): { id: string; label: string }[] {
+    const scopeId = merchantId || (this.scope.hasMerchant ? this.scope.merchantId : '');
+    return this.lookups.branchesOf(scopeId).map((branch) => ({ id: branch.id, label: this.i18n.loc(branch.name) }));
   }
 
   activeCount(plan: Plan): number {
@@ -218,6 +236,8 @@ export class PlansPageComponent implements OnInit {
           durationDays: plan.durationDays,
           price: plan.price,
           active: plan.status === 'active',
+          assignmentMode: plan.assignmentMode,
+          lowStockThreshold: plan.lowStockThreshold,
           benefits: plan.benefits.map(benefitInput),
         }
       : {
@@ -230,6 +250,8 @@ export class PlansPageComponent implements OnInit {
           durationDays: 30,
           price: null,
           active: true,
+          assignmentMode: 'both',
+          lowStockThreshold: 0,
           benefits: [emptyBenefit(1)],
         };
   }
@@ -262,6 +284,9 @@ export class PlansPageComponent implements OnInit {
     if (!f.price || f.price <= 0) {
       errors['price'] = this.i18n.t('validation.positive');
     }
+    if (f.lowStockThreshold === null || f.lowStockThreshold < 0 || !Number.isInteger(Number(f.lowStockThreshold))) {
+      errors['lowStock'] = this.i18n.t('validation.positiveIntOrZero');
+    }
     const benefitCheck = validateBenefits(this.i18n, f.benefits, f.active);
     this.errors = errors;
     this.benefitErrors = benefitCheck.rows;
@@ -276,6 +301,8 @@ export class PlansPageComponent implements OnInit {
       durationDays: Number(f.durationDays),
       price: Number(f.price),
       active: f.active,
+      assignmentMode: f.assignmentMode,
+      lowStockThreshold: Number(f.lowStockThreshold),
       benefits: f.benefits.map(cleanBenefit),
     };
     this.saving = true;

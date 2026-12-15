@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { PickOption } from '../../shared/pick/pick.component';
-import { BENEFIT_ICON, benefitValue, emptyBenefit, remainingText, usageText, usedShare } from '../core/benefits';
+import { BENEFIT_ICON, WEEK_BITS, benefitValue, dayChecked, emptyBenefit, remainingText, toggleDay, usageText, usedShare } from '../core/benefits';
 import { I18nService } from '../core/i18n.service';
 import { BENEFIT_TYPES, PeriodBenefit, PlanBenefit, PlanBenefitInput, USAGE_LIMIT_TYPES } from '../core/models';
 
@@ -17,6 +17,7 @@ import { BENEFIT_TYPES, PeriodBenefit, PlanBenefit, PlanBenefitInput, USAGE_LIMI
           <small>{{ value }}</small>
         </div>
         <sx-badge kind="benefit" [value]="benefit.status"></sx-badge>
+        <small class="sx-tag" *ngIf="benefit.sourceType">{{ (benefit.offerId ? 'benefit.source.offer' : 'benefit.source.guaranteed') | t }}</small>
       </header>
       <p class="sx-benefit-desc" *ngIf="description">{{ description }}</p>
       <dl class="sx-benefit-facts">
@@ -24,6 +25,12 @@ import { BENEFIT_TYPES, PeriodBenefit, PlanBenefit, PlanBenefitInput, USAGE_LIMI
         <div><dt>{{ 'benefit.used' | t }}</dt><dd class="sx-num">{{ benefit.used | snum }}</dd></div>
         <div><dt>{{ 'benefit.remaining' | t }}</dt><dd>{{ remaining }}</dd></div>
       </dl>
+      <ul class="sx-messages" *ngIf="benefit.sharedUsage?.length">
+        <li *ngFor="let pool of benefit.sharedUsage">
+          <sx-icon name="info"></sx-icon>
+          <span>{{ 'benefit.sharedRemaining' | t: { name: i18n.loc(pool.name), left: i18n.num(pool.remainingCount), total: i18n.num(pool.usageLimit) } }}</span>
+        </li>
+      </ul>
       <span class="sx-meter" *ngIf="share !== null" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="share"><i [style.width.%]="share"></i></span>
       <p class="sx-benefit-note" *ngIf="benefit.nextAvailableAt && !benefit.canUse"><sx-icon name="calendar"></sx-icon>{{ 'benefit.nextAvailable' | t }}: {{ benefit.nextAvailableAt | sdatetime }}</p>
       <p class="sx-benefit-note" *ngIf="benefit.windowEnd && benefit.canUse && benefit.usageLimitType !== 'unlimited'"><sx-icon name="history"></sx-icon>{{ 'benefit.windowEnds' | t }}: {{ benefit.windowEnd | sdate }}</p>
@@ -42,7 +49,7 @@ export class BenefitCardComponent {
   @Input() busy = false;
   @Output() use = new EventEmitter<PeriodBenefit>();
 
-  constructor(private readonly i18n: I18nService) {}
+  constructor(readonly i18n: I18nService) {}
 
   get icon(): string {
     return BENEFIT_ICON[this.benefit.type];
@@ -143,6 +150,7 @@ export class PlanBenefitsComponent {
         <button type="button" class="btn btn-ghost" (click)="add()" [disabled]="disabled"><sx-icon name="plus"></sx-icon>{{ 'benefit.add' | t }}</button>
       </header>
       <small class="sx-error" *ngIf="listError" role="alert">{{ listError }}</small>
+      <p class="sx-hint">{{ 'benefit.appliesLater' | t }}</p>
       <p class="sx-hint" *ngIf="!benefits.length">{{ 'benefit.emptyForm' | t }}</p>
 
       <article class="sx-beditor-row" *ngFor="let b of benefits; let i = index" [class.is-off]="!b.active">
@@ -154,6 +162,8 @@ export class PlanBenefitsComponent {
             <input type="checkbox" [name]="'b' + i + '-active'" [(ngModel)]="b.active" [disabled]="disabled" />
             <span>{{ 'benefit.active' | t }}</span>
           </label>
+          <button type="button" class="btn btn-icon" [attr.aria-label]="'benefit.up' | t" (click)="move(i, -1)" [disabled]="disabled || i === 0"><sx-icon name="chevronDown" style="transform: rotate(180deg)"></sx-icon></button>
+          <button type="button" class="btn btn-icon" [attr.aria-label]="'benefit.down' | t" (click)="move(i, 1)" [disabled]="disabled || i === benefits.length - 1"><sx-icon name="chevronDown"></sx-icon></button>
           <button *ngIf="!b.id" type="button" class="btn btn-icon tone-danger" [attr.aria-label]="'common.remove' | t" [attr.title]="'common.remove' | t" (click)="remove(i)" [disabled]="disabled"><sx-icon name="trash"></sx-icon></button>
         </header>
 
@@ -190,6 +200,11 @@ export class PlanBenefitsComponent {
             <input [id]="'b' + i + '-fixed'" class="sx-input" type="number" min="0.01" step="0.01" [name]="'b' + i + '-fixed'" [(ngModel)]="b.fixedAmount" [disabled]="disabled" />
             <small class="sx-error" *ngIf="err(i, 'fixedAmount') as e">{{ e }}</small>
           </div>
+          <div class="sx-field" *ngIf="b.type === 'specialPrice'">
+            <label [for]="'b' + i + '-special'">{{ 'benefit.specialPrice' | t }} ({{ 'common.currency' | t }}) *</label>
+            <input [id]="'b' + i + '-special'" class="sx-input" type="number" min="0.01" step="0.01" [name]="'b' + i + '-special'" [(ngModel)]="b.specialPrice" [disabled]="disabled" />
+            <small class="sx-error" *ngIf="err(i, 'specialPrice') as e">{{ e }}</small>
+          </div>
           <div class="sx-field" *ngIf="b.type === 'freeQuantity'">
             <label>{{ 'benefit.value' | t }}</label>
             <p class="sx-hint">{{ 'benefit.freeHint' | t }}</p>
@@ -204,9 +219,39 @@ export class PlanBenefitsComponent {
             <small class="sx-error" *ngIf="err(i, 'usageLimit') as e">{{ e }}</small>
           </div>
           <div class="sx-field">
-            <label [for]="'b' + i + '-sort'">{{ 'benefit.sortOrder' | t }}</label>
-            <input [id]="'b' + i + '-sort'" class="sx-input" type="number" min="0" step="1" [name]="'b' + i + '-sort'" [(ngModel)]="b.sortOrder" [disabled]="disabled" />
-            <small class="sx-error" *ngIf="err(i, 'sortOrder') as e">{{ e }}</small>
+            <label [for]="'b' + i + '-from'">{{ 'benefit.availableFrom' | t }}</label>
+            <input [id]="'b' + i + '-from'" class="sx-input" type="date" [name]="'b' + i + '-from'" [(ngModel)]="b.availableFrom" [disabled]="disabled" />
+          </div>
+          <div class="sx-field">
+            <label [for]="'b' + i + '-until'">{{ 'benefit.availableUntil' | t }}</label>
+            <input [id]="'b' + i + '-until'" class="sx-input" type="date" [name]="'b' + i + '-until'" [(ngModel)]="b.availableUntil" [disabled]="disabled" />
+          </div>
+          <div class="sx-field">
+            <label [for]="'b' + i + '-start'">{{ 'benefit.startTime' | t }}</label>
+            <input [id]="'b' + i + '-start'" class="sx-input" type="time" [name]="'b' + i + '-start'" [(ngModel)]="b.startTime" [disabled]="disabled" />
+          </div>
+          <div class="sx-field">
+            <label [for]="'b' + i + '-end'">{{ 'benefit.endTime' | t }}</label>
+            <input [id]="'b' + i + '-end'" class="sx-input" type="time" [name]="'b' + i + '-end'" [(ngModel)]="b.endTime" [disabled]="disabled" />
+          </div>
+          <div class="sx-field">
+            <label>{{ 'benefit.days' | t }}</label>
+            <div class="sx-checks">
+              <label class="sx-check" *ngFor="let day of days">
+                <input type="checkbox" [checked]="hasDay(b, day.bit)" (change)="flipDay(b, day.bit)" [disabled]="disabled" />
+                <span>{{ day.label }}</span>
+              </label>
+            </div>
+          </div>
+          <div class="sx-field" *ngIf="branches.length">
+            <label>{{ 'benefit.branches' | t }}</label>
+            <p class="sx-hint">{{ 'benefit.branchesHint' | t }}</p>
+            <div class="sx-checks">
+              <label class="sx-check" *ngFor="let branch of branches">
+                <input type="checkbox" [checked]="hasBranch(b, branch.id)" (change)="flipBranch(b, branch.id)" [disabled]="disabled" />
+                <span>{{ branch.label }}</span>
+              </label>
+            </div>
           </div>
         </div>
         <p class="sx-beditor-preview" *ngIf="b.name.ar || b.name.en"><sx-icon name="eye"></sx-icon>{{ preview(b) }}</p>
@@ -221,6 +266,7 @@ export class BenefitsEditorComponent implements OnInit {
   @Input() errors: Record<number, Record<string, string>> = {};
   @Input() listError = '';
   @Input() disabled = false;
+  @Input() branches: { id: string; label: string }[] = [];
 
   typeOptions: PickOption[] = [];
   limitOptions: PickOption[] = [];
@@ -230,6 +276,35 @@ export class BenefitsEditorComponent implements OnInit {
   ngOnInit(): void {
     this.typeOptions = BENEFIT_TYPES.map((value) => ({ value, label: this.i18n.t(`benefit.type.${value}`) }));
     this.limitOptions = USAGE_LIMIT_TYPES.map((value) => ({ value, label: this.i18n.t(`benefit.limitType.${value}`) }));
+  }
+
+  get days(): { bit: number; label: string }[] {
+    return WEEK_BITS.map((bit, index) => ({ bit, label: this.i18n.t(`benefit.day.${index}`) }));
+  }
+
+  hasDay(benefit: PlanBenefitInput, bit: number): boolean {
+    return dayChecked(benefit.daysOfWeek, bit);
+  }
+
+  flipDay(benefit: PlanBenefitInput, bit: number): void {
+    benefit.daysOfWeek = toggleDay(benefit.daysOfWeek, bit);
+  }
+
+  hasBranch(benefit: PlanBenefitInput, branchId: string): boolean {
+    return (benefit.eligibleBranchIds ?? []).includes(branchId);
+  }
+
+  flipBranch(benefit: PlanBenefitInput, branchId: string): void {
+    const current = benefit.eligibleBranchIds ?? [];
+    benefit.eligibleBranchIds = current.includes(branchId) ? current.filter((id) => id !== branchId) : [...current, branchId];
+  }
+
+  move(index: number, delta: number): void {
+    const next = index + delta;
+    if (next < 0 || next >= this.benefits.length) return;
+    const [row] = this.benefits.splice(index, 1);
+    this.benefits.splice(next, 0, row);
+    this.benefits.forEach((item, order) => (item.sortOrder = order + 1));
   }
 
   add(): void {

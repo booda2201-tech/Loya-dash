@@ -19,7 +19,8 @@
       [class.on]="option.value === value"
       [class.hot]="i === activeIndex"
       [attr.aria-selected]="option.value === value"
-      (click)="choose(option)"
+      (mousedown)="pick(option, $event)"
+      (click)="$event.preventDefault(); $event.stopPropagation()"
       (mouseenter)="activeIndex = i"
     >
       <span>

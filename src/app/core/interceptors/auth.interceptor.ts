@@ -27,7 +27,8 @@ export class AuthInterceptor implements HttpInterceptor {
     return next.handle(authReq).pipe(
       catchError((error: HttpErrorResponse) => {
         const auth = this.injector.get(AuthService);
-        const sessionDead = error.status === 401 && isApi && req.url.includes('/Auth/me') && auth.isLoggedIn;
+        const signingIn = req.url.includes('/Auth/login') || req.url.includes('/Auth/register');
+        const sessionDead = error.status === 401 && isApi && !signingIn && auth.isLoggedIn;
         if (sessionDead) {
           auth.expire();
         }

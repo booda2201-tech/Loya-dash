@@ -16,12 +16,21 @@ export interface Loc {
 
 export type SubRole = 'superAdmin' | 'merchant' | 'cashier' | 'customer';
 
-export type BenefitType = 'percentageDiscount' | 'fixedDiscount' | 'freeQuantity';
+export type BenefitType = 'percentageDiscount' | 'fixedDiscount' | 'freeQuantity' | 'specialPrice';
 export type UsageLimitType = 'unlimited' | 'daily' | 'weekly' | 'monthly' | 'perSubscription';
 /** Decided by the Backend for the current usage window; the UI only renders it. */
 export type BenefitStatus = 'available' | 'usedToday' | 'limitReached' | 'unavailable' | 'suspended' | 'expired';
 
-export const BENEFIT_TYPES: BenefitType[] = ['percentageDiscount', 'fixedDiscount', 'freeQuantity'];
+/** Shared pool balance returned with a benefit. The UI displays it and does not recompute it. */
+export interface SharedUsage {
+  name: Loc;
+  usageLimitType: UsageLimitType;
+  usageLimit: number;
+  usedCount: number;
+  remainingCount: number;
+}
+
+export const BENEFIT_TYPES: BenefitType[] = ['percentageDiscount', 'fixedDiscount', 'freeQuantity', 'specialPrice'];
 export const USAGE_LIMIT_TYPES: UsageLimitType[] = ['unlimited', 'daily', 'weekly', 'monthly', 'perSubscription'];
 
 /** A benefit as defined on the plan (template for future periods). */
@@ -34,11 +43,22 @@ export interface PlanBenefit {
   percentage: number | null;
   /** FixedDiscount only. */
   fixedAmount: number | null;
+  /** SpecialPrice only. Omitted by older rows. */
+  specialPrice?: number | null;
   usageLimitType: UsageLimitType;
   /** Null when unlimited. */
   usageLimit: number | null;
   sortOrder: number;
   active: boolean;
+  /** Date-only `yyyy-mm-dd`. Empty means the backend did not limit the date. */
+  availableFrom?: string | null;
+  availableUntil?: string | null;
+  /** Sunday is bit 0. 127 is every day. Omitted means the backend did not send a mask. */
+  daysOfWeek?: number | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  /** Empty means every branch of the merchant. */
+  eligibleBranchIds?: string[];
 }
 
 export interface PlanBenefitInput extends Omit<PlanBenefit, 'id'> {
@@ -58,6 +78,10 @@ export interface PeriodBenefit {
   type: BenefitType;
   percentage: number | null;
   fixedAmount: number | null;
+  specialPrice?: number | null;
+  /** Set when this row is a dynamic offer. Redeem sends these instead of a guaranteed benefit id. */
+  offerId?: string | null;
+  offerVersionId?: string | null;
   usageLimitType: UsageLimitType;
   usageLimit: number | null;
   used: number;
@@ -71,11 +95,17 @@ export interface PeriodBenefit {
   lastUsedAt: string | null;
   /** Backend explanation when the benefit cannot be used. */
   message: string;
+  sourceType?: string;
+  /** Shared pool rows from the backend. Display only. */
+  sharedUsage?: SharedUsage[];
 }
 
 export type CardStatus = 'unassigned' | 'active' | 'expired' | 'disabled' | 'blocked' | 'replaced' | 'revoked';
-export type SubscriptionStatus = 'notStarted' | 'active' | 'expired' | 'suspended' | 'terminated';
+export type SubscriptionStatus = 'pendingPayment' | 'notStarted' | 'active' | 'expired' | 'cancelled' | 'suspended' | 'terminated';
 export type PlanStatus = 'active' | 'inactive';
+export type AssignmentMode = 'both' | 'digitalOnly' | 'physicalOnly';
+export type OfferStatusName = 'draft' | 'published' | 'stopped';
+export type OfferAudienceName = 'currentAndFuture' | 'futurePeriodsOnly';
 export type PaymentStatus = 'confirmed' | 'pending';
 export type PaymentOperation = 'activation' | 'renewal';
 export type PaymentChannel = 'cash' | 'digital';
@@ -129,6 +159,8 @@ export interface PlanRef {
   id: string;
   merchantId: string;
   name: Loc;
+  /** Absent when the list payload did not say. Inactive plans are excluded from batch generation. */
+  active?: boolean;
 }
 
 /** What the Backend says is possible right now. The UI only shows actions whose flag is true. */
@@ -160,6 +192,8 @@ export interface Plan {
   price: number;
   benefits: PlanBenefit[];
   status: PlanStatus;
+  assignmentMode: AssignmentMode;
+  lowStockThreshold: number;
   activeSubscriptions: number;
   createdAt: string;
 }
@@ -171,6 +205,8 @@ export interface PlanInput {
   durationDays: number;
   price: number;
   active: boolean;
+  assignmentMode: AssignmentMode;
+  lowStockThreshold: number;
   benefits: PlanBenefitInput[];
 }
 
@@ -188,7 +224,106 @@ export interface PhysicalCard {
   activationDate: string | null;
   expirationDate: string | null;
   batchCode: string;
+  /** How this card was allocated. Null when the backend omitted it. */
+  assignment: 'digital' | 'physical' | 'unassigned' | null;
   flags: Eligibility;
+}
+
+/** Stock for one plan, as returned by the inventory summary. Counts are not recomputed here. */
+export interface InventoryPlan {
+  planId: string;
+  merchantId: string;
+  name: Loc;
+  availableCards: number;
+  assignedDigital: number;
+  assignedPhysical: number;
+  stockStatus: string;
+  lowStockThreshold: number;
+  pendingRequests: number;
+  pendingWithoutStock: number;
+}
+
+export interface OfferVersionView {
+  versionNumber: number;
+  current: boolean;
+  publishedAt: string | null;
+  name: Loc;
+}
+
+export interface Offer {
+  id: string;
+  merchantId: string;
+  status: OfferStatusName;
+  audience: OfferAudienceName;
+  appliesToAllPlans: boolean;
+  planIds: string[];
+  name: Loc;
+  description: Loc;
+  terms: Loc;
+  type: BenefitType;
+  percentage: number | null;
+  fixedAmount: number | null;
+  specialPrice: number | null;
+  usageLimitType: UsageLimitType;
+  usageLimit: number | null;
+  availableFrom: string | null;
+  availableUntil: string | null;
+  daysOfWeek: number;
+  startTime: string | null;
+  endTime: string | null;
+  branchIds: string[];
+  updatedAt: string;
+}
+
+export interface OfferInput {
+  merchantId: string;
+  audience: OfferAudienceName;
+  appliesToAllPlans: boolean;
+  planIds: string[];
+  name: Loc;
+  description: Loc;
+  terms: Loc;
+  type: BenefitType;
+  percentage: number | null;
+  fixedAmount: number | null;
+  specialPrice: number | null;
+  usageLimitType: UsageLimitType;
+  usageLimit: number | null;
+  availableFrom: string | null;
+  availableUntil: string | null;
+  daysOfWeek: number;
+  startTime: string | null;
+  endTime: string | null;
+  branchIds: string[];
+}
+
+export interface UsageGroupMember {
+  id: string;
+  planBenefitId: string | null;
+  offerId: string | null;
+  planId: string | null;
+  nameAr: string;
+}
+
+/** One shared allowance. Members are guaranteed benefits, dynamic offers, or both. */
+export interface UsageGroup {
+  id: string;
+  merchantId: string;
+  name: Loc;
+  description: Loc;
+  usageLimitType: UsageLimitType;
+  usageLimit: number;
+  active: boolean;
+  members: UsageGroupMember[];
+}
+
+export interface UsageGroupInput {
+  merchantId: string;
+  name: Loc;
+  description: Loc;
+  usageLimitType: UsageLimitType;
+  usageLimit: number;
+  members: { planBenefitId: string | null; offerId: string | null }[];
 }
 
 export interface CardReplacement {
@@ -276,6 +411,9 @@ export interface Payment {
   performedBy: string;
   date: string;
   canConfirm: boolean;
+  /** Present only when the pending-request payload includes a phone. */
+  phone?: string;
+  planId?: string;
 }
 
 export interface Redemption {
@@ -372,11 +510,11 @@ export interface AuditEntry {
 }
 
 export const AUDIT_FAMILY_OPS: Record<string, string[]> = {
-  plans: ['createPlan', 'updatePlan', 'activatePlan', 'deactivatePlan'],
-  cards: ['generateBatch', 'exportBatch', 'reexportBatch', 'activateCard', 'blockCard', 'unblockCard', 'replaceCard'],
-  subscriptions: ['renewSubscription', 'suspendSubscription', 'resumeSubscription', 'terminateSubscription', 'blockAndSuspend'],
+  plans: ['createPlan', 'updatePlan', 'activatePlan', 'deactivatePlan', 'createBenefit', 'updateBenefit', 'activateBenefit', 'deactivateBenefit', 'reorderBenefit', 'createOffer', 'updateOffer', 'publishOffer', 'publishOfferVersion', 'stopOffer', 'reactivateOffer', 'createPool', 'updatePool', 'activatePool', 'deactivatePool', 'changePoolMembers'],
+  cards: ['generateBatch', 'exportBatch', 'reexportBatch', 'cardGenerated', 'activateCard', 'blockCard', 'unblockCard', 'replaceCard', 'reassignCard'],
+  subscriptions: ['renewSubscription', 'suspendSubscription', 'resumeSubscription', 'terminateSubscription', 'blockAndSuspend', 'cancelPending'],
   money: ['registerRedemption', 'cancelRedemption', 'confirmPayment'],
-  staff: ['createCashier', 'updateCashier', 'assignBranches', 'enableCashier', 'disableCashier', 'resetPassword'],
+  staff: ['createCashier', 'updateCashier', 'assignBranches', 'enableCashier', 'disableCashier', 'resetPassword', 'linkAccount', 'createBranch', 'updateBranch'],
 };
 
 export function auditFamilyOf(operation: string): string {
@@ -408,11 +546,11 @@ export type ScanState =
   | 'invalid';
 
 /**
- * What the scan did, as reported by the Backend:
- * - `redeemed`: the Backend registered the only eligible benefit by itself (no further request is sent);
- * - `selectionRequired`: several benefits are usable, the cashier must pick one and confirm;
+ * What the scan screen shows. A scan never redeems.
+ * - `redeemed`: only after the cashier confirms `POST /subscription-cards/redeem`;
+ * - `selectionRequired`: the cashier must choose one guaranteed benefit or one offer, then confirm;
  * - `notAllowed`: nothing can be used now (the Backend message says why);
- * - `info`: a read-only lookup (no subscription in use, or a lookup that never redeems).
+ * - `info`: a read-only lookup.
  */
 export type ScanOutcome = 'redeemed' | 'selectionRequired' | 'notAllowed' | 'info';
 
@@ -432,7 +570,7 @@ export interface ScanResult {
   customer: Customer | null;
   /** Current period benefits with their balances. */
   benefits: PeriodBenefit[];
-  /** Set when the scan registered a redemption automatically. */
+  /** Set only after an explicit redeem confirmation. */
   redemption: Redemption | null;
   redeemedBenefit: PeriodBenefit | null;
 }
@@ -441,6 +579,9 @@ export interface RedeemInput {
   /** Card number or QR payload that was scanned. */
   code: string;
   periodBenefitId: string;
+  /** Dynamic offer. Mutually exclusive with a guaranteed period benefit. */
+  offerId?: string | null;
+  offerVersionId?: string | null;
   branchId: string;
   idempotencyKey: string;
 }
@@ -463,6 +604,9 @@ export interface ActivationInput {
   /** Optional, new customers only. */
   email: string | null;
   branchId: string;
+  /** Printed card (`Physical`) or stock allocation (`Digital`). Same card either way. */
+  assignment?: 'Physical' | 'Digital';
+  subscriptionPlanId?: string;
 }
 
 export interface ActivationResult extends TempPassword {
@@ -530,10 +674,12 @@ export interface ListQuery {
 
 export interface AdminOverview {
   totalRevenue: number;
-  todayRevenue: number;
+  /** Null when the dated payments request failed. A successful report may still be zero. */
+  todayRevenue: number | null;
   activeSubscriptions: number;
-  newSubscriptions: number;
-  renewedSubscriptions: number;
+  /** Null when the operations report failed. */
+  newSubscriptions: number | null;
+  renewedSubscriptions: number | null;
   expiredSubscriptions: number;
   suspendedSubscriptions: number;
   expiringSoon: number;
@@ -542,6 +688,10 @@ export interface AdminOverview {
   soldCards: number;
   todayRedemptions: number;
   totalRedemptions: number;
+  pendingRequests: number;
+  lowStockPlans: number;
+  /** Count of merchants from GET /api/Merchants. Null when that list was not requested. */
+  totalMerchants: number | null;
   series: { date: string; sales: number; renewals: number; redemptions: number }[];
   merchants: { name: Loc; revenue: number; subscriptions: number; redemptions: number }[];
   branches: { name: Loc; revenue: number; subscriptions: number; redemptions: number }[];
@@ -549,6 +699,11 @@ export interface AdminOverview {
   benefitUsage: { name: Loc; type: BenefitType | null; count: number }[];
   cashiers: { name: string; activations: number; renewals: number; redemptions: number }[];
   recent: RecentOperation[];
+  /** False when that secondary report failed. The headline figures still come from the dashboard. */
+  paymentsOk?: boolean;
+  redemptionsOk?: boolean;
+  operationsOk?: boolean;
+  usageOk?: boolean;
 }
 
 export interface RecentOperation {
@@ -575,6 +730,8 @@ export interface CashierOverview {
 export type ReportType =
   | 'sales'
   | 'revenue'
+  | 'payments'
+  | 'subscriptions'
   | 'renewals'
   | 'redemptions'
   | 'benefitUsage'
@@ -582,6 +739,7 @@ export type ReportType =
   | 'branchPerformance'
   | 'cashierPerformance'
   | 'cardInventory'
+  | 'cardAllocation'
   | 'expiring';
 
 export interface ReportColumn {
@@ -590,10 +748,24 @@ export interface ReportColumn {
   kind: 'text' | 'number' | 'money' | 'date' | 'loc';
 }
 
+export interface ReportSection {
+  title: Loc;
+  note?: Loc;
+  columns: ReportColumn[];
+  rows: Record<string, string | number | Loc>[];
+}
+
 export interface ReportResult {
   columns: ReportColumn[];
   rows: Record<string, string | number | Loc>[];
   summary: { label: Loc; value: number; kind: 'number' | 'money' }[];
+  title?: Loc;
+  note?: string;
+  noteKey?: string;
+  sections?: ReportSection[];
+  page?: number;
+  pageSize?: number;
+  total?: number;
 }
 
 export interface SessionProfile {
@@ -610,9 +782,13 @@ export interface SessionProfile {
 export interface MemberCard {
   id: string;
   subscriptionId: string | null;
+  /** Plan id from the subscription or card, used to match an existing membership. */
+  planId?: string | null;
   cardNumber: string;
-  /** QR image (URL or data URI) when the Backend provides one. It is never generated in the UI. */
+  /** QR image when the Backend provides one. A hex payload is drawn from that value, never invented. */
   qrImage: string | null;
+  /** Hex QR payload from `GET /subscription-cards/me`. Present only for Active or Expired cards. */
+  qrCode?: string | null;
   merchant: Loc;
   merchantLogo: string | null;
   plan: Loc;
@@ -622,6 +798,10 @@ export interface MemberCard {
   endDate: string | null;
   remainingDays: number | null;
   benefitsCount: number;
+  /** Backend renewal flag. Missing stays closed. */
+  canRenew?: boolean | null;
+  /** False when this membership has no card. A real Unassigned card stays true. */
+  cardLinked?: boolean;
 }
 
 export interface MemberUsage {
@@ -639,4 +819,43 @@ export interface MemberSubscription extends MemberCard {
   periods: PaidPeriod[];
   /** Null when the Backend does not provide a usage history. */
   history: MemberUsage[] | null;
+  /** Present only when the membership payload includes a payment list. */
+  payments: { at: string; amount: number | null; kind: string }[] | null;
+  /** True when GET /subscription-cards/me failed, so a missing number is not treated as proof. */
+  cardsUnavailable?: boolean;
+  /** Plan cover from the subscription payload, when it is an image URL. */
+  coverUrl?: string | null;
+  /** Plan accent from the subscription payload, when it is a hex color. */
+  accent?: string | null;
+}
+
+export interface CatalogMerchant {
+  id: string;
+  name: Loc;
+  category: string;
+  city: string;
+  logoUrl: string | null;
+}
+
+export interface CatalogOffer {
+  name: Loc;
+  description: Loc;
+  type: BenefitType;
+  usageLimitType: UsageLimitType;
+  usageLimit: number | null;
+  availableFrom: string | null;
+  availableUntil: string | null;
+  daysOfWeek: number | null;
+  startTime: string | null;
+  endTime: string | null;
+}
+
+export interface CatalogPlan extends Plan {
+  offers: CatalogOffer[];
+}
+
+export interface AccountProfile {
+  name: string;
+  email: string;
+  phone: string;
 }

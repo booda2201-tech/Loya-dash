@@ -188,6 +188,8 @@ export class SubOpsService {
         this.api.redeem({
           code: target.code,
           periodBenefitId: benefit.periodBenefitId,
+          offerId: benefit.offerId,
+          offerVersionId: benefit.offerVersionId,
           branchId: fixedBranch ?? values['branch'],
           idempotencyKey,
         }),
@@ -218,6 +220,8 @@ export class SubOpsService {
   }
 
   confirmPayment(payment: Payment): Promise<boolean> {
+    const idempotencyKey = newIdempotencyKey();
+    const branchId = this.scope.branchId !== 'all' ? this.scope.branchId : '';
     return this.confirmOp(
       {
         title: this.i18n.t('ops.confirmPayment.title'),
@@ -225,11 +229,40 @@ export class SubOpsService {
         details: [
           { label: this.i18n.t('common.reference'), value: payment.reference },
           { label: this.i18n.t('common.customer'), value: payment.customerName },
+          { label: this.i18n.t('common.plan'), value: this.i18n.loc(payment.plan) },
           { label: this.i18n.t('common.amount'), value: this.i18n.money(payment.amount) },
         ],
         reason: 'none',
+        fields: [
+          {
+            key: 'assignment',
+            label: this.i18n.t('activate.allocation'),
+            type: 'pick',
+            required: true,
+            value: 'Digital',
+            options: [
+              { value: 'Digital', label: this.i18n.t('activate.digital') },
+              { value: 'Physical', label: this.i18n.t('activate.physical') },
+            ],
+          },
+          {
+            key: 'cardCode',
+            label: this.i18n.t('activate.cardLabel'),
+            type: 'text',
+            code: true,
+            placeholder: this.i18n.t('activate.physicalHint'),
+          },
+        ],
         confirmLabel: this.i18n.t('ops.confirmPayment.confirm'),
-        run: () => this.wrap(this.api.confirmPayment(payment.id)),
+        run: (values) =>
+          this.wrap(
+            this.api.confirmPayment(payment.id, {
+              idempotencyKey,
+              assignment: values['assignment'] === 'Physical' ? 'Physical' : 'Digital',
+              cardCode: values['cardCode'],
+              branchId,
+            }),
+          ),
       },
       'toast.paymentConfirmed',
     );

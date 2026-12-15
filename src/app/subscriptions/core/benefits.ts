@@ -6,12 +6,13 @@ import { BenefitType, PeriodBenefit, PlanBenefit, PlanBenefitInput, UsageLimitTy
  * windows are never computed here.
  */
 
-type BenefitShape = Pick<PlanBenefit, 'type' | 'percentage' | 'fixedAmount' | 'usageLimitType' | 'usageLimit'>;
+type BenefitShape = Pick<PlanBenefit, 'type' | 'percentage' | 'fixedAmount' | 'usageLimitType' | 'usageLimit'> & { specialPrice?: number | null };
 
 export const BENEFIT_ICON: Record<BenefitType, string> = {
   percentageDiscount: 'percent',
   fixedDiscount: 'wallet',
   freeQuantity: 'gift',
+  specialPrice: 'tag',
 };
 
 export function benefitValue(i18n: I18nService, benefit: BenefitShape): string {
@@ -20,6 +21,8 @@ export function benefitValue(i18n: I18nService, benefit: BenefitShape): string {
       return i18n.t('benefit.value.percentage', { n: i18n.num(benefit.percentage) });
     case 'fixedDiscount':
       return i18n.t('benefit.value.fixed', { amount: i18n.money(benefit.fixedAmount) });
+    case 'specialPrice':
+      return i18n.t('benefit.value.special', { amount: i18n.money(benefit.specialPrice) });
     default:
       return i18n.t('benefit.value.free');
   }
@@ -61,10 +64,17 @@ export function emptyBenefit(sortOrder: number): PlanBenefitInput {
     type: 'percentageDiscount',
     percentage: null,
     fixedAmount: null,
+    specialPrice: null,
     usageLimitType: 'unlimited',
     usageLimit: null,
     sortOrder,
     active: true,
+    availableFrom: null,
+    availableUntil: null,
+    daysOfWeek: 127,
+    startTime: null,
+    endTime: null,
+    eligibleBranchIds: [],
   };
 }
 
@@ -80,9 +90,29 @@ export function cleanBenefit(benefit: PlanBenefitInput): PlanBenefitInput {
     description: { ar: benefit.description.ar.trim(), en: benefit.description.en.trim() },
     percentage: benefit.type === 'percentageDiscount' ? Number(benefit.percentage) : null,
     fixedAmount: benefit.type === 'fixedDiscount' ? Number(benefit.fixedAmount) : null,
+    specialPrice: benefit.type === 'specialPrice' ? Number(benefit.specialPrice) : null,
     usageLimit: benefit.usageLimitType === 'unlimited' ? null : Number(benefit.usageLimit),
     sortOrder: Number(benefit.sortOrder) || 0,
+    availableFrom: benefit.availableFrom || null,
+    availableUntil: benefit.availableUntil || null,
+    daysOfWeek: Number(benefit.daysOfWeek) || 127,
+    startTime: benefit.startTime || null,
+    endTime: benefit.endTime || null,
+    eligibleBranchIds: [...(benefit.eligibleBranchIds ?? [])],
   };
+}
+
+export const WEEK_BITS = [1, 2, 4, 8, 16, 32, 64] as const;
+
+export function dayChecked(mask: number | null | undefined, bit: number): boolean {
+  return ((mask ?? 127) & bit) === bit;
+}
+
+/** Keeps the mask inside 1–127. Clearing the last day leaves the previous mask. */
+export function toggleDay(mask: number | null | undefined, bit: number): number {
+  const current = mask ?? 127;
+  const next = current ^ bit;
+  return next >= 1 && next <= 127 ? next : current;
 }
 
 /** Form checks only; the Backend validates again. Returns errors per benefit index and field. */
@@ -103,6 +133,10 @@ export function validateBenefits(
     const amount = Number(benefit.fixedAmount);
     if (benefit.type === 'fixedDiscount' && (!Number.isFinite(amount) || amount <= 0)) {
       set(index, 'fixedAmount', i18n.t('validation.positive'));
+    }
+    const special = Number(benefit.specialPrice);
+    if (benefit.type === 'specialPrice' && (!Number.isFinite(special) || special <= 0)) {
+      set(index, 'specialPrice', i18n.t('validation.positive'));
     }
     const limit = Number(benefit.usageLimit);
     if (benefit.usageLimitType !== 'unlimited' && (!Number.isInteger(limit) || limit < 1)) {

@@ -48,6 +48,13 @@ export class PickComponent implements ControlValueAccessor {
     }
   }
 
+  /** mousedown, not click: a parent label would retarget the click to the trigger and drop the choice. */
+  pick(option: PickOption, event: MouseEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.choose(option);
+  }
+
   choose(option: PickOption): void {
     this.value = option.value;
     this.onChange(option.value);

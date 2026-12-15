@@ -8,7 +8,6 @@ import { SubscriptionsApi } from './core/api';
 import { CanDirective } from './core/can.directive';
 import { DialogService } from './core/dialog.service';
 import { subAccessGuard, subPermissionGuard } from './core/guards';
-import { I18nService } from './core/i18n.service';
 import { SubLookupsService } from './core/lookups.service';
 import { SubscriptionsHttpApi } from './core/http-api';
 import { SubscriptionsMockApi } from './core/mock/mock-api';
@@ -20,6 +19,7 @@ import { ToastService } from './core/toast.service';
 import { ActivatePageComponent } from './pages/activate/activate.component';
 import { BatchesPageComponent } from './pages/batches/batches.component';
 import { BranchesPageComponent } from './pages/branches/branches.component';
+import { CustomerHistoryComponent, CustomerHomeComponent, CustomerProfileComponent, ExplorePageComponent } from './pages/customer/customer.pages';
 import { MemberQrComponent, MyCardDetailPageComponent, MyCardsPageComponent } from './pages/my-cards/my-cards.components';
 import { CardsPageComponent } from './pages/cards/cards.component';
 import { CashiersPageComponent } from './pages/cashiers/cashiers.component';
@@ -28,7 +28,9 @@ import { CustomerDetailPageComponent, CustomersPageComponent } from './pages/cus
 import { ErrorPageComponent } from './pages/error/error-page.component';
 import { AdminOverviewComponent, CashierOverviewComponent, OverviewPageComponent } from './pages/overview/overview.components';
 import { DigitalPaymentsPageComponent, PaymentsPageComponent } from './pages/payments/payments.components';
+import { OffersPageComponent } from './pages/offers/offers.component';
 import { PlansPageComponent } from './pages/plans/plans.component';
+import { SharedGroupsPageComponent } from './pages/shared/shared.component';
 import { AuditPageComponent, PhoneReviewPageComponent, RedemptionsPageComponent, TransactionsPageComponent } from './pages/records/records.components';
 import { RenewPageComponent } from './pages/renew/renew.component';
 import { ReportsPageComponent } from './pages/reports/reports.component';
@@ -61,7 +63,7 @@ const routes: Routes = [
     component: SubShellComponent,
     canActivate: [subAccessGuard],
     children: [
-      { path: '', pathMatch: 'full', component: OverviewPageComponent, ...guarded(['overview.admin', 'overview.cashier'], 'nav.overview') },
+      { path: '', pathMatch: 'full', component: OverviewPageComponent, ...guarded(['overview.admin', 'overview.cashier', 'customer.cards'], 'nav.overview', { customerTitle: 'nav.home' }) },
       { path: 'scan', component: ScanPageComponent, ...guarded('scan.use', 'nav.scan', { cashierTitle: 'nav.scanRedeem' }) },
       { path: 'activate', component: ActivatePageComponent, ...guarded('cashier.activate', 'nav.activate') },
       { path: 'renew', component: RenewPageComponent, ...guarded('cashier.renew', 'nav.renew') },
@@ -70,6 +72,8 @@ const routes: Routes = [
       { path: 'customers', component: CustomersPageComponent, ...guarded(['customers.list', 'customers.lookup'], 'nav.customers', { cashierTitle: 'nav.lookup' }) },
       { path: 'customers/:id', component: CustomerDetailPageComponent, ...guarded('customers.list', 'nav.customers') },
       { path: 'plans', component: PlansPageComponent, ...guarded('plans.view', 'nav.plans', { cashierTitle: 'nav.availablePlans' }) },
+      { path: 'offers', component: OffersPageComponent, ...guarded('plans.manage', 'nav.offers') },
+      { path: 'shared-groups', component: SharedGroupsPageComponent, ...guarded('plans.manage', 'nav.shared') },
       { path: 'subscriptions', component: SubscriptionsPageComponent, ...guarded('subscriptions.list', 'nav.subscriptions') },
       { path: 'subscriptions/:id', component: SubscriptionDetailPageComponent, ...guarded('subscriptions.list', 'nav.subscriptions') },
       { path: 'cards', component: CardsPageComponent, ...guarded('cards.list', 'nav.cards') },
@@ -79,6 +83,9 @@ const routes: Routes = [
       { path: 'merchants', component: MerchantsPageComponent, ...guarded('merchants.view', 'nav.merchants') },
       { path: 'branches', component: BranchesPageComponent, ...guarded('branches.manage', 'nav.branches') },
       { path: 'cashiers', component: CashiersPageComponent, ...guarded('cashiers.manage', 'nav.cashiers') },
+      { path: 'explore', component: ExplorePageComponent, ...guarded('customer.cards', 'nav.explore') },
+      { path: 'history', component: CustomerHistoryComponent, ...guarded('customer.cards', 'nav.history') },
+      { path: 'profile', component: CustomerProfileComponent, ...guarded('customer.cards', 'nav.profile') },
       { path: 'my-cards', component: MyCardsPageComponent, ...guarded('customer.cards', 'nav.myCards') },
       { path: 'my-cards/:id', component: MyCardDetailPageComponent, ...guarded('customer.cards', 'nav.myCards') },
       { path: 'reports', component: ReportsPageComponent, ...guarded('reports.view', 'nav.reports') },
@@ -130,6 +137,8 @@ const routes: Routes = [
     AdminOverviewComponent,
     CashierOverviewComponent,
     PlansPageComponent,
+    OffersPageComponent,
+    SharedGroupsPageComponent,
     CardsPageComponent,
     BatchesPageComponent,
     SubscriptionsPageComponent,
@@ -147,6 +156,10 @@ const routes: Routes = [
     CashiersPageComponent,
     BranchesPageComponent,
     MyCardsPageComponent,
+    CustomerHomeComponent,
+    ExplorePageComponent,
+    CustomerHistoryComponent,
+    CustomerProfileComponent,
     MyCardDetailPageComponent,
     ReportsPageComponent,
     AuditPageComponent,
@@ -157,7 +170,6 @@ const routes: Routes = [
   providers: [
     // Swap point: replace the mock with an HTTP implementation once the Backend contract is final.
     { provide: SubscriptionsApi, useClass: environment.subscriptionMock ? SubscriptionsMockApi : SubscriptionsHttpApi },
-    I18nService,
     SubSessionService,
     SubScopeService,
     SubLookupsService,

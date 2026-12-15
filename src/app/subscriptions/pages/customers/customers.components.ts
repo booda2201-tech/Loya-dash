@@ -69,6 +69,7 @@ import { TableCol } from '../../ui/table.component';
 
         <article class="card sx-panel" *ngIf="result?.customer as customer">
           <div class="sx-panel-head"><h2>{{ customer.name }}</h2><span dir="ltr" class="sx-num">{{ customer.phone }}</span></div>
+          <p class="sx-hint">{{ 'lookup.scanForMembership' | t }}</p>
           <p class="sx-hint" *ngIf="loadingCards">{{ 'common.loading' | t }}</p>
           <div class="sx-cardlist" *ngIf="cards.length">
             <a *ngFor="let item of cards" class="sx-cardrow" [routerLink]="['/subscriptions/scan']" [queryParams]="{ q: item.card?.cardNumber }">

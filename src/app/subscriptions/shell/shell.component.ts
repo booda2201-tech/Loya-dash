@@ -97,7 +97,9 @@ export class SubShellComponent implements OnInit, OnDestroy {
     this.buildNav();
     this.readTitle();
     this.readBack();
-    this.loadReference();
+    if (!this.session.bootError) {
+      this.loadReference();
+    }
     // Scroll events fire constantly: listen outside Angular and only re-enter the zone when the state flips.
     this.zone.runOutsideAngular(() => window.addEventListener('scroll', this.onScroll, { passive: true }));
     this.onScroll();
@@ -194,6 +196,23 @@ export class SubShellComponent implements OnInit, OnDestroy {
     return group.label;
   }
 
+  retryBoot(): void {
+    this.session.bootError = null;
+    this.session.profile = null;
+    this.session.ensure().subscribe({
+      next: () => {
+        if (this.session.profile) {
+          this.scope.init(this.session.profile);
+        }
+        this.loadReference();
+      },
+      error: (error: unknown) => {
+        this.session.profile = null;
+        this.session.bootError = asApiError(error);
+      },
+    });
+  }
+
   retryReference(): void {
     this.loadReference();
   }
@@ -242,7 +261,7 @@ export class SubShellComponent implements OnInit, OnDestroy {
       node = node.firstChild;
     }
     const data = node.data;
-    this.titleKey =
-      (this.session.isCashier ? (data['cashierTitle'] as string | undefined) : undefined) ?? (data['title'] as string | undefined) ?? 'nav.overview';
+    const roleTitle = this.session.isCashier ? data['cashierTitle'] : this.session.isCustomer ? data['customerTitle'] : undefined;
+    this.titleKey = (roleTitle as string | undefined) ?? (data['title'] as string | undefined) ?? 'nav.overview';
   }
 }

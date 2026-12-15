@@ -34,13 +34,13 @@ type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'mute' | 'brand';
 
 const TONES: Record<string, Record<string, Tone>> = {
   card: { unassigned: 'mute', active: 'ok', expired: 'warn', disabled: 'mute', blocked: 'bad', replaced: 'info', revoked: 'bad' },
-  subscription: { notStarted: 'info', active: 'ok', expired: 'warn', suspended: 'warn', terminated: 'bad' },
+  subscription: { pendingPayment: 'warn', notStarted: 'info', active: 'ok', expired: 'warn', cancelled: 'mute', suspended: 'warn', terminated: 'bad' },
   plan: { active: 'ok', inactive: 'mute' },
   payment: { confirmed: 'ok', pending: 'warn' },
   operation: { activation: 'brand', renewal: 'info' },
   redemption: { completed: 'ok', cancelled: 'bad' },
   benefit: { available: 'ok', usedToday: 'info', limitReached: 'warn', unavailable: 'mute', suspended: 'warn', expired: 'mute' },
-  benefitType: { percentageDiscount: 'brand', fixedDiscount: 'info', freeQuantity: 'ok' },
+  benefitType: { percentageDiscount: 'brand', fixedDiscount: 'info', freeQuantity: 'ok', specialPrice: 'brand' },
   outcome: { redeemed: 'ok', selectionRequired: 'info', notAllowed: 'warn', info: 'mute' },
   account: { enabled: 'ok', disabled: 'mute' },
   assignment: { assigned: 'ok', unassigned: 'warn' },

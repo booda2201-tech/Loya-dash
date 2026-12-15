@@ -62,7 +62,7 @@ export function apiMessage(error: unknown, fallback: string): string {
     const text = body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     if (/cannot (get|post|put|delete)/i.test(text) || text.startsWith('DOCTYPE') || err.status === 404) {
       return err.status === 404
-        ? 'السيرفر ماعرفش المسار ده. لو لسه على localhost، لازم ng serve يشتغل بالـ proxy.'
+        ? 'السيرفر ماعرفش المسار ده.'
         : fallback;
     }
     return text;
@@ -103,15 +103,16 @@ const ROLE_NAMES: [Role, string[]][] = [
   ['customer', ['customer', 'customers', 'user', 'users', 'member']],
 ];
 
-export function mapRole(raw: unknown): Role {
+/** Recognized backend roles only. An unknown or missing role is null — never Admin. */
+export function mapRole(raw: unknown): Role | null {
   const parts = (Array.isArray(raw) ? raw : [raw])
     .map((part) => String(part ?? '').trim().toLowerCase())
     .filter((lower) => lower && !lower.includes('@') && lower.length <= 48);
   const found = ROLE_NAMES.find(([, names]) => parts.some((part) => names.includes(part)));
-  return found ? found[0] : 'user';
+  return found ? found[0] : null;
 }
 
-export function roleFromAuth(profile: Record<string, unknown>, jwt: Record<string, unknown>): Role {
+export function roleFromAuth(profile: Record<string, unknown>, jwt: Record<string, unknown>): Role | null {
   const keys = [
     'role',
     'roles',

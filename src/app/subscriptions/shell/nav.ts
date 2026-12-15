@@ -16,7 +16,11 @@ export interface SubNavItem {
 const MANAGERS: SubRole[] = ['superAdmin', 'merchant'];
 
 export const SUB_NAV: SubNavItem[] = [
+  { path: '', label: 'nav.home', icon: 'overview', exact: true, roles: ['customer'], group: 'nav.group.main' },
+  { path: 'explore', label: 'nav.explore', icon: 'store', roles: ['customer'], group: 'nav.group.main' },
   { path: 'my-cards', label: 'nav.myCards', icon: 'card', roles: ['customer'], group: 'nav.group.main' },
+  { path: 'history', label: 'nav.history', icon: 'history', roles: ['customer'], group: 'nav.group.main' },
+  { path: 'profile', label: 'nav.profile', icon: 'customers', roles: ['customer'], group: 'nav.group.main' },
 
   { path: '', label: 'nav.overview', icon: 'overview', exact: true, roles: [...MANAGERS, 'cashier'], group: 'nav.group.main' },
   { path: 'scan', label: 'nav.scan', cashierLabel: 'nav.scanRedeem', icon: 'scan', roles: [...MANAGERS, 'cashier'], group: 'nav.group.main' },
@@ -30,6 +34,8 @@ export const SUB_NAV: SubNavItem[] = [
 
   { path: 'subscriptions', label: 'nav.subscriptions', icon: 'subscriptions', roles: MANAGERS, group: 'nav.group.sales' },
   { path: 'cards', label: 'nav.cards', icon: 'card', roles: MANAGERS, group: 'nav.group.sales' },
+  { path: 'offers', label: 'nav.offers', icon: 'spark', roles: MANAGERS, group: 'nav.group.sales' },
+  { path: 'shared-groups', label: 'nav.shared', icon: 'gift', roles: MANAGERS, group: 'nav.group.sales' },
   { path: 'batches', label: 'nav.batches', icon: 'batch', roles: MANAGERS, group: 'nav.group.sales' },
   { path: 'payments', label: 'nav.payments', icon: 'payments', roles: MANAGERS, group: 'nav.group.sales' },
   { path: 'redemptions', label: 'nav.redemptions', icon: 'redeem', roles: MANAGERS, group: 'nav.group.sales' },
@@ -59,7 +65,7 @@ const MOBILE_TABS: Record<SubRole, string[]> = {
   superAdmin: ['', 'subscriptions', 'customers'],
   merchant: ['', 'subscriptions', 'customers'],
   cashier: ['', 'customers', 'transactions'],
-  customer: ['my-cards'],
+  customer: ['', 'explore', 'my-cards', 'history', 'profile'],
 };
 
 /** Path of the page behind the bar's centre button. */

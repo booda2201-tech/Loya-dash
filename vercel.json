@@ -6,10 +6,6 @@
   "outputDirectory": "dist/loya-dash",
   "rewrites": [
     {
-      "source": "/api/:path*",
-      "destination": "https://alhendalcompany-001-site8.jtempurl.com/api/:path*"
-    },
-    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

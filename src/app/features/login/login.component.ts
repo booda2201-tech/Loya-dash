@@ -1,33 +1,42 @@
-import { Component } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { apiMessage } from '../../core/api/loya';
 import { Role } from '../../core/models';
 import { AuthService } from '../../core/services/auth.service';
 import { ThemeService } from '../../core/services/theme.service';
-import { PickOption } from '../../shared/pick/pick.component';
-
+import { I18nService } from '../../subscriptions/core/i18n.service';
 @Component({
   selector: 'app-login',
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.scss'],
 })
-export class LoginComponent {
+export class LoginComponent implements OnInit {
   mode: 'login' | 'register' = 'login';
   fullName = '';
   email = '';
   phoneNumber = '';
   password = '';
-  role: Role = 'admin';
-  readonly roleOptions: PickOption[] = [
-    { value: 'admin', label: 'أدمن', hint: 'صلاحيات كاملة للوحة' },
-    { value: 'merchant', label: 'شريك', hint: 'إدارة متجر واحد' },
-  ];
+  role: Role = 'merchant';
   busy = false;
   error = '';
 
   constructor(
     readonly auth: AuthService,
     readonly theme: ThemeService,
+    readonly i18n: I18nService,
   ) {}
+
+  ngOnInit(): void {
+    this.i18n.apply();
+  }
+
+  label(key: string): string {
+    return this.i18n.t(key);
+  }
+
+  toggleLanguage(): void {
+    this.i18n.toggle();
+  }
 
   submit(): void {
     this.error = '';
@@ -44,15 +53,20 @@ export class LoginComponent {
         : this.auth.login(this.email.trim(), this.password);
 
     request.subscribe({
-      error: (err) => {
+      error: (err: unknown) => {
         this.busy = false;
-        this.error = apiMessage(
-          err,
-          this.mode === 'register'
-            ? 'تعذر إنشاء الحساب. جرب بريدًا آخر أو راجع البيانات.'
-            : 'تعذر الدخول. تأكد من البريد أو رقم الهاتف وكلمة المرور.',
-        );
+        this.error = this.failure(err);
       },
     });
+  }
+
+  private failure(err: unknown): string {
+    if (err instanceof HttpErrorResponse) {
+      return apiMessage(err, this.i18n.t(this.mode === 'register' ? 'login.registerFailed' : 'login.loginFailed'));
+    }
+    const direct = err instanceof Error ? err.message : '';
+    if (direct === 'unknown-role') return this.i18n.t('login.unknownRole');
+    if (direct && direct !== 'no-token') return direct;
+    return this.i18n.t(this.mode === 'register' ? 'login.registerFailed' : 'login.loginFailed');
   }
 }

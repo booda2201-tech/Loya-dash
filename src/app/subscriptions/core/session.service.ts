@@ -3,7 +3,7 @@ import { Observable } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/services/auth.service';
-import { SubscriptionsApi } from './api';
+import { ApiError, SubscriptionsApi } from './api';
 import { SubRole, SessionProfile } from './models';
 import { Permission, ROLE_PERMISSIONS } from './permissions';
 
@@ -13,13 +13,14 @@ export const PREVIEW_ROLES: SubRole[] = ['superAdmin', 'merchant', 'cashier', 'c
 /**
  * Who is using the module and what the UI may show.
  *
- * With the mock on, the role is a preview switch (top bar) so both dashboards can be reviewed without
- * Backend accounts. With the mock off, the dashboard login decides: `admin` is the Super Admin; the cashier
- * session will come from the Backend once its contract is final.
+ * With the mock on, the role is a preview switch. With the mock off, the role is the backend
+ * role from the token (`Admin`, `Merchant`, `Cashier`, `User`). An unrecognized role is refused.
  */
 @Injectable()
 export class SubSessionService {
   profile: SessionProfile | null = null;
+  /** Set when the session could not be loaded. The shell shows it instead of leaving the page blank. */
+  bootError: ApiError | null = null;
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -41,10 +42,13 @@ export class SubSessionService {
     if (this.auth.isMerchant) {
       return 'merchant';
     }
+    if (this.auth.isCashier) {
+      return 'cashier';
+    }
     if (this.auth.isCustomer) {
       return 'customer';
     }
-    return 'cashier';
+    return 'customer';
   }
 
   /** Platform Super Admin (sees every merchant). */
@@ -70,7 +74,10 @@ export class SubSessionService {
   }
 
   get allowed(): boolean {
-    return this.isPreview || this.auth.isLoggedIn;
+    if (this.isPreview) {
+      return true;
+    }
+    return this.auth.isLoggedIn && (this.auth.isAdmin || this.auth.isMerchant || this.auth.isCashier || this.auth.isCustomer);
   }
 
   can(...permissions: Permission[]): boolean {
@@ -79,7 +86,10 @@ export class SubSessionService {
   }
 
   load(): Observable<SessionProfile> {
-    return this.api.profile(this.role).pipe(tap((profile) => (this.profile = profile)));
+    return this.api.profile(this.role).pipe(tap((profile) => {
+      this.profile = profile;
+      this.bootError = null;
+    }));
   }
 
   ensure(): Observable<boolean> {

@@ -1,5 +1,6 @@
-import { Observable, of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import {
+  AccountProfile,
   ActivationInput,
   ActivationQuote,
   ActivationResult,
@@ -9,6 +10,8 @@ import {
   BranchInput,
   BranchRecord,
   CardBatch,
+  CatalogMerchant,
+  CatalogPlan,
   CashierAccount,
   CashierInput,
   CashierOverview,
@@ -17,8 +20,13 @@ import {
   CustomerDetail,
   CustomerLookup,
   ListQuery,
+  InventoryPlan,
   Lookups,
   MemberCard,
+  Offer,
+  OfferInput,
+  OfferStatusName,
+  OfferVersionView,
   MemberSubscription,
   OpResult,
   Page,
@@ -36,6 +44,8 @@ import {
   ReportType,
   ScanResult,
   SessionProfile,
+  UsageGroup,
+  UsageGroupInput,
   SubRole,
   SubscriptionDetail,
   SubscriptionRow,
@@ -120,7 +130,7 @@ export abstract class SubscriptionsApi {
   abstract unblockCard(cardId: string, reason: string): Observable<OpResult>;
 
   abstract batches(query: ListQuery): Observable<Page<CardBatch>>;
-  abstract generateBatch(input: { merchantId: string; planId: string; quantity: number }): Observable<CardBatch>;
+  abstract generateBatch(input: { merchantId: string; planId: string; quantity: number; idempotencyKey: string }): Observable<CardBatch>;
   abstract exportBatch(id: string, reexport: boolean): Observable<BatchExport>;
 
   abstract subscriptions(query: ListQuery): Observable<Page<SubscriptionRow>>;
@@ -154,7 +164,7 @@ export abstract class SubscriptionsApi {
 
   abstract payments(query: ListQuery): Observable<Page<Payment>>;
   abstract pendingPayments(query: ListQuery): Observable<Page<Payment>>;
-  abstract confirmPayment(id: string): Observable<OpResult>;
+  abstract confirmPayment(id: string, input?: { idempotencyKey?: string; assignment?: string; cardCode?: string; branchId?: string }): Observable<OpResult>;
 
   abstract redemptions(query: ListQuery): Observable<Page<Redemption>>;
   abstract cancelRedemption(id: string, reason: string): Observable<OpResult>;
@@ -172,6 +182,27 @@ export abstract class SubscriptionsApi {
   /** Customer app: the signed-in customer's own cards and subscriptions only. */
   abstract myCards(): Observable<MemberCard[]>;
   abstract mySubscription(id: string): Observable<MemberSubscription>;
+  myRequests(): Observable<MemberCard[]> {
+    return of([]);
+  }
+  catalogMerchants(): Observable<CatalogMerchant[]> {
+    return of([]);
+  }
+  catalogPlans(_merchantId: string): Observable<CatalogPlan[]> {
+    return of([]);
+  }
+  subscribe(_planId: string): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'طلب الاشتراك غير متاح في هذا الوضع.', 404));
+  }
+  cancelMyRequest(_id: string): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'إلغاء الطلب غير متاح في هذا الوضع.', 404));
+  }
+  account(): Observable<AccountProfile> {
+    return of({ name: '', email: '', phone: '' });
+  }
+  changePassword(_currentPassword: string, _newPassword: string): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'تغيير كلمة المرور غير متاح في هذا الوضع.', 404));
+  }
 
   abstract report(type: ReportType, query: ListQuery): Observable<ReportResult>;
   abstract audit(query: ListQuery): Observable<Page<AuditEntry>>;
@@ -181,5 +212,47 @@ export abstract class SubscriptionsApi {
   /** Preview only: card numbers that demonstrate each scan state. The real API has no such endpoint. */
   samples(): Observable<{ label: string; value: string }[]> {
     return of([]);
+  }
+
+  /** Plan stock from `GET /subscription-cards/inventory`. */
+  inventory(_query: ListQuery): Observable<InventoryPlan[]> {
+    return of([]);
+  }
+
+  /** One card's print file. Managers only. */
+  exportCard(cardId: string): Observable<BatchExport> {
+    return throwError(() => new ApiError('UNKNOWN', 'تصدير الكارت غير متاح في هذا الوضع.', 404));
+  }
+
+  offers(_query: ListQuery): Observable<Page<Offer>> {
+    return of({ items: [], total: 0 });
+  }
+
+  saveOffer(id: string | null, input: OfferInput, status: OfferStatusName | null): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'العروض غير متاحة في هذا الوضع.', 404));
+  }
+
+  setOfferStatus(id: string, action: 'publish' | 'stop' | 'reactivate'): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'العروض غير متاحة في هذا الوضع.', 404));
+  }
+
+  offerHistory(id: string): Observable<OfferVersionView[]> {
+    return of([]);
+  }
+
+  usageGroups(_query: ListQuery): Observable<Page<UsageGroup>> {
+    return of({ items: [], total: 0 });
+  }
+
+  saveUsageGroup(id: string | null, input: UsageGroupInput): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'مجموعات الاستخدام غير متاحة في هذا الوضع.', 404));
+  }
+
+  setUsageGroupActive(id: string, active: boolean): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'مجموعات الاستخدام غير متاحة في هذا الوضع.', 404));
+  }
+
+  reassignCard(cardId: string, planId: string): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'إعادة تعيين الكارت غير متاحة في هذا الوضع.', 404));
   }
 }

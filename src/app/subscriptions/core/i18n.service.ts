@@ -5,7 +5,7 @@ import { DICTIONARY } from './i18n.dict';
 const LANG_KEY = 'loya-sub-lang';
 const CAIRO = 'Africa/Cairo';
 
-@Injectable()
+@Injectable({ providedIn: 'root' })
 export class I18nService {
   lang: Lang = this.stored();
 
@@ -44,10 +44,9 @@ export class I18nService {
     document.documentElement.setAttribute('lang', this.lang);
   }
 
-  /** The rest of the dashboard is Arabic-only, so the document goes back to it on leaving the module. */
+  /** Keeps the chosen language when leaving a screen that applied it. */
   release(): void {
-    document.documentElement.setAttribute('dir', 'rtl');
-    document.documentElement.setAttribute('lang', 'ar');
+    this.apply();
   }
 
   t(key: string, params?: Record<string, string | number>): string {

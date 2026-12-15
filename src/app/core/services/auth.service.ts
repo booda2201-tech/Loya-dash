@@ -93,21 +93,10 @@ export class AuthService {
     );
   }
 
-  login(emailOrPhone: string, password: string, fallbackRole?: Role): Observable<AuthUser> {
+  login(emailOrPhone: string, password: string): Observable<AuthUser> {
     const identity = emailOrPhone.trim();
-    const phone = /^[+0-9]{8,}$/.test(identity.replace(/\s/g, ''));
-    const body: Record<string, string> = {
-      emailOrPhone: identity,
-      password,
-      userName: identity,
-    };
-    if (phone) {
-      body['phoneNumber'] = identity.replace(/\s/g, '');
-    } else {
-      body['email'] = identity;
-    }
-    return this.http.post<unknown>(`${environment.apiUrl}/Auth/login`, body).pipe(
-      switchMap((payload) => this.sessionFromAuth(payload, fallbackRole)),
+    return this.http.post<unknown>(`${environment.apiUrl}/Auth/login`, { emailOrPhone: identity, password }).pipe(
+      switchMap((payload) => this.sessionFromAuth(payload)),
       tap((user) => this.enter(user)),
     );
   }
@@ -119,7 +108,8 @@ export class AuthService {
     phoneNumber: string;
     role: Role;
   }): Observable<AuthUser> {
-    const role = input.role === 'merchant' ? 'Merchant' : 'Admin';
+    // Public registration persists Merchant or User. Admin and Cashier are not self-assigned.
+    const role = input.role === 'merchant' ? 'Merchant' : 'User';
     return this.http
       .post<unknown>(`${environment.apiUrl}/Auth/register`, {
         fullName: input.fullName,
@@ -131,16 +121,14 @@ export class AuthService {
       .pipe(
         switchMap((payload) => {
           if (extractToken(payload)) {
-            return this.sessionFromAuth(payload, input.role);
+            return this.sessionFromAuth(payload);
           }
           return this.http
             .post<unknown>(`${environment.apiUrl}/Auth/login`, {
               emailOrPhone: input.email,
               password: input.password,
-              email: input.email,
-              userName: input.email,
             })
-            .pipe(switchMap((loginPayload) => this.sessionFromAuth(loginPayload, input.role)));
+            .pipe(switchMap((loginPayload) => this.sessionFromAuth(loginPayload)));
         }),
         tap((user) => this.enter(user)),
       );
@@ -169,16 +157,20 @@ export class AuthService {
     void this.router.navigateByUrl('/login');
   }
 
-  private sessionFromAuth(payload: unknown, fallbackRole?: Role): Observable<AuthUser> {
+  private sessionFromAuth(payload: unknown): Observable<AuthUser> {
+    const denied = authFailure(payload);
+    if (denied) {
+      return throwError(() => new Error(denied));
+    }
     const token = extractToken(payload);
     if (!token) {
-      throw new Error('no-token');
+      return throwError(() => new Error('no-token'));
     }
     localStorage.setItem(TOKEN_KEY, token);
-    return this.hydrateFromToken(token, fallbackRole);
+    return this.hydrateFromToken(token);
   }
 
-  private hydrateFromToken(token: string, fallbackRole?: Role): Observable<AuthUser> {
+  private hydrateFromToken(token: string): Observable<AuthUser> {
     return this.http.get<unknown>(`${environment.apiUrl}/Auth/me`).pipe(
       map((profile) => this.fromProfile(profile, token)),
       catchError((error: HttpErrorResponse) => {
@@ -187,27 +179,13 @@ export class AuthService {
         }
         return of(this.fromProfile({}, token));
       }),
-      switchMap((user) => this.inferRole(user, fallbackRole)),
-      switchMap((user) => this.withMerchant(user)),
-    );
-  }
-
-  private inferRole(user: AuthUser, fallbackRole?: Role): Observable<AuthUser> {
-    if (user.role !== 'user') {
-      return of(user);
-    }
-    if (fallbackRole === 'admin' || fallbackRole === 'merchant') {
-      return of({ ...user, role: fallbackRole });
-    }
-    return this.http.get<unknown>(`${environment.apiUrl}/Merchants/me`).pipe(
-      map((profile) => {
-        const row = unwrapOne<ApiMerchant>(profile);
-        if (row && row.id != null && String(row.id) !== '' && String(row.id) !== '0') {
-          return { ...user, role: 'merchant' as Role, merchantId: asId(row.id) };
+      switchMap((user) => {
+        if (!user || user.role === 'user') {
+          this.clear();
+          return throwError(() => new Error('unknown-role'));
         }
-        return { ...user, role: 'admin' as Role };
+        return this.withMerchant(user);
       }),
-      catchError(() => of({ ...user, role: 'admin' as Role })),
     );
   }
 
@@ -220,11 +198,10 @@ export class AuthService {
         const row = unwrapOne<ApiMerchant>(profile);
         return { ...user, merchantId: asId(row?.id) || user.merchantId };
       }),
-      catchError(() => of(user)),
     );
   }
 
-  private fromProfile(profile: unknown, token: string): AuthUser {
+  private fromProfile(profile: unknown, token: string): AuthUser | null {
     const raw = unwrapOne<unknown>(profile);
     const source =
       raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
@@ -235,6 +212,9 @@ export class AuthService {
         : {};
     const jwt = decodeJwt(token);
     const role = roleFromAuth(bag, jwt);
+    if (!role || role === 'user') {
+      return null;
+    }
     const name = String(
       claim(bag, 'name', 'fullName', 'userName', 'displayName') ??
         claim(jwt, 'unique_name', 'name', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name') ??
@@ -276,4 +256,22 @@ export class AuthService {
   private dropLegacyStorage(): void {
     LEGACY_KEYS.forEach((key) => localStorage.removeItem(key));
   }
+}
+
+function authFailure(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') {
+    return null;
+  }
+  const row = payload as Record<string, unknown>;
+  if (row['succeeded'] !== false) {
+    return null;
+  }
+  const errors = row['errors'];
+  if (Array.isArray(errors)) {
+    const text = errors.filter((item) => typeof item === 'string' && item.trim()).join(' ');
+    if (text) {
+      return text;
+    }
+  }
+  return 'تعذر الدخول. تأكد من البريد أو رقم الهاتف وكلمة المرور.';
 }

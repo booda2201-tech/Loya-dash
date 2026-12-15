@@ -1,0 +1,574 @@
+// Customer layouts only. Admin, merchant, and cashier rules are not changed.
+// Desktop ≥1024: sidebar + header, no bottom bar, content up to 1440px.
+// Tablet 768–1023: compact top navigation, two-column content.
+// Mobile <768: bottom navigation, single column, full-width cards.
+
+body:has(.sx-shell.is-customer) {
+  background-image: none;
+}
+
+body:has(.sx-shell.is-customer)::before {
+  display: none;
+}
+
+.sx-shell.is-customer {
+  .sx-logo {
+    background: var(--ink);
+    color: var(--paper);
+    box-shadow: none;
+  }
+
+  .sx-nav-item:hover,
+  .sx-nav-item.is-active {
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    color: var(--ink);
+    box-shadow: none;
+  }
+
+  .sx-top {
+    background: var(--paper);
+    backdrop-filter: none;
+  }
+
+  .sx-main {
+    min-width: 0;
+  }
+}
+
+.cx {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  max-width: 90rem;
+  min-width: 0;
+  margin-inline: auto;
+  color: var(--ink);
+
+  h2,
+  h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 800;
+    line-height: 1.3;
+  }
+
+  p {
+    margin: 0;
+  }
+}
+
+.cx-split,
+.cx-stack,
+.cx-cards,
+.cx-list {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.cx-cards,
+.cx-split,
+.cx-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cx-hello,
+.cx-row,
+.cx-actions,
+.cx-pass-top,
+.cx-pass-meta,
+.cx-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.cx-hello,
+.cx-row {
+  justify-content: space-between;
+}
+
+.cx-hello {
+  h2 {
+    font-size: 1.6rem;
+    line-height: 1.15;
+  }
+
+  p,
+  a {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+}
+
+.cx-row a {
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.cx-member,
+.cx-plan,
+.cx-sheet,
+.cx-pass,
+.cx-alert {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  color: inherit;
+}
+
+.cx-member,
+.cx-plan {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 4.25rem;
+  padding: 0.85rem 1rem;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+
+  b,
+  small,
+  em {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  small,
+  em {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-style: normal;
+    font-weight: 650;
+  }
+
+  > span:nth-child(2),
+  > span:first-child:not(.cx-logo) {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.cx-logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  overflow: hidden;
+  border-radius: 0.7rem;
+  background: color-mix(in srgb, var(--ink) 6%, var(--paper));
+  color: var(--ink);
+  font-weight: 800;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  &.is-lg {
+    width: 3.25rem;
+    height: 3.25rem;
+  }
+}
+
+.cx-brand p {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.cx-sheet,
+.cx-pass,
+.cx-alert {
+  display: grid;
+  gap: 0.55rem;
+  align-content: start;
+  padding: 1rem 1.05rem;
+}
+
+.cx-pass {
+  border-color: color-mix(in srgb, var(--cx-accent, var(--line)) 45%, var(--line));
+
+  code {
+    font-size: 1.15rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    overflow-wrap: anywhere;
+  }
+
+  .cx-pass-top > span:nth-child(2),
+  .cx-pass-top > span:first-child:not(.cx-logo) {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+
+  small {
+    color: var(--muted);
+  }
+}
+
+.cx-pass.is-quiet {
+  opacity: 0.82;
+}
+
+.cx-cover {
+  width: 100%;
+  max-height: 11rem;
+  object-fit: cover;
+  border-radius: 0.65rem;
+}
+
+.cx-price {
+  font-size: 1.35rem;
+  font-weight: 800;
+
+  small {
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 650;
+  }
+}
+
+.cx-note,
+.cx-sheet small,
+.cx-table small,
+.cx-alert small {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.cx-alert {
+  text-decoration: none;
+}
+
+.cx-cta,
+.cx-quiet,
+.cx-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-weight: 750;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cx-cta {
+  width: 100%;
+}
+
+.cx-quiet,
+.cx-back {
+  width: auto;
+  background: transparent;
+  color: var(--ink);
+}
+
+.cx-cta[disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cx-banner {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.65rem;
+  font-size: 0.85rem;
+
+  &.is-ok {
+    background: color-mix(in srgb, var(--success) 14%, transparent);
+  }
+
+  &.is-bad {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+  }
+}
+
+.cx-avatar {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 8%, var(--paper));
+  font-weight: 800;
+}
+
+.cx-sheet dl {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+
+  div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  dt {
+    color: var(--muted);
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+}
+
+.cx-sheet label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.cx-sheet input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.cx-table {
+  display: grid;
+  gap: 0.55rem;
+
+  > div {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--line);
+  }
+}
+
+.cx-qr {
+  display: grid;
+  justify-items: center;
+  gap: 0.65rem;
+  text-align: center;
+
+  img {
+    width: min(18rem, 100%);
+    height: auto;
+    padding: 0.85rem;
+    background: #fff;
+    border-radius: 1rem;
+  }
+
+  code {
+    font-size: 1rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+}
+
+.cx-skel {
+  height: 9rem;
+  border-radius: 0.85rem;
+  background: color-mix(in srgb, var(--ink) 6%, var(--paper));
+}
+
+.cx sx-benefit-card {
+  min-width: 0;
+}
+
+// Tablet: compact horizontal navigation, two-column content, no bottom bar.
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .sx-shell.is-customer {
+    .sx-side {
+      position: sticky;
+      inset-block: auto;
+      inset-inline: 0;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      width: 100%;
+      height: auto;
+      padding: 0.4rem 1rem;
+      border-inline-end: 0;
+      border-bottom: 1px solid var(--line);
+      background: var(--paper);
+      backdrop-filter: none;
+    }
+
+    .sx-brand,
+    .sx-nav-group {
+      display: none;
+    }
+
+    .sx-side nav {
+      flex: 1;
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+      overflow: visible;
+      padding: 0;
+    }
+
+    .sx-side-foot {
+      display: flex;
+      padding: 0;
+      border: 0;
+    }
+
+    .sx-nav-item {
+      width: auto;
+      min-height: 2.75rem;
+    }
+
+    .sx-workspace,
+    .sx-workspace.is-collapsed {
+      margin-inline-start: 0;
+      padding-bottom: 1.5rem;
+    }
+
+    .sx-dock {
+      display: none;
+    }
+  }
+
+  .cx-split,
+  .cx-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cx-split > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .cx-split .cx-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+// Desktop: dedicated sidebar, header, no bottom navigation, wide grids.
+@media (min-width: 1024px) {
+  .sx-shell.is-customer {
+    .sx-side {
+      background: var(--paper);
+      backdrop-filter: none;
+    }
+
+    .sx-workspace,
+    .sx-workspace.is-collapsed {
+      margin-inline-start: var(--sidebar-width, 16.5rem);
+      padding-bottom: 2rem;
+    }
+
+    .sx-dock {
+      display: none;
+    }
+  }
+
+  .cx {
+    gap: 1.25rem;
+  }
+
+  .cx-split {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 1.25rem;
+    align-items: start;
+  }
+
+  .cx-split > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .cx-cards {
+    grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+    gap: 1rem;
+  }
+}
+
+// Mobile app: bottom navigation only, full-width cards, safe area.
+@media (max-width: 767.98px) {
+  .sx-shell.is-customer {
+    .sx-editorial-title {
+      margin-top: 0.55rem;
+      font-size: 1.35rem;
+    }
+
+    .sx-workspace,
+    .sx-workspace.is-collapsed {
+      margin-inline-start: 0;
+      padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+      overflow-x: clip;
+    }
+
+    .sx-dock {
+      inset-inline: 0;
+      bottom: 0;
+      height: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+      padding: 0.15rem 0.2rem env(safe-area-inset-bottom, 0px);
+      border: 0;
+      border-top: 1px solid var(--line);
+      border-radius: 0;
+      background: var(--paper);
+      box-shadow: none;
+      backdrop-filter: none;
+    }
+
+    .sx-tab {
+      flex: 1 1 0;
+      flex-direction: column;
+      gap: 0.05rem;
+      min-width: 0;
+      height: auto;
+      color: var(--muted);
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .sx-tab.is-active {
+      color: var(--ink);
+      background: transparent;
+    }
+
+    .sx-tab-label {
+      display: block;
+      max-width: 100%;
+      overflow: hidden;
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-overflow: ellipsis;
+      opacity: 1;
+    }
+  }
+
+  .cx-pass,
+  .cx-member,
+  .cx-plan,
+  .cx-sheet {
+    width: 100%;
+  }
+}

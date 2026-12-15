@@ -1,4 +1,6 @@
 import { Component, DestroyRef, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, debounceTime } from 'rxjs';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
@@ -163,15 +165,6 @@ export class TransactionsPageComponent implements OnInit {
 
 // ─────────────────────────────── Audit Logs (view only) ───────────────────────────────
 
-const AUDIT_FAMILIES = [
-  { id: 'all', icon: 'audit' },
-  { id: 'plans', icon: 'plans' },
-  { id: 'cards', icon: 'card' },
-  { id: 'subscriptions', icon: 'subscriptions' },
-  { id: 'money', icon: 'payments' },
-  { id: 'staff', icon: 'cashier' },
-];
-
 const AUDIT_ICON: Record<string, string> = {
   plans: 'plans',
   cards: 'card',
@@ -199,14 +192,9 @@ const AUDIT_DANGER = new Set(['terminateSubscription', 'disableCashier', 'cancel
       <div class="sx-filters">
         <label class="sx-search">
           <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'audit.search' | t" />
+          <input type="search" [(ngModel)]="customerId" (ngModelChange)="onCustomer()" [placeholder]="'audit.customerId' | t" />
         </label>
       </div>
-      <nav class="sx-pills" aria-label="family">
-        <button *ngFor="let family of families" type="button" class="sx-pill" [class.on]="list.filters['family'] === family.id" (click)="list.setFilter('family', family.id)">
-          <sx-icon [name]="family.icon"></sx-icon>{{ family.id === 'all' ? ('audit.allOperations' | t) : ('audit.family.' + family.id | t) }}
-        </button>
-      </nav>
 
       <sx-table [list]="list" [cols]="[]">
         <ng-template #card let-row>
@@ -255,8 +243,9 @@ const AUDIT_DANGER = new Set(['terminateSubscription', 'disableCashier', 'cancel
 })
 export class AuditPageComponent implements OnInit {
   readonly list: PagedList<AuditEntry>;
-  readonly families = AUDIT_FAMILIES;
   detail: AuditEntry | null = null;
+  customerId = '';
+  private readonly customerTyping = new Subject<void>();
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -266,10 +255,17 @@ export class AuditPageComponent implements OnInit {
   ) {
     this.list = new PagedList((query) => this.api.audit(query), destroyRef, scope, { merchant: true, branch: true, dates: true }, { family: 'all' });
     this.list.pageSize = 12;
+    this.customerTyping.pipe(debounceTime(320), takeUntilDestroyed(destroyRef)).subscribe(() => {
+      this.list.setFilter('customerId', this.customerId.trim());
+    });
   }
 
   ngOnInit(): void {
     this.list.start();
+  }
+
+  onCustomer(): void {
+    this.customerTyping.next();
   }
 
   iconOf(row: AuditEntry): string {
