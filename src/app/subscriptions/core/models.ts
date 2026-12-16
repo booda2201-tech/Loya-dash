@@ -483,6 +483,8 @@ export type TransactionType = 'activation' | 'paymentConfirmation' | 'renewal' |
 export interface CashierTransaction {
   id: string;
   type: TransactionType;
+  /** Present when the operation belongs to a subscription. Used to load its redemptions. */
+  subscriptionId?: string;
   branch: Loc;
   customerName: string;
   cardNumber: string;
@@ -568,6 +570,8 @@ export interface ScanResult {
   subscription: SubscriptionRow | null;
   plan: Plan | null;
   customer: Customer | null;
+  /** Membership end from a scan payload that has no nested subscription. */
+  endsAt: string;
   /** Current period benefits with their balances. */
   benefits: PeriodBenefit[];
   /** Set only after an explicit redeem confirmation. */

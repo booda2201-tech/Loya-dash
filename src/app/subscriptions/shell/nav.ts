@@ -27,7 +27,6 @@ export const SUB_NAV: SubNavItem[] = [
 
   { path: 'activate', label: 'nav.activate', icon: 'activate', roles: ['cashier'], group: 'nav.group.work' },
   { path: 'renew', label: 'nav.renew', icon: 'renew', roles: ['cashier'], group: 'nav.group.work' },
-  { path: 'digital-payments', label: 'nav.digital', icon: 'digital', roles: ['cashier'], group: 'nav.group.work' },
   { path: 'customers', label: 'nav.customers', cashierLabel: 'nav.lookup', icon: 'customers', roles: [...MANAGERS, 'cashier'], group: 'nav.group.work' },
   { path: 'plans', label: 'nav.plans', cashierLabel: 'nav.availablePlans', icon: 'plans', roles: [...MANAGERS, 'cashier'], group: 'nav.group.work' },
   { path: 'transactions', label: 'nav.transactions', icon: 'history', roles: ['cashier'], group: 'nav.group.work' },

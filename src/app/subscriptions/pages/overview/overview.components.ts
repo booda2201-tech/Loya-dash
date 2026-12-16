@@ -353,11 +353,6 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
               <div><strong>{{ 'nav.renew' | t }}</strong>
               <small>{{ 'quick.renew' | t }}</small></div>
             </a>
-            <a class="sx-quick-item card" routerLink="/subscriptions/digital-payments">
-              <span class="sx-quick-icon"><sx-icon name="digital"></sx-icon></span>
-              <div><strong>{{ 'nav.digital' | t }}</strong>
-              <small>{{ 'quick.digital' | t }}</small></div>
-            </a>
             <a class="sx-quick-item card" routerLink="/subscriptions/customers">
               <span class="sx-quick-icon"><sx-icon name="customers"></sx-icon></span>
               <div><strong>{{ 'nav.lookup' | t }}</strong>

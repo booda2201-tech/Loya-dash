@@ -661,6 +661,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         subscription: null,
         plan: null,
         customer: null,
+        endsAt: '',
         benefits: [],
         redemption: null,
         redeemedBenefit: null,
@@ -714,6 +715,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       subscription: live ? this.subRow(live) : null,
       plan: this.planView(this.planRec(card.planId)),
       customer: live ? this.customerView(this.cust(live.customerId)) : null,
+      endsAt: live ? this.endOf(live) : '',
       benefits: live ? this.benefitsOf(live) : [],
       redemption: null,
       redeemedBenefit: null,
@@ -1743,6 +1745,10 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       this.adminOnly();
       return this.payments_(query, false);
     });
+  }
+
+  override merchantSubscriptions(_status: number): Observable<SubscriptionRow[]> {
+    return of([]);
   }
 
   override pendingPayments(query: ListQuery): Observable<Page<Payment>> {

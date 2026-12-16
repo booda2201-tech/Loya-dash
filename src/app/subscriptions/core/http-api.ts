@@ -995,6 +995,12 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     );
   }
 
+  /** One status of this merchant's subscriptions. 1 pending, 2 active, 3 expired. */
+  merchantSubscriptions(status: number): Observable<SubscriptionRow[]> {
+    const params = this.merchantParams().set('status', String(status));
+    return this.get<unknown>('/user-subscriptions/merchant/pending', params).pipe(map((body) => list(body).map(subscription)));
+  }
+
   confirmPayment(paymentId: string, input?: { idempotencyKey?: string; assignment?: string; cardCode?: string; branchId?: string }): Observable<OpResult> {
     const assignment = input?.assignment === 'Physical' ? 'Physical' : 'Digital';
     return this.post(`/user-subscriptions/${paymentId}/confirm`, {
@@ -1054,7 +1060,10 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   cashierOperations(cashierId: string, query: ListQuery): Observable<Page<CashierTransaction>> {
-    return this.get<unknown>(`/cashiers/${cashierId}/operations`, this.pageParams(query)).pipe(map((body) => page(body, transaction)));
+    return this.get<unknown>(`/cashiers/${cashierId}/operations`, this.operationParams(query)).pipe(
+      map((body) => page(body, transaction)),
+      switchMap((result) => this.withRedemptions(result)),
+    );
   }
 
   // ───────────────────────────── branches ─────────────────────────────
@@ -1338,7 +1347,62 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   myTransactions(query: ListQuery): Observable<Page<CashierTransaction>> {
-    return this.get<unknown>('/cashier/operations', this.pageParams(query)).pipe(map((body) => page(body, transaction)));
+    return this.get<unknown>('/cashier/operations', this.operationParams(query)).pipe(
+      map((body) => page(body, transaction)),
+      switchMap((result) => this.withRedemptions(result)),
+    );
+  }
+
+  /**
+   * A cashier operation row has no benefit name and no customer. Details list each redemption on its
+   * own, the same way the merchant redemptions table does, and the subscription list has the name.
+   * Each redemption row keeps the one gift recorded at that time. Other operation types stay blank.
+   */
+  private withRedemptions(result: Page<CashierTransaction>): Observable<Page<CashierTransaction>> {
+    const ids = [...new Set(result.items.map((item) => item.subscriptionId).filter((value): value is string => !!value))];
+    const gifts$ = ids.length
+      ? forkJoin(
+          ids.map((subId) =>
+            this.get<unknown>(`/user-subscriptions/${subId}/details`).pipe(
+              map((body) => {
+                const row = one(body);
+                return { subId, gifts: giftRecords(list(row['redemptions'])), amount: numberOrNull(row, 'paidPrice', 'price') };
+              }),
+              catchError(() => of({ subId, gifts: [] as GiftRecord[], amount: null as number | null })),
+            ),
+          ),
+        )
+      : of([] as { subId: string; gifts: GiftRecord[]; amount: number | null }[]);
+    const names$ = forkJoin([1, 2, 3, 4, 5].map((status) => this.merchantSubscriptions(status).pipe(catchError(() => of([] as SubscriptionRow[]))))).pipe(
+      map((groups) => {
+        const names = new Map<string, string>();
+        groups.flat().forEach((row) => {
+          if (row.id && row.customerName.trim()) names.set(row.id, row.customerName.trim());
+        });
+        return names;
+      }),
+    );
+    return forkJoin({ groups: gifts$, names: names$ }).pipe(
+      map(({ groups, names }) => {
+        const byId = new Map(groups.map((group) => [group.subId, group]));
+        const used = new Map<string, Set<number>>();
+        return {
+          ...result,
+          items: result.items.map((item) => {
+            const info = item.subscriptionId ? byId.get(item.subscriptionId) : undefined;
+            const customerName = item.customerName.trim() || (item.subscriptionId ? names.get(item.subscriptionId) ?? '' : '');
+            const amount = item.amount ?? (item.type === 'redemption' ? null : info?.amount ?? null);
+            if (item.type !== 'redemption' || !info) {
+              return { ...item, customerName, amount };
+            }
+            const taken = used.get(item.subscriptionId!) ?? new Set<number>();
+            used.set(item.subscriptionId!, taken);
+            const benefit = takeGift(info.gifts, taken, item.at);
+            return { ...item, customerName, amount, ...(benefit ? { benefit } : {}) };
+          }),
+        };
+      }),
+    );
   }
 
   // ───────────────────────────── plumbing ─────────────────────────────
@@ -1427,6 +1491,17 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     if (!this.auth.isAdmin) return new HttpParams();
     const merchantId = explicit && explicit !== 'all' ? num(explicit) : this.merchant();
     return merchantId === undefined ? new HttpParams() : new HttpParams().set('merchantId', merchantId);
+  }
+
+  /**
+   * The operations list compares `CreatedAt` with a clock time. A date alone is midnight, so the
+   * selected end day was dropped. The end of that day is included, matching the merchant report.
+   */
+  private operationParams(query: Partial<ListQuery>): HttpParams {
+    let params = this.pageParams(query);
+    if (query.from) params = params.set('from', `${query.from}T00:00:00`);
+    if (query.to) params = params.set('to', `${query.to}T23:59:59`);
+    return params;
   }
 
   private pageParams(query: Partial<ListQuery>): HttpParams {
@@ -2565,16 +2640,16 @@ function subscription(row: Rec): SubscriptionRow {
     id: id(row, 'id', 'userSubscriptionId', 'subscriptionId'),
     planId: id(row, 'subscriptionPlanId', 'planId'),
     customerId: id(row, 'customerId', 'userId'),
-    customerName: text(row, 'customerName', 'fullName'),
+    customerName: text(row, 'customerName', 'userFullName', 'fullName'),
     phone: text(row, 'phoneNumber', 'phone'),
     merchantId: id(row, 'merchantId'),
-    merchant: loc(row, 'merchant', 'merchantName'),
+    merchant: loc(row, 'merchant', 'merchantName', 'businessName'),
     plan: loc(row, 'plan', 'planName'),
-    planStatus: bool(row, 'planActive', 'isPlanActive', true) ? 'active' : 'inactive',
+    planStatus: row['planIsActive'] === false || row['planActive'] === false || row['isPlanActive'] === false ? 'inactive' : 'active',
     cardNumber: text(row, 'cardNumber', 'code'),
     cardStatus: cardStatusName(row) as CardStatus,
-    startDate: text(row, 'startDate'),
-    endDate: text(row, 'endDate'),
+    startDate: text(row, 'startDate', 'startsAt'),
+    endDate: text(row, 'endDate', 'endsAt'),
     remainingDays: number(row, 'remainingDays'),
     paidAmount: number(row, 'paidAmount', 'amount', 'price'),
     status: subscriptionStatusOf(row),
@@ -2856,12 +2931,52 @@ function transactionType(row: Rec): TransactionType {
   return 'redemption';
 }
 
+interface GiftRecord {
+  at: number;
+  benefit: Loc;
+}
+
+/** One row per redemption, same as the merchant table. Cancelled gifts are left out. */
+function giftRecords(rows: Rec[]): GiftRecord[] {
+  return rows
+    .filter((row) => !bool(row, 'isCancelled', 'cancelled', false))
+    .map((row) => {
+      const benefit = loc(row, 'benefitName');
+      if (!benefit.ar && !benefit.en) return null;
+      const at = Date.parse(text(row, 'redeemedAt', 'createdAt'));
+      return { at: Number.isNaN(at) ? 0 : at, benefit };
+    })
+    .filter((row): row is GiftRecord => !!row)
+    .sort((a, b) => a.at - b.at);
+}
+
+/** The unused gift recorded at the same moment as this operation. A distant gift is left for its own row. */
+function takeGift(gifts: GiftRecord[], used: Set<number>, atIso: string): Loc | null {
+  const at = Date.parse(atIso);
+  if (Number.isNaN(at)) return null;
+  let best = -1;
+  let bestDelta = Number.POSITIVE_INFINITY;
+  gifts.forEach((gift, index) => {
+    if (used.has(index) || gift.at === 0) return;
+    const delta = Math.abs(gift.at - at);
+    if (delta < bestDelta) {
+      bestDelta = delta;
+      best = index;
+    }
+  });
+  // Same redemption is written twice within a few seconds. Anything further belongs to another row.
+  if (best < 0 || bestDelta > 2 * 60 * 1000) return null;
+  used.add(best);
+  return gifts[best].benefit;
+}
+
 function transaction(row: Rec): CashierTransaction {
   const type = transactionType(row);
   const hasBenefit = !!(text(row, 'benefitName', 'benefitNameAr', 'benefitNameEn') || obj(row['benefit']));
   return {
     id: id(row, 'operationId', 'id'),
     type,
+    subscriptionId: id(row, 'subscriptionId', 'userSubscriptionId') || undefined,
     branch: text(row, 'branchNameAr') ? { ar: text(row, 'branchNameAr'), en: text(row, 'branchNameEn', 'branchNameAr') } : loc(row, 'branch', 'branchName'),
     customerName: text(row, 'customerName', 'fullName'),
     cardNumber: text(row, 'cardNumber', 'code'),
@@ -2945,6 +3060,7 @@ function scanResult(row: Rec, query: string, readOnly: boolean): ScanResult {
   const redeemedRow = obj(row['redeemedBenefit']) ?? (redemptionRow ? obj(row['benefit']) : null);
   const benefits = [
     ...list(row['benefits'] ?? row['availableBenefits'] ?? row['periodBenefits']),
+    ...list(row['guaranteedBenefits']),
     ...list(row['dynamicOffers']),
   ].map((benefit) => periodBenefit(benefit, true));
   const selection =
@@ -2973,6 +3089,7 @@ function scanResult(row: Rec, query: string, readOnly: boolean): ScanResult {
     subscription: sub,
     plan: planSource ? plan(planSource) : text(row, 'planName', 'planNameAr') ? plan({ ...row, id: id(row, 'subscriptionPlanId', 'planId'), name: row['planName'], nameAr: row['planNameAr'], nameEn: row['planNameEn'] }) : null,
     customer: obj(row['customer']) ? customer(obj(row['customer']) as Rec) : text(row, 'fullName', 'customerName') ? customer(row) : null,
+    endsAt: text(row, 'endsAt', 'endDate'),
     benefits,
     redemption: redemptionRow ? redemption(redemptionRow) : null,
     redeemedBenefit: redeemedRow ? periodBenefit(redeemedRow, false) : null,

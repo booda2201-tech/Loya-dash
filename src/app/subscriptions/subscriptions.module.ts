@@ -27,7 +27,7 @@ import { MerchantsPageComponent } from './pages/merchants/merchants.component';
 import { CustomerDetailPageComponent, CustomersPageComponent } from './pages/customers/customers.components';
 import { ErrorPageComponent } from './pages/error/error-page.component';
 import { AdminOverviewComponent, CashierOverviewComponent, OverviewPageComponent } from './pages/overview/overview.components';
-import { DigitalPaymentsPageComponent, PaymentsPageComponent } from './pages/payments/payments.components';
+import { PaymentsPageComponent } from './pages/payments/payments.components';
 import { OffersPageComponent } from './pages/offers/offers.component';
 import { PlansPageComponent } from './pages/plans/plans.component';
 import { SharedGroupsPageComponent } from './pages/shared/shared.component';
@@ -67,7 +67,6 @@ const routes: Routes = [
       { path: 'scan', component: ScanPageComponent, ...guarded('scan.use', 'nav.scan', { cashierTitle: 'nav.scanRedeem' }) },
       { path: 'activate', component: ActivatePageComponent, ...guarded('cashier.activate', 'nav.activate') },
       { path: 'renew', component: RenewPageComponent, ...guarded('cashier.renew', 'nav.renew') },
-      { path: 'digital-payments', component: DigitalPaymentsPageComponent, ...guarded('cashier.digital', 'nav.digital') },
       { path: 'transactions', component: TransactionsPageComponent, ...guarded('cashier.transactions', 'nav.transactions') },
       { path: 'customers', component: CustomersPageComponent, ...guarded(['customers.list', 'customers.lookup'], 'nav.customers', { cashierTitle: 'nav.lookup' }) },
       { path: 'customers/:id', component: CustomerDetailPageComponent, ...guarded('customers.list', 'nav.customers') },
@@ -149,7 +148,6 @@ const routes: Routes = [
     ActivatePageComponent,
     RenewPageComponent,
     PaymentsPageComponent,
-    DigitalPaymentsPageComponent,
     RedemptionsPageComponent,
     TransactionsPageComponent,
     MerchantsPageComponent,

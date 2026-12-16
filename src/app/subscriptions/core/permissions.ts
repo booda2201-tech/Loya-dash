@@ -99,7 +99,6 @@ export const ROLE_PERMISSIONS: Record<SubRole, Permission[]> = {
     'payments.confirm',
     'cashier.activate',
     'cashier.renew',
-    'cashier.digital',
     'cashier.transactions',
   ],
 };

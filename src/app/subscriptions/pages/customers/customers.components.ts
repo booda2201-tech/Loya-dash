@@ -1,9 +1,11 @@
 import { Component, DestroyRef, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { SubscriptionsApi, ApiError, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
 import { Loader } from '../../core/loader';
-import { Customer, CustomerDetail, CustomerLookup, ScanResult } from '../../core/models';
+import { Customer, CustomerDetail, CustomerLookup, ScanResult, SubscriptionRow } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { SubSessionService } from '../../core/session.service';
@@ -52,6 +54,38 @@ import { TableCol } from '../../ui/table.component';
       <!-- Cashier: lookup by phone only -->
       <ng-container *appCan="'customers.lookup'">
         <sx-head [title]="'lookup.title' | t" [subtitle]="'lookup.subtitle' | t" icon="customers"></sx-head>
+        <section class="card sx-panel">
+          <div class="sx-panel-head"><h2>{{ 'customers.known' | t }}</h2></div>
+          <p class="sx-hint">{{ 'customers.knownHint' | t }}</p>
+          <label class="sx-search">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="directoryQuery" name="directory" [placeholder]="'customers.filterName' | t" />
+          </label>
+          <sx-state *ngIf="directoryLoading" [compact]="true" code="EMPTY" [message]="'common.loading' | t"></sx-state>
+          <sx-state *ngIf="directoryError as err" [code]="err.code" [message]="err.message" [retryable]="err.code === 'NETWORK' || err.code === 'UNKNOWN'" (retry)="loadDirectory()"></sx-state>
+          <div class="sx-scroll" *ngIf="!directoryLoading && directoryRows.length">
+            <table class="sx-table">
+              <thead>
+                <tr>
+                  <th>{{ 'common.name' | t }}</th>
+                  <th>{{ 'common.plan' | t }}</th>
+                  <th>{{ 'common.status' | t }}</th>
+                  <th>{{ 'subs.end' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let row of directoryRows">
+                  <td>{{ row.customerName || '—' }}</td>
+                  <td>{{ row.plan | loc }}</td>
+                  <td><sx-badge kind="subscription" [value]="row.status"></sx-badge></td>
+                  <td>{{ row.endDate | sdate }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <sx-state *ngIf="!directoryLoading && !directoryError && !directoryRows.length" [compact]="true" code="EMPTY"></sx-state>
+        </section>
+
         <form class="sx-finder card" (ngSubmit)="lookup()" novalidate>
           <label class="sx-field">
             <span>{{ 'lookup.phone' | t }}</span>
@@ -91,6 +125,11 @@ export class CustomersPageComponent implements OnInit {
   readonly list: PagedList<Customer>;
   cols: TableCol[] = [];
 
+  directory: SubscriptionRow[] = [];
+  directoryQuery = '';
+  directoryLoading = false;
+  directoryError: ApiError | null = null;
+
   phone = '';
   searching = false;
   loadingCards = false;
@@ -119,10 +158,48 @@ export class CustomersPageComponent implements OnInit {
       { key: 'cards', label: t('customers.cards'), align: 'end', hide: 'md' },
       { key: 'created', label: t('common.created'), hide: 'lg' },
     ];
-    // Only Super Admin lists customers; for a cashier the page starts empty and waits for a phone number.
     if (this.session.can('customers.list')) {
       this.list.start();
+    } else if (this.session.can('customers.lookup')) {
+      this.loadDirectory();
     }
+  }
+
+  get directoryRows(): SubscriptionRow[] {
+    const query = this.directoryQuery.trim().toLowerCase();
+    if (!query) {
+      return this.directory;
+    }
+    return this.directory.filter((row) => `${row.customerName} ${row.plan.ar} ${row.plan.en}`.toLowerCase().includes(query));
+  }
+
+  /** Pending, active, and expired subscriptions for this cashier's merchant. Phone is not in this payload. */
+  loadDirectory(): void {
+    this.directoryLoading = true;
+    this.directoryError = null;
+    forkJoin(
+      [1, 2, 3].map((status) =>
+        this.api.merchantSubscriptions(status).pipe(
+          catchError((error: unknown) => of({ failed: asApiError(error), rows: [] as SubscriptionRow[] })),
+        ),
+      ),
+    ).subscribe((groups) => {
+      this.directoryLoading = false;
+      const failures = groups.filter((group): group is { failed: ApiError; rows: SubscriptionRow[] } => !Array.isArray(group));
+      const rows = groups.flatMap((group) => (Array.isArray(group) ? group : group.rows));
+      if (!rows.length && failures.length) {
+        this.directoryError = failures[0].failed;
+        return;
+      }
+      const seen = new Set<string>();
+      this.directory = rows.filter((row) => {
+        if (!row.id || seen.has(row.id)) {
+          return false;
+        }
+        seen.add(row.id);
+        return true;
+      });
+    });
   }
 
   open(row: Customer): void {

@@ -22,6 +22,7 @@
     "@angular/router": "^16.2.12",
     "@fontsource/tajawal": "^5.3.0",
     "gsap": "^3.12.7",
+    "jsqr": "^1.4.0",
     "qrcode": "^1.5.4",
     "rxjs": "~7.8.1",
     "tslib": "^2.6.2",

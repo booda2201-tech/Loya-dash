@@ -164,6 +164,8 @@ export abstract class SubscriptionsApi {
 
   abstract payments(query: ListQuery): Observable<Page<Payment>>;
   abstract pendingPayments(query: ListQuery): Observable<Page<Payment>>;
+  /** Subscriptions of the signed-in merchant. Status is the backend UserSubscriptionStatus number. */
+  abstract merchantSubscriptions(status: number): Observable<SubscriptionRow[]>;
   abstract confirmPayment(id: string, input?: { idempotencyKey?: string; assignment?: string; cardCode?: string; branchId?: string }): Observable<OpResult>;
 
   abstract redemptions(query: ListQuery): Observable<Page<Redemption>>;
