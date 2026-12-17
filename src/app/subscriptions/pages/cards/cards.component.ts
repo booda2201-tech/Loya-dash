@@ -2,11 +2,13 @@ import { Component, DestroyRef, OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi, asApiError } from '../../core/api';
+import { DialogService } from '../../core/dialog.service';
 import { ActionDef, ActionId, SubActionRunner } from '../../core/actions';
 import { MenuAction } from '../../ui/menu.component';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
-import { CardStatus, InventoryPlan, PhysicalCard } from '../../core/models';
+import { BatchExport, CardStatus, InventoryPlan, PhysicalCard } from '../../core/models';
+import { exportFormats } from '../batches/batches.component';
 import { ToastService } from '../../core/toast.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -31,26 +33,54 @@ const STATUSES: CardStatus[] = ['unassigned', 'active', 'expired', 'disabled', '
         <div class="sx-field is-inline"><app-pick [options]="stockOptions" [ngModel]="stockFilter" (ngModelChange)="setStock($event)" [placeholder]="'cards.stockFilter' | t"></app-pick></div>
       </div></div>
 
-      <section class="sx-grid" *ngIf="stock.length">
-        <article class="card sx-panel" *ngFor="let plan of stock">
-          <div class="sx-panel-head">
-            <h2>{{ plan.name | loc }}</h2>
-            <b>{{ ('cards.stock.' + (plan.stockStatus || 'InStock')) | t }}</b>
-          </div>
-          <dl class="sx-kv is-grid">
-            <div><dt>{{ 'cards.availableCount' | t }}</dt><dd>{{ plan.availableCards | snum }}</dd></div>
-            <div><dt>{{ 'cards.digitalAssigned' | t }}</dt><dd>{{ plan.assignedDigital | snum }}</dd></div>
-            <div><dt>{{ 'cards.physicalAssigned' | t }}</dt><dd>{{ plan.assignedPhysical | snum }}</dd></div>
-            <div><dt>{{ 'cards.pendingDemand' | t }}</dt><dd>{{ plan.pendingRequests | snum }}</dd></div>
-            <div *ngIf="plan.pendingWithoutStock"><dt>{{ 'cards.pendingShort' | t }}</dt><dd>{{ plan.pendingWithoutStock | snum }}</dd></div>
-            <div><dt>{{ 'plans.lowStock' | t }}</dt><dd>{{ plan.lowStockThreshold | snum }}</dd></div>
-          </dl>
-        </article>
+      <section class="sx-table-card card" *ngIf="stock.length">
+        <div class="sx-scroll">
+          <table class="sx-table">
+            <thead>
+              <tr>
+                <th>{{ 'common.plan' | t }}</th>
+                <th>{{ 'common.status' | t }}</th>
+                <th>{{ 'cards.availableCount' | t }}</th>
+                <th>{{ 'cards.digitalAssigned' | t }}</th>
+                <th>{{ 'cards.physicalAssigned' | t }}</th>
+                <th>{{ 'cards.pendingDemand' | t }}</th>
+                <th>{{ 'plans.lowStock' | t }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let plan of stock">
+                <td>{{ plan.name | loc }}</td>
+                <td>{{ ('cards.stock.' + (plan.stockStatus || 'InStock')) | t }}</td>
+                <td>{{ plan.availableCards | snum }}</td>
+                <td>{{ plan.assignedDigital | snum }}</td>
+                <td>{{ plan.assignedPhysical | snum }}</td>
+                <td>{{ plan.pendingRequests | snum }}<small class="sx-sub" *ngIf="plan.pendingWithoutStock">{{ 'cards.pendingShort' | t }}: {{ plan.pendingWithoutStock | snum }}</small></td>
+                <td>{{ plan.lowStockThreshold | snum }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'cards.secretNote' | t }}</span></div>
 
-      <sx-table [list]="list" [cols]="cols">
+      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)">
+        <ng-template #cell let-row let-col="col">
+          <ng-container [ngSwitch]="col.key">
+            <span *ngSwitchCase="'number'" dir="ltr">{{ row.cardNumber || '—' }}</span>
+            <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
+            <span *ngSwitchCase="'customer'">{{ row.customerName || (row.customerId || row.subscriptionId ? '—' : ('cards.noCustomer' | t)) }}</span>
+            <sx-badge *ngSwitchCase="'status'" kind="card" [value]="row.status"></sx-badge>
+            <ng-container *ngSwitchCase="'dates'">
+              <ng-container *ngIf="row.activationDate || row.expirationDate; else noDates">{{ row.activationDate | sdate }} – {{ row.expirationDate | sdate }}</ng-container>
+              <ng-template #noDates>—</ng-template>
+            </ng-container>
+          </ng-container>
+        </ng-template>
+        <ng-template #actions let-row>
+          <button type="button" class="btn btn-icon" [attr.aria-label]="'common.view' | t" (click)="open(row)"><sx-icon name="eye"></sx-icon></button>
+          <sx-menu [actions]="row.flags | actions: 'card'" (pick)="run($event, row)"></sx-menu>
+        </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec is-click has-menu" tabindex="0" (click)="open(row)" (keydown.enter)="open(row)">
             <div class="sx-plastic" [class.is-quiet]="isQuiet(row)">
@@ -62,8 +92,9 @@ const STATUSES: CardStatus[] = ['unassigned', 'active', 'expired', 'disabled', '
             </div>
             <div class="sx-rec-top">
               <div class="sx-rec-title">
-                <b *ngIf="row.customerName; else free">{{ row.customerName }}</b>
-                <ng-template #free><b class="sx-muted">{{ 'cards.noCustomer' | t }}</b></ng-template>
+                <b *ngIf="row.customerName">{{ row.customerName }}</b>
+                <b *ngIf="!row.customerName && (row.customerId || row.subscriptionId)" class="sx-muted">—</b>
+                <b *ngIf="!row.customerName && !row.customerId && !row.subscriptionId" class="sx-muted">{{ 'cards.noCustomer' | t }}</b>
                 <small>{{ row.merchant | loc }}</small>
               </div>
               <sx-badge class="sx-rec-end" kind="card" [value]="row.status"></sx-badge>
@@ -73,7 +104,7 @@ const STATUSES: CardStatus[] = ['unassigned', 'active', 'expired', 'disabled', '
               <div><dt>{{ 'cards.batch' | t }}</dt><dd><code class="sx-code">{{ row.batchCode }}</code></dd></div>
               <div>
                 <dt>{{ 'cards.validity' | t }}</dt>
-                <dd *ngIf="row.activationDate; else none">{{ row.activationDate | sdate }} – {{ row.expirationDate | sdate }}</dd>
+                <dd *ngIf="row.activationDate || row.expirationDate; else none">{{ row.activationDate | sdate }} – {{ row.expirationDate | sdate }}</dd>
                 <ng-template #none><dd class="sx-muted">—</dd></ng-template>
               </div>
             </dl>
@@ -150,6 +181,7 @@ export class CardsPageComponent implements OnInit {
 
   constructor(
     private readonly api: SubscriptionsApi,
+    private readonly dialog: DialogService,
     private readonly runner: SubActionRunner,
     private readonly lookups: SubLookupsService,
     private readonly scope: SubScopeService,
@@ -229,19 +261,24 @@ export class CardsPageComponent implements OnInit {
     });
   }
 
-  download(card: PhysicalCard): void {
-    this.api.exportCard(card.id).subscribe({
-      next: (file) => {
-        const blob = new Blob([file.content], { type: 'text/csv' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = file.fileName;
-        link.click();
-        URL.revokeObjectURL(url);
-      },
-      error: (error: unknown) => this.toast.error(asApiError(error).message),
+  async download(card: PhysicalCard): Promise<void> {
+    const file = await this.dialog.confirm<BatchExport>({
+      title: this.i18n.t('cards.export'),
+      details: [{ label: this.i18n.t('common.cardNumber'), value: card.cardNumber }],
+      reason: 'none',
+      fields: [{ key: 'format', label: this.i18n.t('batches.format'), type: 'pick', options: exportFormats(), value: 'png', required: true }],
+      confirmLabel: this.i18n.t('cards.export'),
+      run: (values) => this.api.exportCard(card.id, values['format'] || 'png'),
     });
+    if (!file) return;
+    const blob = file.blob ?? new Blob([file.content], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.fileName;
+    link.click();
+    URL.revokeObjectURL(url);
+    this.toast.success(this.i18n.t('toast.fileExported'));
   }
 
   async run(action: MenuAction | ActionDef, card: PhysicalCard): Promise<void> {

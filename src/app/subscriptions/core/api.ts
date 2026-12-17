@@ -131,7 +131,7 @@ export abstract class SubscriptionsApi {
 
   abstract batches(query: ListQuery): Observable<Page<CardBatch>>;
   abstract generateBatch(input: { merchantId: string; planId: string; quantity: number; idempotencyKey: string }): Observable<CardBatch>;
-  abstract exportBatch(id: string, reexport: boolean): Observable<BatchExport>;
+  abstract exportBatch(id: string, format: string): Observable<BatchExport>;
 
   abstract subscriptions(query: ListQuery): Observable<Page<SubscriptionRow>>;
   abstract subscription(id: string): Observable<SubscriptionDetail>;
@@ -180,6 +180,12 @@ export abstract class SubscriptionsApi {
 
   abstract branches(query: ListQuery): Observable<Page<BranchRecord>>;
   abstract saveBranch(id: string | null, input: BranchInput): Observable<OpResult>;
+  deleteBranch(_id: string): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'حذف الفرع غير متاح في هذا الوضع.', 404));
+  }
+  cancelPending(_id: string, _reason: string): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'إلغاء الطلب المعلق غير متاح في هذا الوضع.', 404));
+  }
 
   /** Customer app: the signed-in customer's own cards and subscriptions only. */
   abstract myCards(): Observable<MemberCard[]>;
@@ -222,7 +228,7 @@ export abstract class SubscriptionsApi {
   }
 
   /** One card's print file. Managers only. */
-  exportCard(cardId: string): Observable<BatchExport> {
+  exportCard(cardId: string, _format = 'png'): Observable<BatchExport> {
     return throwError(() => new ApiError('UNKNOWN', 'تصدير الكارت غير متاح في هذا الوضع.', 404));
   }
 

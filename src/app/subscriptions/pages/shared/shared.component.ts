@@ -40,35 +40,45 @@ const SHARED_LIMITS = USAGE_LIMIT_TYPES.filter((value) => value !== 'unlimited')
       <p class="sx-hint">{{ 'shared.rules' | t }}</p>
       <sx-state *ngIf="list.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="list.reload()"></sx-state>
       <sx-state *ngIf="list.empty" code="EMPTY"></sx-state>
-      <div class="sx-grid" *ngIf="!list.error && list.items.length">
-        <article class="card sx-panel" *ngFor="let group of list.items">
-          <div class="sx-panel-head">
-            <h2>{{ group.name | loc }}</h2>
-            <sx-badge kind="plan" [value]="group.active ? 'active' : 'inactive'"></sx-badge>
-          </div>
-          <p *ngIf="group.description.ar || group.description.en">{{ group.description | loc }}</p>
-          <p><b>{{ 'shared.allowance' | t }}:</b> {{ ('benefit.limitType.' + group.usageLimitType) | t }} · {{ group.usageLimit | snum }}</p>
-          <ul class="sx-messages">
-            <li *ngFor="let member of group.members">
-              <span>{{ member.nameAr || ('shared.member' | t) }}</span>
-              <small>{{ (member.offerId ? 'benefit.source.offer' : 'benefit.source.guaranteed') | t }}</small>
-            </li>
-          </ul>
-          <p class="sx-hint" *ngIf="!group.members.length">{{ 'shared.noMembers' | t }}</p>
-          <footer class="sx-rec-foot">
-            <button type="button" class="btn btn-ghost" (click)="open(group)">{{ 'common.edit' | t }}</button>
-            <button type="button" class="btn btn-ghost" (click)="toggle(group)">{{ (group.active ? 'plans.deactivate' : 'plans.activate') | t }}</button>
-          </footer>
-        </article>
+      <div class="sx-table-card card" *ngIf="!list.error && list.items.length">
+        <div class="sx-scroll">
+          <table class="sx-table">
+            <thead>
+              <tr>
+                <th>{{ 'common.name' | t }}</th>
+                <th>{{ 'common.status' | t }}</th>
+                <th>{{ 'shared.allowance' | t }}</th>
+                <th>{{ 'shared.member' | t }}</th>
+                <th class="col-actions">{{ 'common.actions' | t }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let group of list.items">
+                <td><strong>{{ group.name | loc }}</strong></td>
+                <td><sx-badge kind="plan" [value]="group.active ? 'active' : 'inactive'"></sx-badge></td>
+                <td>{{ ('benefit.limitType.' + group.usageLimitType) | t }} · {{ group.usageLimit | snum }}</td>
+                <td>{{ group.members.length ? (group.members.length | snum) : ('shared.noMembers' | t) }}</td>
+                <td class="col-actions">
+                  <button type="button" class="btn btn-ghost" (click)="open(group)">{{ 'common.edit' | t }}</button>
+                  <button type="button" class="btn btn-ghost" (click)="toggle(group)">{{ (group.active ? 'plans.deactivate' : 'plans.activate') | t }}</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <sx-modal [open]="!!form" [title]="(form?.id ? 'shared.edit' : 'shared.create') | t" size="lg" [busy]="saving" (closed)="form = null">
         <form *ngIf="form as f" id="group-form" class="sx-form" (ngSubmit)="save()" novalidate>
+          <h3 class="sx-section-title">{{ 'forms.identity' | t }}</h3>
           <div class="sx-form-grid">
             <div class="sx-field"><label>{{ 'benefit.nameAr' | t }} *</label><input class="sx-input" dir="rtl" name="nameAr" [(ngModel)]="f.nameAr" /></div>
             <div class="sx-field"><label>{{ 'benefit.nameEn' | t }} *</label><input class="sx-input" dir="ltr" name="nameEn" [(ngModel)]="f.nameEn" /></div>
             <div class="sx-field"><label>{{ 'benefit.descAr' | t }}</label><input class="sx-input" dir="rtl" name="descAr" [(ngModel)]="f.descAr" /></div>
             <div class="sx-field"><label>{{ 'benefit.descEn' | t }}</label><input class="sx-input" dir="ltr" name="descEn" [(ngModel)]="f.descEn" /></div>
+          </div>
+          <h3 class="sx-section-title">{{ 'shared.allowance' | t }}</h3>
+          <div class="sx-form-grid">
             <div class="sx-field"><label>{{ 'benefit.limitType' | t }}</label><app-pick [options]="limitOptions" name="limitType" [(ngModel)]="f.usageLimitType"></app-pick></div>
             <div class="sx-field"><label>{{ 'shared.allowance' | t }} *</label><input class="sx-input" type="number" min="1" name="limit" [(ngModel)]="f.usageLimit" /></div>
           </div>

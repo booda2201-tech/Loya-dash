@@ -47,7 +47,7 @@ const SUBSCRIPTION_STATUSES = [
 @Component({
   selector: 'sx-reports-page',
   template: `
-    <div class="sx-page">
+    <div class="sx-page sx-report-layout">
       <sx-head [title]="'reports.title' | t" [subtitle]="'reports.subtitle' | t"></sx-head>
 
       <nav class="sx-report-nav" aria-label="reports">
@@ -59,6 +59,7 @@ const SUBSCRIPTION_STATUSES = [
         </div>
       </nav>
 
+      <div class="sx-report-main">
       <sx-scope></sx-scope>
       <div class="sx-filters">
         <div class="sx-field is-inline">
@@ -137,6 +138,7 @@ const SUBSCRIPTION_STATUSES = [
           </nav>
         </footer>
       </ng-container>
+      </div>
     </div>
   `,
 })

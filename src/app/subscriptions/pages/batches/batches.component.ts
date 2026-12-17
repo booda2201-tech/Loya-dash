@@ -62,6 +62,19 @@ const MAX_PER_BATCH = 200;
       </div>
 
       <sx-table [list]="list" [cols]="cols">
+        <ng-template #cell let-row let-col="col">
+          <ng-container [ngSwitch]="col.key">
+            <span *ngSwitchCase="'code'" dir="ltr">{{ row.code }}</span>
+            <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
+            <span *ngSwitchCase="'quantity'">{{ row.quantity | snum }}</span>
+            <span *ngSwitchCase="'eligible'">{{ row.eligibleForPrint | snum }}</span>
+            <span *ngSwitchCase="'created'">{{ row.createdAt | sdatetime }}</span>
+            <span *ngSwitchCase="'exports'">{{ row.exports | snum }}</span>
+          </ng-container>
+        </ng-template>
+        <ng-template #actions let-row>
+          <button type="button" class="btn btn-ghost" (click)="exportBatch(row)"><sx-icon name="download"></sx-icon>{{ (row.exports ? 'batches.reexport' : 'batches.export') | t }}</button>
+        </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec">
             <div class="sx-rec-top">
@@ -204,21 +217,22 @@ export class BatchesPageComponent implements OnInit {
         { label: this.i18n.t('batches.eligible'), value: this.i18n.num(batch.eligibleForPrint) },
       ],
       reason: 'none',
+      fields: [{ key: 'format', label: this.i18n.t('batches.format'), type: 'pick', options: exportFormats(), value: 'csv', required: true }],
       confirmLabel: this.i18n.t(reexport ? 'batches.reexport' : 'batches.export'),
-      run: () => this.api.exportBatch(batch.id, reexport),
+      run: (values) => this.api.exportBatch(batch.id, values['format'] || 'csv'),
     });
     if (!result) {
       return;
     }
     this.download(result);
-    this.toast.success(this.i18n.t('toast.batchExported', { n: result.rows }));
+    this.toast.success(result.rows ? this.i18n.t('toast.batchExported', { n: result.rows }) : this.i18n.t('toast.fileExported'));
     this.list.reload();
   }
 
   private download(file: BatchExport): void {
     try {
       // The BOM keeps Excel from mangling the file; the content itself is exactly what the Backend sent.
-      const blob = new Blob(['\ufeff', file.content], { type: 'text/csv;charset=utf-8' });
+      const blob = file.blob ?? new Blob(['\ufeff', file.content], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -231,4 +245,14 @@ export class BatchesPageComponent implements OnInit {
       this.toast.error(asApiError(error).message || this.i18n.t('error.generic'));
     }
   }
+}
+
+export function exportFormats(): PickOption[] {
+  return [
+    { value: 'csv', label: 'CSV' },
+    { value: 'xlsx', label: 'Excel' },
+    { value: 'pdf', label: 'PDF' },
+    { value: 'png', label: 'PNG' },
+    { value: 'zip', label: 'ZIP' },
+  ];
 }

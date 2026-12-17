@@ -29,62 +29,53 @@ interface Kpi {
 @Component({
   selector: 'sx-admin-overview',
   template: `
-    <div class="sx-page">
-      <sx-head [title]="'overview.title' | t" [subtitle]="'overview.subtitle' | t"></sx-head>
+    <div class="sx-page sx-dash">
+      <header class="sx-dash-head">
+        <div>
+          <h1>{{ 'overview.title' | t }}</h1>
+          <p>{{ 'overview.subtitle' | t }}</p>
+        </div>
+        <div class="sx-action-row" *ngIf="session.isMerchant">
+          <a class="btn" routerLink="/subscriptions/plans">{{ 'nav.plans' | t }}</a>
+          <a class="btn btn-ghost" routerLink="/subscriptions/batches">{{ 'nav.batches' | t }}</a>
+          <a class="btn btn-ghost" routerLink="/subscriptions/subscriptions">{{ 'kpi.pending' | t }}</a>
+          <a class="btn btn-ghost" routerLink="/subscriptions/cashiers">{{ 'nav.cashiers' | t }}</a>
+        </div>
+      </header>
       <sx-scope></sx-scope>
       <p class="sx-context-note">{{ 'overview.metricsScope' | t }}</p>
 
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
-      <a class="sx-banner tone-warn" *ngIf="loader.data?.lowStockPlans" routerLink="/subscriptions/cards"><sx-icon name="alert"></sx-icon><span>{{ 'overview.lowStock' | t: { n: (loader.data!.lowStockPlans | snum) } }}</span></a>
 
       <ng-container *ngIf="!loader.error">
-        <!-- Phones only: the revenue headline as a digital loyalty pass. The first two KPIs live here, the other ten form the bento. -->
-        <section class="sx-pass" [attr.aria-busy]="loader.loading">
-          <div class="sx-pass-top">
-            <span class="sx-pass-brand"><i>ل</i>{{ 'brand.name' | t }}</span>
-            <span class="sx-pass-tag">{{ 'pass.title' | t }}</span>
-          </div>
-          <div class="sx-pass-main">
-            <small>{{ 'kpi.recorded' | t }}</small>
-            <strong class="sx-pass-amount" *ngIf="loader.data as data; else passSkel">{{ data.totalRevenue | money }}</strong>
-            <ng-template #passSkel><i class="sx-skel sx-pass-skel"></i></ng-template>
-          </div>
-          <div class="sx-pass-foot">
-            <div><small>{{ 'kpi.todayRevenue' | t }}</small><b>{{ loader.data?.todayRevenue === null || loader.data?.todayRevenue === undefined ? '—' : (loader.data!.todayRevenue | money) }}</b></div>
-            <div><small>{{ 'kpi.active' | t }}</small><b>{{ loader.data ? (loader.data.activeSubscriptions | snum) : '—' }}</b></div>
-            <span class="sx-pass-chip" aria-hidden="true"></span>
-          </div>
+        <section class="sx-metric-row" [attr.aria-busy]="loader.loading">
+          <article class="sx-metric" *ngFor="let kpi of primary">
+            <span>{{ kpi.label }}</span>
+            <strong>{{ kpi.value }}</strong>
+            <small>{{ kpi.hint }}</small>
+          </article>
         </section>
 
-        <section class="sx-kpis sx-bento has-wide" [attr.aria-busy]="loader.loading">
-          <ng-container *ngIf="kpis.length; else skeletonKpis">
-            <sx-stat *ngFor="let kpi of kpis" [label]="kpi.label" [value]="kpi.value" [icon]="kpi.icon" [hint]="kpi.hint || ''" [loading]="loader.loading && !loader.data"></sx-stat>
-          </ng-container>
-          <ng-template #skeletonKpis>
-            <sx-stat *ngFor="let i of placeholders" label="" [loading]="true"></sx-stat>
-          </ng-template>
-        </section>
+        <div class="sx-alert-row">
+          <a class="sx-banner tone-warn" *ngIf="loader.data?.pendingRequests" routerLink="/subscriptions/subscriptions"><sx-icon name="digital"></sx-icon><span>{{ 'kpi.pending' | t }}: {{ loader.data!.pendingRequests | snum }}</span></a>
+          <a class="sx-banner tone-warn" *ngIf="loader.data?.lowStockPlans" routerLink="/subscriptions/cards"><sx-icon name="alert"></sx-icon><span>{{ 'overview.lowStock' | t: { n: (loader.data!.lowStockPlans | snum) } }}</span></a>
+        </div>
 
-        <section *ngIf="session.isMerchant">
-          <h2 class="sx-section-title">{{ 'overview.quick' | t }}</h2>
-          <div class="sx-quick">
-            <a class="sx-quick-item card" routerLink="/subscriptions/plans">
-              <span class="sx-quick-icon"><sx-icon name="plans"></sx-icon></span>
-              <div><strong>{{ 'nav.plans' | t }}</strong><small>{{ 'overview.quickPlans' | t }}</small></div>
-            </a>
-            <a class="sx-quick-item card" routerLink="/subscriptions/batches">
-              <span class="sx-quick-icon"><sx-icon name="batch"></sx-icon></span>
-              <div><strong>{{ 'nav.batches' | t }}</strong><small>{{ 'overview.quickBatches' | t }}</small></div>
-            </a>
-            <a class="sx-quick-item card" routerLink="/subscriptions/subscriptions">
-              <span class="sx-quick-icon"><sx-icon name="digital"></sx-icon></span>
-              <div><strong>{{ 'kpi.pending' | t }}</strong><small>{{ 'overview.quickPending' | t }}</small></div>
-            </a>
-            <a class="sx-quick-item card" routerLink="/subscriptions/cashiers">
-              <span class="sx-quick-icon"><sx-icon name="cashier"></sx-icon></span>
-              <div><strong>{{ 'nav.cashiers' | t }}</strong><small>{{ 'overview.quickCashiers' | t }}</small></div>
-            </a>
-          </div>
+        <section class="sx-dash-split">
+          <article class="sx-panel-plain">
+            <h2>{{ 'overview.operations' | t }}</h2>
+            <dl class="sx-metric-list">
+              <div *ngFor="let kpi of operations"><dt>{{ kpi.label }}</dt><dd>{{ kpi.value }}<small>{{ kpi.hint }}</small></dd></div>
+            </dl>
+          </article>
+          <article class="sx-panel-plain">
+            <h2>{{ 'overview.cardStatuses' | t }}</h2>
+            <p class="sx-hint">{{ 'overview.cardStatusesHint' | t }}</p>
+            <sx-compare *ngIf="statusRows.length; else noData" [rows]="statusRows"></sx-compare>
+            <dl class="sx-metric-list">
+              <div *ngFor="let kpi of inventory"><dt>{{ kpi.label }}</dt><dd>{{ kpi.value }}</dd></div>
+            </dl>
+          </article>
         </section>
 
         <section class="sx-grid sx-grid-2" *ngIf="series.length || merchantRows.length">
@@ -194,6 +185,9 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
   readonly loader = new Loader<AdminOverview>();
   readonly placeholders = Array.from({ length: 12 });
   kpis: Kpi[] = [];
+  primary: Kpi[] = [];
+  operations: Kpi[] = [];
+  inventory: Kpi[] = [];
   labels: string[] = [];
   series: ChartSeries[] = [];
   merchantRows: CompareRow[] = [];
@@ -231,15 +225,15 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
     const t = (key: string) => this.i18n.t(key);
     const n = (value: number) => this.i18n.num(value);
     this.kpis = [
-      { key: 'rev', label: t('kpi.recorded'), icon: 'payments', value: this.i18n.money(data.totalRevenue) },
-      ...(data.totalMerchants === null ? [] : [{ key: 'merchants', label: t('kpi.merchants'), icon: 'store', value: n(data.totalMerchants) }]),
-      ...(data.todayRevenue === null ? [] : [{ key: 'today', label: t('kpi.todayRevenue'), icon: 'spark', value: this.i18n.money(data.todayRevenue) }]),
-      { key: 'active', label: t('kpi.active'), icon: 'subscriptions', value: n(data.activeSubscriptions) },
-      { key: 'pending', label: t('kpi.pending'), icon: 'digital', value: n(data.pendingRequests) },
-      ...(data.newSubscriptions === null ? [] : [{ key: 'new', label: t('kpi.new'), icon: 'activate', value: n(data.newSubscriptions) }]),
-      ...(data.renewedSubscriptions === null ? [] : [{ key: 'renewed', label: t('kpi.renewed'), icon: 'renew', value: n(data.renewedSubscriptions) }]),
-      { key: 'expired', label: t('kpi.expired'), icon: 'calendar', value: n(data.expiredSubscriptions) },
-      { key: 'suspended', label: t('kpi.suspended'), icon: 'pause', value: n(data.suspendedSubscriptions) },
+      { key: 'rev', label: t('kpi.recorded'), icon: 'payments', value: this.i18n.money(data.totalRevenue), hint: t('overview.currentMetric') },
+      ...(data.totalMerchants === null ? [] : [{ key: 'merchants', label: t('kpi.merchants'), icon: 'store', value: n(data.totalMerchants), hint: t('overview.currentMetric') }]),
+      ...(data.todayRevenue === null ? [] : [{ key: 'today', label: t('kpi.todayRevenue'), icon: 'spark', value: this.i18n.money(data.todayRevenue), hint: t('overview.todayMetric') }]),
+      { key: 'active', label: t('kpi.active'), icon: 'subscriptions', value: n(data.activeSubscriptions), hint: t('overview.currentMetric') },
+      { key: 'pending', label: t('kpi.pending'), icon: 'digital', value: n(data.pendingRequests), hint: t('overview.currentMetric') },
+      ...(data.newSubscriptions === null ? [] : [{ key: 'new', label: t('kpi.new'), icon: 'activate', value: n(data.newSubscriptions), hint: t('overview.periodMetric') }]),
+      ...(data.renewedSubscriptions === null ? [] : [{ key: 'renewed', label: t('kpi.renewed'), icon: 'renew', value: n(data.renewedSubscriptions), hint: t('overview.periodMetric') }]),
+      { key: 'expired', label: t('kpi.expired'), icon: 'calendar', value: n(data.expiredSubscriptions), hint: t('overview.currentMetric') },
+      { key: 'suspended', label: t('kpi.suspended'), icon: 'pause', value: n(data.suspendedSubscriptions), hint: t('overview.currentMetric') },
       { key: 'low', label: t('kpi.lowStock'), icon: 'alert', value: n(data.lowStockPlans) },
       { key: 'soon', label: t('kpi.expiringSoon'), icon: 'alert', value: n(data.expiringSoon), hint: t('kpi.next7') },
       { key: 'cards', label: t('kpi.totalCards'), icon: 'card', value: n(data.totalCards) },
@@ -253,6 +247,10 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
         hint: this.i18n.t('kpi.todayCount', { n: n(data.todayRedemptions) }),
       },
     ];
+    const pick = (...keys: string[]) => keys.map((key) => this.kpis.find((item) => item.key === key)).filter((item): item is Kpi => !!item);
+    this.primary = pick('rev', 'active', 'pending', 'today');
+    this.operations = pick('new', 'renewed', 'expired', 'suspended', 'soon', 'reds');
+    this.inventory = pick('cards', 'avail', 'sold', 'low');
     this.usageMissing = data.usageOk === false;
     this.operationsMissing = data.operationsOk === false;
     this.recentMissing = data.paymentsOk === false && data.redemptionsOk === false;

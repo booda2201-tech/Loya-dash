@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit } from '@angular/core';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
-import { Payment, PaymentChannel, PaymentOperation, PaymentStatus } from '../../core/models';
+import { Payment, PaymentOperation, PaymentStatus } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -10,8 +10,6 @@ import { TableCol } from '../../ui/table.component';
 
 const STATUSES: PaymentStatus[] = ['confirmed', 'pending'];
 const OPERATIONS: PaymentOperation[] = ['activation', 'renewal'];
-const CHANNELS: PaymentChannel[] = ['cash', 'digital'];
-
 function options(i18n: I18nService, kind: string, values: string[], allKey: string): PickOption[] {
   return [{ value: 'all', label: i18n.t(allKey) }, ...values.map((value) => ({ value, label: i18n.t(`status.${kind}.${value}`) }))];
 }
@@ -32,10 +30,22 @@ function options(i18n: I18nService, kind: string, values: string[], allKey: stri
         </label>
         <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)"></app-pick></div>
         <div class="sx-field is-inline"><app-pick [options]="operationOptions" [ngModel]="list.filters['operation']" (ngModelChange)="list.setFilter('operation', $event)"></app-pick></div>
-        <div class="sx-field is-inline"><app-pick [options]="channelOptions" [ngModel]="list.filters['channel']" (ngModelChange)="list.setFilter('channel', $event)"></app-pick></div>
       </div></div>
 
-      <sx-table [list]="list" [cols]="cols">
+      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="detail = $event" [note]="'lists.loadedNote' | t">
+        <ng-template #cell let-row let-col="col">
+          <ng-container [ngSwitch]="col.key">
+            <span *ngSwitchCase="'reference'" dir="ltr">{{ row.reference || '—' }}</span>
+            <span *ngSwitchCase="'customer'">{{ row.customerName || '—' }}</span>
+            <span *ngSwitchCase="'place'">{{ (row.branch | loc) || '—' }}</span>
+            <span *ngSwitchCase="'amount'">{{ row.amount | money }}</span>
+            <sx-badge *ngSwitchCase="'operation'" kind="operation" [value]="row.operation"></sx-badge>
+            <sx-badge *ngSwitchCase="'status'" kind="payment" [value]="row.status"></sx-badge>
+          </ng-container>
+        </ng-template>
+        <ng-template #actions let-row>
+          <button *ngIf="row.canConfirm" type="button" class="btn" (click)="confirm(row)">{{ 'ops.confirmPayment.confirm' | t }}</button>
+        </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec is-click" [class.is-pending]="row.status === 'pending'" tabindex="0" (click)="detail = row" (keydown.enter)="detail = row">
             <div class="sx-rec-top">
@@ -51,7 +61,7 @@ function options(i18n: I18nService, kind: string, values: string[], allKey: stri
               <div><dt>{{ 'common.merchant' | t }}</dt><dd>{{ row.merchant | loc }}</dd></div>
             </dl>
             <footer class="sx-rec-foot">
-              <div class="sx-pair"><sx-badge kind="operation" [value]="row.operation"></sx-badge><sx-badge kind="channel" [value]="row.channel"></sx-badge></div>
+              <div class="sx-pair"><sx-badge kind="operation" [value]="row.operation"></sx-badge><sx-badge *ngIf="row.channel" kind="channel" [value]="row.channel"></sx-badge></div>
               <div class="sx-row-actions" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
                 <button *ngIf="row.canConfirm" type="button" class="btn" (click)="confirm(row)"><sx-icon name="checkCircle"></sx-icon>{{ 'ops.confirmPayment.confirm' | t }}</button>
               </div>
@@ -62,7 +72,7 @@ function options(i18n: I18nService, kind: string, values: string[], allKey: stri
 
       <sx-modal [open]="!!detail" [title]="detail?.reference || ''" size="md" (closed)="detail = null">
         <ng-container *ngIf="detail as p">
-          <div class="sx-detail-head"><sx-badge kind="payment" [value]="p.status"></sx-badge><sx-badge kind="channel" [value]="p.channel"></sx-badge></div>
+          <div class="sx-detail-head"><sx-badge kind="payment" [value]="p.status"></sx-badge><sx-badge *ngIf="p.channel" kind="channel" [value]="p.channel"></sx-badge></div>
           <dl class="sx-kv is-grid">
             <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ p.customerName }}</dd></div>
             <div><dt>{{ 'common.merchant' | t }}</dt><dd>{{ p.merchant | loc }}</dd></div>
@@ -90,7 +100,6 @@ export class PaymentsPageComponent implements OnInit {
   cols: TableCol[] = [];
   statusOptions: PickOption[] = [];
   operationOptions: PickOption[] = [];
-  channelOptions: PickOption[] = [];
   detail: Payment | null = null;
 
   constructor(
@@ -103,7 +112,6 @@ export class PaymentsPageComponent implements OnInit {
     this.list = new PagedList((query) => this.api.payments(query), destroyRef, scope, { merchant: true, branch: true, dates: true }, {
       status: 'all',
       operation: 'all',
-      channel: 'all',
     });
   }
 
@@ -111,7 +119,6 @@ export class PaymentsPageComponent implements OnInit {
     const t = (key: string) => this.i18n.t(key);
     this.statusOptions = options(this.i18n, 'payment', STATUSES, 'common.allStatuses');
     this.operationOptions = options(this.i18n, 'operation', OPERATIONS, 'payments.allOperations');
-    this.channelOptions = options(this.i18n, 'channel', CHANNELS, 'payments.allChannels');
     this.cols = [
       { key: 'reference', label: t('common.reference'), nowrap: true },
       { key: 'customer', label: t('common.customer') },

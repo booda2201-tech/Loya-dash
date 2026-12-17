@@ -26,7 +26,7 @@ export interface SharedUsage {
   name: Loc;
   usageLimitType: UsageLimitType;
   usageLimit: number;
-  usedCount: number;
+  usedCount: number | null;
   remainingCount: number;
 }
 
@@ -82,9 +82,11 @@ export interface PeriodBenefit {
   /** Set when this row is a dynamic offer. Redeem sends these instead of a guaranteed benefit id. */
   offerId?: string | null;
   offerVersionId?: string | null;
-  usageLimitType: UsageLimitType;
+  /** Null when the payload did not name a limit type. That is not the same as unlimited. */
+  usageLimitType: UsageLimitType | null;
   usageLimit: number | null;
-  used: number;
+  /** Null when the payload did not include a used count. */
+  used: number | null;
   /** Null when unlimited or when the Backend did not send a balance. */
   remaining: number | null;
   status: BenefitStatus;
@@ -264,7 +266,8 @@ export interface Offer {
   percentage: number | null;
   fixedAmount: number | null;
   specialPrice: number | null;
-  usageLimitType: UsageLimitType;
+  /** Null when the saved offer did not name a limit type. That is not unlimited. */
+  usageLimitType: UsageLimitType | null;
   usageLimit: number | null;
   availableFrom: string | null;
   availableUntil: string | null;
@@ -356,11 +359,14 @@ export interface SubscriptionRow {
   plan: Loc;
   planStatus: PlanStatus;
   cardNumber: string;
-  cardStatus: CardStatus;
+  /** Null when the subscription payload has no card status and no single linked card. */
+  cardStatus: CardStatus | null;
   startDate: string;
   endDate: string;
-  remainingDays: number;
-  paidAmount: number;
+  /** Null when the payload did not include a remaining-day count. */
+  remainingDays: number | null;
+  /** Recorded payment total. Null when no payment amount was returned. */
+  paidAmount: number | null;
   status: SubscriptionStatus;
   flags: Eligibility;
 }
@@ -383,8 +389,9 @@ export interface Customer {
   name: string;
   phone: string;
   merchants: Loc[];
-  subscriptionsCount: number;
-  cardsCount: number;
+  /** Null when the customer payload has no count and the scoped lists could not be read. */
+  subscriptionsCount: number | null;
+  cardsCount: number | null;
   createdAt: string;
 }
 
@@ -406,7 +413,7 @@ export interface Payment {
   cardNumber: string;
   amount: number;
   operation: PaymentOperation;
-  channel: PaymentChannel;
+  channel: PaymentChannel | null;
   status: PaymentStatus;
   performedBy: string;
   date: string;
@@ -449,9 +456,11 @@ export interface CardBatch {
 
 export interface BatchExport {
   fileName: string;
-  /** CSV text: CardNumber,QrCode — only for cards still eligible for printing. */
+  /** Text body for CSV. Empty when the file is binary. */
   content: string;
   rows: number;
+  /** Binary export (pdf, png, zip, xlsx) exactly as the backend returned it. */
+  blob?: Blob;
 }
 
 export interface CashierAccount {
@@ -586,6 +595,8 @@ export interface RedeemInput {
   /** Dynamic offer. Mutually exclusive with a guaranteed period benefit. */
   offerId?: string | null;
   offerVersionId?: string | null;
+  /** Guaranteed or DynamicOffer. Decides which identifiers are sent. */
+  sourceType?: string | null;
   branchId: string;
   idempotencyKey: string;
 }

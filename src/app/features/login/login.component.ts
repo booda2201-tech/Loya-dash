@@ -19,6 +19,7 @@ export class LoginComponent implements OnInit {
   role: Role = 'merchant';
   busy = false;
   error = '';
+  logoOk = true;
 
   constructor(
     readonly auth: AuthService,

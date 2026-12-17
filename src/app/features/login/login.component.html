@@ -1,7 +1,7 @@
 <section class="gate" [attr.dir]="i18n.dir" [attr.lang]="i18n.lang">
   <div class="shell card">
     <aside class="brand-pane">
-      <span class="logo">ل</span>
+      <img *ngIf="logoOk" class="logo" src="assets/brand/loya-logo.svg" alt="Loya" (error)="logoOk = false" />
       <h2>{{ label('brand.name') }}</h2>
       <p class="lead">{{ label('login.brandLead') }}</p>
       <ul>

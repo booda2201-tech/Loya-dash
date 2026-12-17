@@ -11,9 +11,13 @@ import { ToastService } from '../../core/toast.service';
 
 export type MembershipAction = 'subscribe' | 'pending' | 'active' | 'expired' | 'suspended';
 
-const OPEN_FIRST: SubscriptionStatus[] = ['pendingPayment', 'suspended', 'active', 'expired'];
+const OPEN_FIRST: SubscriptionStatus[] = ['pendingPayment', 'suspended', 'active'];
 
-/** The customer's own subscription for a plan. Cancelled or terminated requests do not block a new one. */
+/**
+ * Pending, suspended, and still-active memberships block another request.
+ * An expired membership does not: the backend accepts a new request once the paid period has finished.
+ * Renewal itself stays with the cashier and is never started from here.
+ */
 export function membershipAction(rows: MemberCard[], planId: string): { kind: MembershipAction; row: MemberCard | null } {
   const mine = rows.filter((row) => row.planId === planId);
   for (const status of OPEN_FIRST) {
@@ -21,10 +25,13 @@ export function membershipAction(rows: MemberCard[], planId: string): { kind: Me
     if (!row) continue;
     if (status === 'pendingPayment') return { kind: 'pending', row };
     if (status === 'suspended') return { kind: 'suspended', row };
-    if (status === 'active') return { kind: 'active', row };
-    return { kind: 'expired', row };
+    return { kind: 'active', row };
   }
   return { kind: 'subscribe', row: null };
+}
+
+export function expiredMembership(rows: MemberCard[], planId: string): MemberCard | null {
+  return rows.find((row) => row.planId === planId && row.subscriptionStatus === 'expired') ?? null;
 }
 
 @Component({
@@ -180,10 +187,11 @@ export class CustomerHomeComponent implements OnInit, OnDestroy {
           <p *ngIf="current.description.ar || current.description.en">{{ current.description | loc }}</p>
           <p class="cx-price">{{ current.price | money }} <small>{{ 'common.days' | t: { n: current.durationDays } }}</small></p>
           <p class="cx-note" *ngIf="actionOf(current).kind === 'suspended'">{{ 'customer.suspended' | t }}</p>
-          <p class="cx-note" *ngIf="actionOf(current).kind === 'expired'">{{ renewalText(actionOf(current).row) }}</p>
+          <p class="cx-note" *ngIf="expiredOf(current) as old">{{ renewalText(old) }}</p>
           <div class="cx-banner is-ok" *ngIf="requested"><span>{{ 'customer.requested' | t }}</span></div>
           <div class="cx-banner is-bad" *ngIf="saveError"><span>{{ saveError }}</span></div>
-          <button *ngIf="actionOf(current).kind === 'subscribe' && !requested" type="button" class="cx-cta" [disabled]="saving" (click)="request(current)">{{ 'customer.request' | t }}</button>
+          <button *ngIf="actionOf(current).kind === 'subscribe' && !keepsCurrentCard(current) && !requested" type="button" class="cx-cta" [disabled]="saving" (click)="request(current)">{{ 'customer.request' | t }}</button>
+          <a *ngIf="expiredOf(current) as old" class="cx-quiet" [routerLink]="['/subscriptions/my-cards', old.subscriptionId]">{{ 'customer.action.viewMembership' | t }}</a>
           <a *ngIf="actionOf(current).row?.subscriptionId && actionOf(current).kind !== 'subscribe'" class="cx-cta" [routerLink]="['/subscriptions/my-cards', actionOf(current).row!.subscriptionId]">{{ actionLabel(current) }}</a>
         </article>
         <div class="cx-stack">
@@ -292,7 +300,19 @@ export class ExplorePageComponent implements OnInit {
 
   actionLabel(plan: CatalogPlan): string {
     const kind = this.actionOf(plan).kind;
-    return this.i18n.t(`customer.action.${kind === 'subscribe' ? 'subscribe' : kind === 'pending' ? 'viewRequest' : kind === 'expired' ? 'renewal' : kind === 'suspended' ? 'suspended' : 'viewMembership'}`);
+    const label = this.keepsCurrentCard(plan) ? 'viewMembership' : kind === 'subscribe' ? 'subscribe' : kind === 'pending' ? 'viewRequest' : kind === 'suspended' ? 'suspended' : 'viewMembership';
+    return this.i18n.t(`customer.action.${label}`);
+  }
+
+  /** The backend can renew the card already on this membership, so a new request would assign another card. */
+  keepsCurrentCard(plan: CatalogPlan): boolean {
+    const expired = this.expiredOf(plan);
+    if (!expired || this.actionOf(plan).kind !== 'subscribe') return false;
+    return expired.canRenew === true || (expired.canRenew === null && expired.cardLinked === true);
+  }
+
+  expiredOf(plan: CatalogPlan): MemberCard | null {
+    return expiredMembership(this.memberships, plan.id);
   }
 
   renewalText(row: MemberCard | null): string {
@@ -302,7 +322,7 @@ export class ExplorePageComponent implements OnInit {
   }
 
   request(plan: CatalogPlan): void {
-    if (this.saving || this.actionOf(plan).kind !== 'subscribe') return;
+    if (this.saving || this.actionOf(plan).kind !== 'subscribe' || this.keepsCurrentCard(plan)) return;
     this.saving = true;
     this.saveError = '';
     this.api.subscribe(plan.id).subscribe({

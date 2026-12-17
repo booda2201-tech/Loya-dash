@@ -19,20 +19,10 @@ export interface TableCol {
 @Component({
   selector: 'sx-table',
   template: `
-    <div class="sx-table-card card" [class.is-busy]="list.loading && list.items.length > 0" [class.is-cards]="!!cardTpl">
-      <!-- Card layout: for records that read better as a small profile than as a row (supply a #card template). -->
-      <div class="sx-cards" *ngIf="cardTpl && !list.error && !list.empty">
-        <ng-container *ngIf="list.loading && !list.items.length">
-          <div class="sx-card-skel" *ngFor="let row of skeletonCards" aria-hidden="true">
-            <i class="sx-skel"></i><i class="sx-skel"></i><i class="sx-skel sx-skel-short"></i>
-          </div>
-        </ng-container>
-        <ng-container *ngFor="let row of list.items; trackBy: track">
-          <ng-container [ngTemplateOutlet]="cardTpl" [ngTemplateOutletContext]="{ $implicit: row }"></ng-container>
-        </ng-container>
-      </div>
-
-      <div class="sx-scroll" *ngIf="!cardTpl && !list.error && !list.empty">
+    <div class="sx-table-card card" [class.is-busy]="list.loading && list.items.length > 0" [class.has-cards]="!!cardTpl && !!cellTpl" [class.is-cards]="!!cardTpl && !cellTpl">
+      <p class="sx-list-note" *ngIf="note">{{ note }}</p>
+      <!-- Desktop table. A #card template, when also supplied, is the compact phone layout. -->
+      <div class="sx-scroll sx-desk" *ngIf="cellTpl && !list.error && !list.empty">
         <table class="sx-table">
           <thead>
             <tr>
@@ -49,8 +39,7 @@ export interface TableCol {
           <tbody *ngIf="list.items.length">
             <tr *ngFor="let row of list.items; trackBy: track" [class.is-clickable]="clickable" (click)="clickable && rowClick.emit(row)">
               <td *ngFor="let col of cols" [ngClass]="classes(col)" [attr.data-label]="col.label">
-                <ng-container *ngIf="cellTpl; else plain" [ngTemplateOutlet]="cellTpl" [ngTemplateOutletContext]="{ $implicit: row, col: col }"></ng-container>
-                <ng-template #plain>{{ row[col.key] }}</ng-template>
+                <ng-container [ngTemplateOutlet]="cellTpl" [ngTemplateOutletContext]="{ $implicit: row, col: col }"></ng-container>
               </td>
               <td *ngIf="actionsTpl" class="col-actions" (click)="$event.stopPropagation()">
                 <ng-container [ngTemplateOutlet]="actionsTpl" [ngTemplateOutletContext]="{ $implicit: row }"></ng-container>
@@ -58,6 +47,17 @@ export interface TableCol {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div class="sx-cards sx-hand" *ngIf="cardTpl && !list.error && !list.empty">
+        <ng-container *ngIf="list.loading && !list.items.length">
+          <div class="sx-card-skel" *ngFor="let row of skeletonCards" aria-hidden="true">
+            <i class="sx-skel"></i><i class="sx-skel"></i><i class="sx-skel sx-skel-short"></i>
+          </div>
+        </ng-container>
+        <ng-container *ngFor="let row of list.items; trackBy: track">
+          <ng-container [ngTemplateOutlet]="cardTpl" [ngTemplateOutletContext]="{ $implicit: row }"></ng-container>
+        </ng-container>
       </div>
 
       <sx-state *ngIf="list.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="list.reload()"></sx-state>
@@ -89,6 +89,8 @@ export class DataTableComponent {
   @Input({ required: true }) list!: PagedList<any>;
   @Input({ required: true }) cols!: TableCol[];
   @Input() clickable = false;
+  /** Shown above the rows when the loaded set is not a complete server total. */
+  @Input() note = '';
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   @Output() rowClick = new EventEmitter<any>();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

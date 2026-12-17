@@ -38,12 +38,28 @@ import { TableCol } from '../../ui/table.component';
           </div>
           <footer class="sx-rec-foot">
             <span>{{ row.date | sdatetime }}</span>
-            <button *ngIf="row.canConfirm" type="button" class="btn" (click)="confirm(row)">{{ 'ops.confirmPayment.confirm' | t }}</button>
+            <span class="sx-row-actions">
+              <button *ngIf="row.canConfirm" type="button" class="btn btn-ghost" (click)="cancelPending(row)">{{ 'ops.cancelPending.confirm' | t }}</button>
+              <button *ngIf="row.canConfirm" type="button" class="btn" (click)="confirm(row)">{{ 'ops.confirmPayment.confirm' | t }}</button>
+            </span>
           </footer>
         </article>
       </section>
 
-      <sx-table [list]="list" [cols]="cols">
+      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)" [note]="'lists.loadedNote' | t">
+        <ng-template #cell let-row let-col="col">
+          <ng-container [ngSwitch]="col.key">
+            <strong *ngSwitchCase="'customer'">{{ row.customerName || '—' }}</strong>
+            <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
+            <span *ngSwitchCase="'card'">{{ row.cardNumber || '—' }}</span>
+            <span *ngSwitchCase="'period'">{{ row.startDate | sdate }} – {{ row.endDate | sdate }}<small class="sx-sub">{{ row.remainingDays === null ? '—' : ('common.days' | t: { n: row.remainingDays }) }}</small></span>
+            <span *ngSwitchCase="'paid'">{{ row.paidAmount | money }}</span>
+            <sx-badge *ngSwitchCase="'status'" kind="subscription" [value]="row.status"></sx-badge>
+          </ng-container>
+        </ng-template>
+        <ng-template #actions let-row>
+          <sx-menu [actions]="row.flags | actions: 'subscription'" (pick)="run($event, row)"></sx-menu>
+        </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec is-click has-menu" [class.is-quiet]="row.status === 'terminated' || row.status === 'expired'" tabindex="0" (click)="open(row)" (keydown.enter)="open(row)">
             <div class="sx-rec-top">
@@ -54,14 +70,14 @@ import { TableCol } from '../../ui/table.component';
             <dl class="sx-rec-facts">
               <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ row.plan | loc }}</dd></div>
               <div><dt>{{ 'common.merchant' | t }}</dt><dd>{{ row.merchant | loc }}</dd></div>
-              <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ row.cardNumber }}</code></dd></div>
+              <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code" *ngIf="row.cardNumber; else missingCard">{{ row.cardNumber }}</code><ng-template #missingCard>—</ng-template></dd></div>
               <div><dt>{{ 'subs.paid' | t }}</dt><dd class="sx-num">{{ row.paidAmount | money }}</dd></div>
             </dl>
             <div class="sx-rec-meter">
-              <span class="sx-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="progress(row)"><i [style.width.%]="progress(row)"></i></span>
+              <span class="sx-meter" *ngIf="row.startDate && row.endDate" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="progress(row)"><i [style.width.%]="progress(row)"></i></span>
               <div>
                 <span>{{ row.startDate | sdate }} – {{ row.endDate | sdate }}</span>
-                <span>{{ 'subs.remaining' | t }}: <b>{{ 'common.days' | t: { n: row.remainingDays } }}</b></span>
+                <span>{{ 'subs.remaining' | t }}: <b>{{ row.remainingDays === null ? '—' : ('common.days' | t: { n: row.remainingDays }) }}</b></span>
               </div>
             </div>
             <footer class="sx-rec-foot">
@@ -106,6 +122,15 @@ export class SubscriptionsPageComponent implements OnInit {
   confirm(row: Payment): void {
     void this.ops.confirmPayment(row).then((ok) => {
       if (ok) this.loadPending();
+    });
+  }
+
+  cancelPending(row: Payment): void {
+    void this.ops.cancelPending(row).then((ok) => {
+      if (ok) {
+        this.loadPending();
+        this.list.reload();
+      }
     });
   }
 
@@ -176,36 +201,27 @@ type DetailTab = 'overview' | 'benefits' | 'periods' | 'payments' | 'redemptions
         <div *ngIf="!loader.data" class="sx-skel-stack"><i class="sx-skel sx-skel-title"></i><i class="sx-skel sx-skel-chart"></i></div>
 
         <ng-container *ngIf="loader.data as sub">
-          <section class="card sx-hero" [ngClass]="'is-' + sub.status">
-            <div class="sx-hero-main">
-              <i class="sx-hero-avatar" aria-hidden="true">{{ sub.customerName.charAt(0) }}</i>
-              <div class="sx-hero-id">
-                <h2 class="sx-hero-name">{{ sub.customerName }}</h2>
-                <p class="sx-hero-sub">{{ sub.merchant | loc }} · {{ sub.plan | loc }}</p>
-                <div class="sx-hero-chips">
-                  <span class="sx-meta"><sx-icon name="card"></sx-icon><code dir="ltr">{{ sub.cardNumber }}</code></span>
-                  <span class="sx-meta" *ngIf="sub.customer.phone"><sx-icon name="phone"></sx-icon><span dir="ltr" class="sx-num">{{ sub.customer.phone }}</span></span>
-                </div>
-              </div>
+          <header class="sx-record">
+            <div>
+              <h1>{{ sub.customerName || '—' }}</h1>
+              <p>{{ sub.plan | loc }} · {{ sub.merchant | loc }}</p>
+              <p dir="ltr">{{ sub.customer.phone || '—' }}</p>
             </div>
-
-            <div class="sx-hero-states">
-              <div [attr.title]="'subs.cardStatusHint' | t"><small>{{ 'subs.cardStatus' | t }}</small><sx-badge kind="card" [value]="sub.cardStatus"></sx-badge></div>
-              <div [attr.title]="'subs.subStatusHint' | t"><small>{{ 'subs.subStatus' | t }}</small><sx-badge kind="subscription" [value]="sub.status"></sx-badge></div>
-              <div [attr.title]="'subs.planStatusHint' | t"><small>{{ 'subs.planStatus' | t }}</small><sx-badge kind="plan" [value]="sub.planStatus"></sx-badge></div>
+            <div class="sx-record-badges">
+              <div><small>{{ 'subs.subStatus' | t }}</small><sx-badge kind="subscription" [value]="sub.status"></sx-badge></div>
+              <div><small>{{ 'subs.planStatus' | t }}</small><sx-badge kind="plan" [value]="sub.planStatus"></sx-badge></div>
+              <div><small>{{ 'subs.cardStatus' | t }}</small><sx-badge *ngIf="sub.cardStatus; else missingStatus" kind="card" [value]="sub.cardStatus"></sx-badge><ng-template #missingStatus>—</ng-template></div>
             </div>
-
-            <div class="sx-hero-period">
-              <div class="sx-hero-days">
-                <b class="sx-num">{{ sub.remainingDays | snum }}</b>
-                <span>{{ 'common.daysUnit' | t }} · {{ 'subs.remaining' | t }}</span>
-              </div>
-              <div class="sx-meter" role="progressbar" [attr.aria-valuenow]="progress(sub)" aria-valuemin="0" aria-valuemax="100"><i [style.width.%]="progress(sub)"></i></div>
-              <div class="sx-hero-dates"><span>{{ sub.startDate | sdate }}</span><span>{{ sub.endDate | sdate }}</span></div>
-              <div class="sx-hero-paid"><small>{{ 'subs.paid' | t }}</small><b>{{ sub.paidAmount | money }}</b></div>
-            </div>
-
-            <div class="sx-actions-bar sx-hero-actions" *ngIf="(sub.flags | actions: 'subscription').length">
+          </header>
+          <section class="sx-dash-split">
+            <dl class="sx-metric-list">
+              <div><dt>{{ 'common.cardNumber' | t }}</dt><dd>{{ sub.cardNumber || '—' }}</dd></div>
+              <div><dt>{{ 'subs.start' | t }}</dt><dd>{{ sub.startDate | sdate }}</dd></div>
+              <div><dt>{{ 'subs.end' | t }}</dt><dd>{{ sub.endDate | sdate }}</dd></div>
+              <div><dt>{{ 'subs.remaining' | t }}</dt><dd>{{ sub.remainingDays === null ? '—' : ('common.days' | t: { n: sub.remainingDays }) }}</dd></div>
+              <div><dt>{{ 'subs.paid' | t }}</dt><dd>{{ sub.paidAmount | money }}</dd></div>
+            </dl>
+            <div class="sx-action-row" *ngIf="(sub.flags | actions: 'subscription').length">
               <button *ngFor="let action of sub.flags | actions: 'subscription'" type="button" class="btn btn-ghost" [ngClass]="action.tone ? 'tone-' + action.tone : ''" (click)="run(action, sub)">
                 <sx-icon [name]="action.icon"></sx-icon>{{ action.label | t }}
               </button>
@@ -223,8 +239,8 @@ type DetailTab = 'overview' | 'benefits' | 'periods' | 'payments' | 'redemptions
               <article class="card sx-panel">
                 <div class="sx-panel-head"><h2>{{ 'subs.customerInfo' | t }}</h2></div>
                 <dl class="sx-kv is-grid">
-                  <div><dt>{{ 'common.name' | t }}</dt><dd>{{ sub.customer.name }}</dd></div>
-                  <div><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ sub.customer.phone }}</span></dd></div>
+                  <div><dt>{{ 'common.name' | t }}</dt><dd>{{ sub.customer.name || '—' }}</dd></div>
+                  <div><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ sub.customer.phone || '—' }}</span></dd></div>
                   <div><dt>{{ 'customers.subscriptions' | t }}</dt><dd>{{ sub.customer.subscriptionsCount | snum }}</dd></div>
                   <div><dt>{{ 'common.created' | t }}</dt><dd>{{ sub.customer.createdAt | sdate }}</dd></div>
                 </dl>
@@ -233,9 +249,9 @@ type DetailTab = 'overview' | 'benefits' | 'periods' | 'payments' | 'redemptions
               <article class="card sx-panel">
                 <div class="sx-panel-head"><h2>{{ 'subs.cardInfo' | t }}</h2></div>
                 <dl class="sx-kv is-grid">
-                  <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ sub.card.cardNumber }}</code></dd></div>
-                  <div><dt>{{ 'common.status' | t }}</dt><dd><sx-badge kind="card" [value]="sub.card.status"></sx-badge></dd></div>
-                  <div><dt>{{ 'cards.batch' | t }}</dt><dd>{{ sub.card.batchCode }}</dd></div>
+                  <div><dt>{{ 'common.cardNumber' | t }}</dt><dd>{{ sub.card.cardNumber || '—' }}</dd></div>
+                  <div><dt>{{ 'common.status' | t }}</dt><dd><sx-badge *ngIf="sub.card.status; else noCardStatus" kind="card" [value]="sub.card.status"></sx-badge><ng-template #noCardStatus>—</ng-template></dd></div>
+                  <div><dt>{{ 'cards.batch' | t }}</dt><dd>{{ sub.card.batchCode || '—' }}</dd></div>
                   <div><dt>{{ 'cards.activation' | t }}</dt><dd>{{ sub.card.activationDate | sdate }}</dd></div>
                 </dl>
                 <div class="sx-banner tone-info"><sx-icon name="info"></sx-icon><span>{{ 'subs.rules' | t }}</span></div>

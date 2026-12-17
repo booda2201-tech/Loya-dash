@@ -130,7 +130,7 @@ interface Banner {
                 <div><dt>{{ 'subs.subStatus' | t }}</dt><dd><sx-badge kind="subscription" [value]="sub.status"></sx-badge></dd></div>
                 <div><dt>{{ 'subs.start' | t }}</dt><dd>{{ sub.startDate | sdate }}</dd></div>
                 <div><dt>{{ 'subs.end' | t }}</dt><dd>{{ sub.endDate | sdate }}</dd></div>
-                <div><dt>{{ 'subs.remaining' | t }}</dt><dd>{{ 'common.days' | t: { n: sub.remainingDays } }}</dd></div>
+                <div><dt>{{ 'subs.remaining' | t }}</dt><dd>{{ sub.remainingDays === null ? '—' : ('common.days' | t: { n: sub.remainingDays }) }}</dd></div>
               </ng-container>
               <ng-container *ngIf="!result.subscription && result.plan as plan">
                 <div><dt>{{ 'common.price' | t }}</dt><dd>{{ plan.price | money }}</dd></div>
@@ -308,8 +308,10 @@ export class ScanPageComponent implements OnInit, OnDestroy {
   }
 
   otherBenefits(result: ScanResult): PeriodBenefit[] {
-    const used = result.redeemedBenefit?.periodBenefitId;
-    return result.benefits.filter((item) => item.periodBenefitId !== used);
+    const used = result.redeemedBenefit;
+    if (!used) return result.benefits;
+    const key = benefitKey(used);
+    return result.benefits.filter((item) => benefitKey(item) !== key);
   }
 
   isStale(result: ScanResult): boolean {
@@ -321,21 +323,23 @@ export class ScanPageComponent implements OnInit, OnDestroy {
   }
 
   trackBenefit(index: number, benefit: PeriodBenefit): string {
-    return benefit.periodBenefitId || `${index}`;
+    return benefitKey(benefit) || `${index}`;
   }
 
   /** Registers the chosen benefit. The branch is already selected, so there is no second confirmation. */
   use(result: ScanResult, benefit: PeriodBenefit): void {
     const card = result.card;
     const branchId = this.branchId;
-    if (!card || this.redeeming || !benefit.canUse || (!benefit.periodBenefitId && !benefit.offerId)) {
+    if (!card || this.redeeming || !benefit.canUse || !redeemable(benefit)) {
       return;
     }
     if (!branchId || branchId === 'all') {
       void this.useWithBranchDialog(result, benefit);
       return;
     }
-    const target = `${card.cardNumber}:${benefit.periodBenefitId}:${benefit.offerId ?? ''}`;
+    const target = redeemable(benefit) === 'offer'
+      ? `${card.cardNumber}:offer:${benefit.offerId}:${benefit.offerVersionId}`
+      : `${card.cardNumber}:benefit:${benefit.periodBenefitId}`;
     if (this.redeemTarget !== target) {
       this.redeemTarget = target;
       this.redeemKey = newIdempotencyKey();
@@ -347,6 +351,7 @@ export class ScanPageComponent implements OnInit, OnDestroy {
         periodBenefitId: benefit.periodBenefitId,
         offerId: benefit.offerId,
         offerVersionId: benefit.offerVersionId,
+        sourceType: benefit.sourceType,
         branchId,
         idempotencyKey: this.redeemKey,
       })
@@ -427,4 +432,22 @@ export class ScanPageComponent implements OnInit, OnDestroy {
   private keyOf(result: ScanResult): string {
     return result.card?.id ?? result.query;
   }
+}
+
+function benefitKey(benefit: PeriodBenefit): string {
+  return redeemable(benefit) === 'offer'
+    ? `offer:${benefit.offerId}:${benefit.offerVersionId}`
+    : benefit.periodBenefitId && benefit.periodBenefitId !== '0'
+      ? `benefit:${benefit.periodBenefitId}`
+      : '';
+}
+
+/** A guaranteed row needs its period id. An offer needs both ids. Zero is not an id. */
+function redeemable(benefit: PeriodBenefit): 'benefit' | 'offer' | null {
+  const offer = (benefit.sourceType || '').replace(/[\s_-]+/g, '').toLowerCase() === 'dynamicoffer';
+  const offerId = benefit.offerId && benefit.offerId !== '0' ? benefit.offerId : '';
+  const versionId = benefit.offerVersionId && benefit.offerVersionId !== '0' ? benefit.offerVersionId : '';
+  const periodId = benefit.periodBenefitId && benefit.periodBenefitId !== '0' ? benefit.periodBenefitId : '';
+  if (offer) return offerId && versionId ? 'offer' : null;
+  return periodId ? 'benefit' : null;
 }

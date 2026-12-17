@@ -102,7 +102,7 @@ type FormMode = 'create' | 'edit' | 'branches';
                 <tr *ngFor="let op of txRows">
                   <td>{{ op.at | sdatetime }}</td>
                   <td><sx-badge kind="tx" [value]="op.type"></sx-badge></td>
-                  <td>{{ op.customerName }}</td>
+                  <td>{{ op.customerName || '—' }}</td>
                   <td><code class="sx-code">{{ op.cardNumber }}</code></td>
                   <td>{{ op.benefit ? (op.benefit | loc) : '—' }}</td>
                   <td>{{ op.branch | loc }}</td>

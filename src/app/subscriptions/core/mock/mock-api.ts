@@ -1211,7 +1211,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     });
   }
 
-  override exportBatch(id: string, reexport: boolean): Observable<BatchExport> {
+  override exportBatch(id: string, format = 'csv'): Observable<BatchExport> {
     return this.reply(() => {
       this.adminOnly();
       const batch = this.db.batches.find((item) => item.id === id);
@@ -1222,11 +1222,11 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       const rows = this.db.cards.filter((card) => card.batchId === id && card.status === 'unassigned');
       batch.exports += 1;
       batch.lastExportedAt = new Date().toISOString();
-      this.log(reexport ? 'reexportBatch' : 'exportBatch', null, null, null, null, null);
+      this.log(batch.exports > 1 ? 'reexportBatch' : 'exportBatch', null, null, null, null, null);
       this.db.audit[0].merchant = this.merchantName(batch.merchantId);
       this.db.audit[0].subscriptionRef = batch.code;
       return {
-        fileName: `${batch.code}.csv`,
+        fileName: `${batch.code}.${format}`,
         rows: rows.length,
         content: ['CardNumber,QrCode', ...rows.map((card) => `${card.number},${card.qr}`)].join('\r\n'),
       };
@@ -1337,8 +1337,9 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   }
 
   override replaceCard(id: string, newCardNumber: string, reason: string): Observable<OpResult> {
-    return this.reply(() =>
-      this.mutateSub(id, (flags) => flags.canReplaceCard, (sub, oldCard) => {
+    return this.reply(() => {
+      const subId = this.db.subs.some((item) => item.id === id) ? id : this.db.cards.find((card) => card.id === id)?.subId ?? id;
+      return this.mutateSub(subId, (flags) => flags.canReplaceCard, (sub, oldCard) => {
         const number = newCardNumber.trim().toUpperCase();
         if (!CARD_PATTERN.test(number)) {
           this.fail('INVALID_CARD', 'msg.INVALID_CARD', 422);
@@ -1360,8 +1361,8 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         oldCard.status = 'replaced';
         this.db.replacements.push({ id: this.nextId('rp'), subId: sub.id, oldNumber: oldCard.number, newNumber: target.number, reason, by: this.actor.name, at: new Date().toISOString() });
         this.log('replaceCard', target, sub, previous, 'replaced', reason);
-      }),
-    );
+      });
+    });
   }
 
   override redeem(input: RedeemInput): Observable<RedeemResult> {
@@ -2336,7 +2337,7 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       .sort((a, b) => a.endDate.localeCompare(b.endDate));
     return {
       columns: [col('customer', 'العميل', 'Customer', 'text'), col('phone', 'الموبايل', 'Phone', 'text'), col('merchant', 'التاجر', 'Merchant', 'loc'), col('plan', 'الخطة', 'Plan', 'loc'), col('card', 'الكارت', 'Card', 'text'), col('end', 'ينتهي في', 'Ends on', 'date'), col('days', 'أيام متبقية', 'Days left', 'number')],
-      rows: soon.map((row) => ({ customer: row.customerName, phone: row.phone, merchant: row.merchant, plan: row.plan, card: row.cardNumber, end: row.endDate, days: row.remainingDays })),
+      rows: soon.map((row) => ({ customer: row.customerName, phone: row.phone, merchant: row.merchant, plan: row.plan, card: row.cardNumber, end: row.endDate, days: row.remainingDays ?? '' })),
       summary: [{ label: { ar: 'تنتهي خلال ١٤ يوم', en: 'Ending within 14 days' }, value: soon.length, kind: 'number' }],
     };
   }

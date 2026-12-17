@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable, forkJoin, of, throwError } from 'rxjs';
+import { Observable, forkJoin, from, of, throwError } from 'rxjs';
 import { catchError, map, switchMap } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { TOKEN_KEY, decodeJwt } from '../../core/api/loya';
@@ -296,6 +296,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     const dated = this.reportParams(scope);
     const todayDated = this.reportParams({ ...scope, from: today, to: today });
     const page = dated.set('Page', '1').set('PageSize', '8');
+    const usagePage = dated.set('Page', '1').set('PageSize', '100');
     const todayPage = todayDated.set('Page', '1').set('PageSize', '1');
     return forkJoin({
       dashboard: this.get<unknown>('/admin/reports/dashboard', this.dashboardParams(scope)),
@@ -304,9 +305,10 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
       todayPay: this.get<unknown>('/admin/reports/payments', todayPage).pipe(catchError(() => of(null))),
       operations: this.get<unknown>('/admin/reports/operations', dated).pipe(catchError(() => of(null))),
       redemptions: this.get<unknown>('/admin/reports/redemption-history', page).pipe(catchError(() => of(null))),
-      usage: this.get<unknown>('/admin/reports/benefit-usage', page).pipe(catchError(() => of(null))),
+      usage: this.get<unknown>('/admin/reports/benefit-usage', usagePage).pipe(catchError(() => of(null))),
+      directory: this.dashboardDirectory(scope),
     }).pipe(
-      map(({ dashboard, payments, todayPay, operations, redemptions, usage, merchants }) => {
+      map(({ dashboard, payments, todayPay, operations, redemptions, usage, merchants, directory }) => {
         const dash = one(dashboard);
         const metrics = obj(dash['merchantMetrics']) ?? {};
         const population = obj(dash['cards']) ?? {};
@@ -316,26 +318,22 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
             id: id(row, 'paymentId', 'id'),
             type: paymentKind(text(row, 'kind', 'kindName')),
             at: text(row, 'paidAt', 'paidOn'),
-            customerName: text(row, 'customerName', 'customerId') || '—',
+            customerName: text(row, 'customerName') || '—',
             cardNumber: '',
             benefit: null,
-            branch: { ar: text(row, 'branchNameAr'), en: text(row, 'branchNameEn', 'branchNameAr') },
-            performedBy: text(row, 'recordedByName', 'recordedByUserId'),
-            amount: number(row, 'paidAmount'),
+            branch: namedLoc(text(row, 'branchNameAr'), text(row, 'branchNameEn'), directory.branches, id(row, 'branchId')),
+            performedBy: namedPerson(text(row, 'recordedByName'), directory.people, text(row, 'recordedByUserId')),
+            amount: numberOrNull(row, 'paidAmount'),
           })),
           ...(redemptions ? reportItems(redemptions) : []).map((row) => ({
             id: id(row, 'redemptionId', 'id'),
             type: 'redemption' as TransactionType,
             at: text(row, 'redeemedAt', 'redeemedOn'),
-            customerName: text(row, 'customerName', 'customerId') || '—',
+            customerName: text(row, 'customerName') || '—',
             cardNumber: text(row, 'cardNumber'),
-            benefit: text(row, 'benefitNameAr')
-              ? { ar: text(row, 'benefitNameAr'), en: text(row, 'benefitNameEn', 'benefitNameAr') }
-              : text(row, 'offerNameAr')
-                ? { ar: text(row, 'offerNameAr'), en: text(row, 'offerNameAr') }
-                : null,
-            branch: { ar: text(row, 'branchNameAr') || id(row, 'branchId'), en: text(row, 'branchNameEn') || id(row, 'branchId') },
-            performedBy: text(row, 'performedByName', 'performedByUserId'),
+            benefit: redemptionBenefit(row),
+            branch: namedLoc(text(row, 'branchNameAr'), text(row, 'branchNameEn'), directory.branches, id(row, 'branchId')),
+            performedBy: namedPerson(text(row, 'performedByName'), directory.people, text(row, 'performedByUserId')),
             amount: null,
           })),
         ]
@@ -348,7 +346,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
         }));
         return {
           totalRevenue: number(metrics, 'totalRecordedPayments'),
-          todayRevenue: todayPay ? number(one(todayPay), 'totalRecordedAmount') : null,
+          todayRevenue: todayPay ? numberOrNull(one(todayPay), 'totalRecordedAmount') : null,
           activeSubscriptions: number(metrics, 'activeSubscriptions'),
           newSubscriptions: ops ? number(ops, 'newSubscriptions') : null,
           renewedSubscriptions: ops ? number(ops, 'renewals') : null,
@@ -366,7 +364,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
           series: [],
           merchants: [],
           branches: ops
-            ? groupOps(ops, 'byBranch').map((row) => ({
+            ? groupOps(ops, 'byBranch', directory).map((row) => ({
                 name: { ar: row.name, en: row.name },
                 revenue: 0,
                 subscriptions: row.activations,
@@ -374,14 +372,8 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
               }))
             : [],
           cardStatuses,
-          benefitUsage: usage
-            ? reportItems(usage).map((row) => ({
-                name: loc(row, 'name', 'benefitName'),
-                type: null,
-                count: number(row, 'activeRedemptions'),
-              }))
-            : [],
-          cashiers: ops ? groupOps(ops, 'byCashier') : [],
+          benefitUsage: usage ? usageBars(usage, directory.branches) : [],
+          cashiers: ops ? groupOps(ops, 'byCashier', directory) : [],
           recent,
           paymentsOk: payments !== null,
           redemptionsOk: redemptions !== null,
@@ -558,8 +550,6 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   // ───────────────────────────── cards & batches ─────────────────────────────
 
   cards(query: ListQuery): Observable<Page<PhysicalCard>> {
-    const search = (query.search ?? '').trim();
-    const assignment = assignmentCode(query['assignment']);
     let params = this.merchantParams(query.merchantId);
     const planId = query['planId'];
     if (typeof planId === 'string' && planId && planId !== 'all') {
@@ -568,11 +558,21 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     }
     const statusCode = cardStatusCode(query['status']);
     if (statusCode !== undefined) params = params.set('status', statusCode);
-    params = params.set('page', query.page).set('pageSize', query.pageSize);
-    if (search) params = params.set('cardNumber', search);
-    const path = search || assignment === undefined ? '/subscription-cards/catalog' : '/subscription-cards/inventory/cards';
-    if (!search && assignment !== undefined) params = params.set('assignmentType', assignment);
-    return this.get<unknown>(path, params).pipe(map((body) => page(body, card)));
+    return forkJoin({
+      cards: this.get<unknown>('/subscription-cards', params),
+      merchants: this.merchantNames(),
+    }).pipe(
+      map(({ cards, merchants }) => {
+        let rows = list(cards).map((row) => withMerchant(card(row), merchants));
+        const search = (query.search ?? '').trim().toLowerCase();
+        if (search) rows = rows.filter((row) => row.cardNumber.toLowerCase().includes(search));
+        const assignment = query['assignment'];
+        if (typeof assignment === 'string' && assignment && assignment !== 'all') {
+          rows = rows.filter((row) => row.assignment === assignment);
+        }
+        return clientPage(rows, { ...query, search: '' }, (row) => `${row.cardNumber} ${row.customerName ?? ''} ${row.plan?.ar ?? ''} ${row.plan?.en ?? ''}`);
+      }),
+    );
   }
 
   override inventory(query: ListQuery): Observable<InventoryPlan[]> {
@@ -589,11 +589,8 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     return this.get<unknown>('/subscription-cards/inventory', params).pipe(map((body) => list(body).map(inventoryPlan)));
   }
 
-  override exportCard(cardId: string): Observable<BatchExport> {
-    return this.http.get(`${environment.apiUrl}/subscription-cards/${cardId}/export`, { params: { format: 'csv' }, responseType: 'text' }).pipe(
-      map((content) => ({ fileName: `card-${cardId}.csv`, content, rows: Math.max(0, content.split('\n').length - 1) })),
-      catchError((error) => throwError(() => asError(error))),
-    );
+  override exportCard(cardId: string, format = 'png'): Observable<BatchExport> {
+    return this.exportFile(`/subscription-cards/${cardId}/export`, format, `card-${cardId}`);
   }
 
   override offers(query: ListQuery): Observable<Page<Offer>> {
@@ -711,20 +708,29 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     }).pipe(map((body) => batch(one(body))));
   }
 
-  exportBatch(batchId: string, _reexport: boolean): Observable<BatchExport> {
-    return this.http.get(`${environment.apiUrl}/subscription-card-batches/${batchId}/export`, { params: { format: 'csv' }, responseType: 'text' }).pipe(
-      map((content) => ({ fileName: `batch-${batchId}.csv`, content, rows: Math.max(0, content.split('\n').length - 1) })),
-      catchError((error) => throwError(() => asError(error))),
-    );
+  exportBatch(batchId: string, format = 'csv'): Observable<BatchExport> {
+    return this.exportFile(`/subscription-card-batches/${batchId}/export`, format, `batch-${batchId}`);
   }
 
   // ───────────────────────────── subscriptions ─────────────────────────────
 
   subscriptions(query: ListQuery): Observable<Page<SubscriptionRow>> {
     const path = this.isManager ? '/admin/subscriptions' : '/user-subscriptions/me';
-    return this.get<unknown>(path, this.merchantParams(query.merchantId)).pipe(
-      map((body) => {
-        let rows = list(body).map(subscription);
+    const params = this.merchantParams(query.merchantId);
+    const related = this.isManager
+      ? forkJoin({
+          plans: this.get<unknown>(this.planListPath()).pipe(catchError(() => of([]))),
+          merchants: this.merchantNames(),
+          cards: this.get<unknown>('/subscription-cards', params).pipe(catchError(() => of(null))),
+          payments: this.get<unknown>('/admin/subscriptions/payments', params).pipe(catchError(() => of(null))),
+        })
+      : of({ plans: [] as unknown, merchants: new Map<string, Loc>(), cards: null as unknown, payments: null as unknown });
+    return forkJoin({ body: this.get<unknown>(path, params), related }).pipe(
+      map(({ body, related: links }) => {
+        const plans = planNames(list(links.plans));
+        const cards = links.cards === null ? null : cardsBySubscription(list(links.cards).map(card));
+        const payments = links.payments === null ? null : paymentsBySubscription(list(links.payments));
+        let rows = list(body).map((row) => linkSubscription(subscription(row), plans, links.merchants, cards, payments));
         const wanted = query['status'];
         const planId = query['planId'];
         if (typeof wanted === 'string' && wanted && wanted !== 'all') rows = rows.filter((row) => row.status === wanted);
@@ -738,11 +744,21 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     const details = this.get<unknown>(`/user-subscriptions/${subId}/details`).pipe(
       catchError(() => this.get<unknown>(this.isManager ? `/admin/subscriptions/${subId}` : `/user-subscriptions/me/${subId}`)),
     );
-    return forkJoin({ body: details, benefits: this.periodBenefits(subId) }).pipe(
-      map(({ body, benefits }) => {
+    const cards = this.isManager ? this.get<unknown>('/subscription-cards', this.merchantParams()).pipe(catchError(() => of(null))) : of(null);
+    return forkJoin({ body: details, benefits: this.periodBenefits(subId), cards, merchants: this.merchantNames() }).pipe(
+      map(({ body, benefits, cards: cardBody, merchants }) => {
         const row = one(body);
         const result = detail(row);
-        return { ...result, benefits: result.benefits ?? benefits };
+        const linked = cardBody === null ? null : cardsBySubscription(list(cardBody).map(card)).get(result.id) ?? null;
+        const merchant = hasLoc(result.merchant) ? result.merchant : merchants.get(result.merchantId) ?? result.merchant;
+        return {
+          ...result,
+          merchant,
+          cardNumber: result.cardNumber || (linked?.length === 1 ? linked[0].cardNumber : ''),
+          cardStatus: result.cardStatus ?? (linked?.length === 1 ? linked[0].status : null),
+          card: linked?.length === 1 ? { ...linked[0], merchant } : { ...result.card, merchant },
+          benefits: result.benefits ?? benefits,
+        };
       }),
     );
   }
@@ -775,11 +791,8 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     return this.blockCardOnly(subId, reason).pipe(switchMap(() => this.suspend(subId, reason)));
   }
 
-  replaceCard(subId: string, newCardNumber: string, reason: string): Observable<OpResult> {
-    return this.subscription(subId).pipe(
-      switchMap((row) => this.post(`/subscription-cards/${row.card.id}/replace`, { newCardCode: newCardNumber, reason, ...this.merchantBody() })),
-      map(() => ({})),
-    );
+  replaceCard(cardId: string, newCardNumber: string, reason: string): Observable<OpResult> {
+    return this.post(`/subscription-cards/${cardId}/replace`, { newCardCode: newCardNumber, reason, ...this.merchantBody() }).pipe(map(() => ({})));
   }
 
   // ───────────────────────────── scan & redeem ─────────────────────────────
@@ -830,12 +843,27 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   redeem(input: RedeemInput): Observable<RedeemResult> {
-    const offerId = num(input.offerId ?? '');
-    const offer = offerId !== undefined;
+    const offerId = positiveId(input.offerId);
+    const versionId = positiveId(input.offerVersionId);
+    const periodBenefitId = positiveId(input.periodBenefitId);
+    const named = (input.sourceType || '').replace(/[\s_-]+/g, '').toLowerCase();
+    const offerReady = offerId !== undefined && versionId !== undefined;
+    const benefitReady = periodBenefitId !== undefined;
+    const body =
+      named === 'dynamicoffer' && offerReady
+        ? { code: input.code, offerId, expectedOfferVersionId: versionId }
+        : named === 'guaranteed' && benefitReady
+          ? { code: input.code, periodBenefitId }
+          : named === '' && offerReady && !benefitReady
+            ? { code: input.code, offerId, expectedOfferVersionId: versionId }
+            : named === '' && benefitReady && !offerReady
+              ? { code: input.code, periodBenefitId }
+              : null;
+    if (!body) {
+      return throwError(() => new ApiError('UNKNOWN', 'الميزة أو العرض غير مكتملين في رد المسح.', 400));
+    }
     return this.post('/subscription-cards/redeem', {
-      code: input.code,
-      periodBenefitId: offer ? 0 : num(input.periodBenefitId) ?? input.periodBenefitId,
-      ...(offer ? { offerId, expectedOfferVersionId: num(input.offerVersionId ?? '') } : {}),
+      ...body,
       branchId: num(input.branchId) ?? input.branchId,
       idempotencyKey: input.idempotencyKey,
       ...this.merchantBody(),
@@ -942,21 +970,81 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   // ───────────────────────────── customers ─────────────────────────────
 
   customers(query: ListQuery): Observable<Page<Customer>> {
-    const path = this.isManager ? '/admin/subscriptions/customers' : '/cashier/customers';
-    const params = this.isManager ? this.merchantParams(query.merchantId) : new HttpParams();
-    return this.get<unknown>(path, params).pipe(map((body) => clientPage(list(body).map(customer), query, (row) => `${row.name} ${row.phone}`)));
+    if (!this.isManager) {
+      return this.get<unknown>('/cashier/customers').pipe(map((body) => clientPage(list(body).map(customer), query, (row) => `${row.name} ${row.phone}`)));
+    }
+    const params = this.merchantParams(query.merchantId);
+    return forkJoin({
+      people: this.get<unknown>('/admin/subscriptions/customers', params),
+      subscriptions: this.get<unknown>('/admin/subscriptions', params).pipe(catchError(() => of(null))),
+      cards: this.get<unknown>('/subscription-cards', params).pipe(catchError(() => of(null))),
+      merchants: this.merchantNames(),
+    }).pipe(
+      map(({ people, subscriptions, cards, merchants }) => {
+        const subscriptionCounts = subscriptions === null ? null : countKeyed(list(subscriptions), (row) => `${id(row, 'merchantId')}:${id(row, 'userId')}`);
+        const cardCounts = cards === null ? null : countKeyed(list(cards), (row) => `${id(row, 'merchantId')}:${id(row, 'userId')}`);
+        const rows = list(people).map((row) => {
+          const person = customer(row);
+          const merchantId = id(row, 'merchantId');
+          const merchant = merchants.get(merchantId);
+          const key = merchantId && person.id ? `${merchantId}:${person.id}` : '';
+          return {
+            ...person,
+            merchants: merchant && hasLoc(merchant) ? [merchant] : person.merchants,
+            subscriptionsCount: subscriptionCounts === null ? null : key ? subscriptionCounts.get(key) ?? 0 : null,
+            cardsCount: cardCounts === null ? null : key ? cardCounts.get(key) ?? 0 : null,
+          };
+        });
+        return clientPage(rows, query, (row) => `${row.name} ${row.phone}`);
+      }),
+    );
   }
 
   customer(customerId: string): Observable<CustomerDetail> {
-    return this.customers({ page: 1, pageSize: 500 }).pipe(
-      map((result) => {
-        const found = result.items.find((row) => row.id === customerId);
-        if (!found) {
+    const params = this.merchantParams();
+    return forkJoin({
+      people: this.get<unknown>('/admin/subscriptions/customers', params),
+      subscriptions: this.get<unknown>('/admin/subscriptions', params),
+      cards: this.get<unknown>('/subscription-cards', params),
+      payments: this.get<unknown>('/admin/subscriptions/payments', params),
+      redemptions: this.get<unknown>('/admin/subscriptions/redemptions', params),
+      plans: this.get<unknown>(this.planListPath()).pipe(catchError(() => of([]))),
+      merchants: this.merchantNames(),
+    }).pipe(
+      map(({ people, subscriptions, cards, payments, redemptions, plans, merchants }) => {
+        const person = list(people).map(customer).find((row) => row.id === customerId);
+        if (!person) {
           throw new ApiError('NOT_FOUND', 'العميل غير موجود.', 404);
         }
-        return { ...found, subscriptions: [], cards: [], payments: [], redemptions: [] };
+        const merchant = list(people)
+          .filter((row) => id(row, 'userId') === customerId)
+          .map((row) => merchants.get(id(row, 'merchantId')))
+          .filter((name): name is Loc => !!name && hasLoc(name));
+        const planLookup = planNames(list(plans));
+        const cardRows = list(cards).map(card).filter((row) => row.customerId === customerId);
+        const paymentRows = list(payments).filter((row) => id(row, 'customerId') === customerId);
+        const subscriptionRows = list(subscriptions)
+          .filter((row) => id(row, 'userId') === customerId)
+          .map((row) => linkSubscription(subscription(row), planLookup, merchants, cardsBySubscription(cardRows), paymentsBySubscription(paymentRows)));
+        return {
+          ...person,
+          merchants: merchant.length ? merchant : person.merchants,
+          subscriptionsCount: subscriptionRows.length,
+          cardsCount: cardRows.length,
+          subscriptions: subscriptionRows,
+          cards: cardRows,
+          payments: paymentRows.map((row) => {
+            const mapped = payment(row);
+            return { ...mapped, customerName: mapped.customerName || person.name };
+          }),
+          redemptions: list(redemptions).filter((row) => id(row, 'userId') === customerId).map(redemption),
+        };
       }),
     );
+  }
+
+  override cancelPending(subscriptionId: string, reason: string): Observable<OpResult> {
+    return this.post(`/user-subscriptions/${subscriptionId}/cancel`, { reason: reason.trim(), ...this.merchantBody() }).pipe(map(() => ({})));
   }
 
   lookupCustomer(phone: string): Observable<CustomerLookup> {
@@ -983,7 +1071,14 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
 
   payments(query: ListQuery): Observable<Page<Payment>> {
     return this.get<unknown>('/admin/subscriptions/payments', this.merchantParams(query.merchantId)).pipe(
-      map((body) => clientPage(list(body).map(payment), query, (row) => `${row.reference} ${row.customerName} ${row.cardNumber}`)),
+      map((body) => {
+        const rows = list(body)
+          .filter((row) => matchesScope(row, query, ['paidAt', 'createdAt']))
+          .map(payment)
+          .filter((row) => query['status'] !== 'confirmed' && query['status'] !== 'pending' ? true : row.status === query['status'])
+          .filter((row) => query['operation'] !== 'activation' && query['operation'] !== 'renewal' ? true : row.operation === query['operation']);
+        return clientPage(rows, query, (row) => `${row.reference} ${row.customerName} ${row.cardNumber}`);
+      }),
     );
   }
 
@@ -1014,7 +1109,13 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
 
   redemptions(query: ListQuery): Observable<Page<Redemption>> {
     return this.get<unknown>('/admin/subscriptions/redemptions', this.merchantParams(query.merchantId)).pipe(
-      map((body) => clientPage(list(body).map(redemption), query, (row) => `${row.customerName} ${row.cardNumber} ${row.benefit?.ar ?? ''} ${row.benefit?.en ?? ''}`)),
+      map((body) => {
+        const rows = list(body)
+          .filter((row) => matchesScope(row, query, ['redeemedOn', 'redeemedAt', 'createdAt']))
+          .map(redemption)
+          .filter((row) => query['status'] !== 'completed' && query['status'] !== 'cancelled' ? true : row.status === query['status']);
+        return clientPage(rows, query, (row) => `${row.customerName} ${row.cardNumber} ${row.benefit?.ar ?? ''} ${row.benefit?.en ?? ''}`);
+      }),
     );
   }
 
@@ -1060,10 +1161,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   cashierOperations(cashierId: string, query: ListQuery): Observable<Page<CashierTransaction>> {
-    return this.get<unknown>(`/cashiers/${cashierId}/operations`, this.operationParams(query)).pipe(
-      map((body) => page(body, transaction)),
-      switchMap((result) => this.withRedemptions(result)),
-    );
+    return this.operationPage(`/cashiers/${cashierId}/operations`, query, false);
   }
 
   // ───────────────────────────── branches ─────────────────────────────
@@ -1112,6 +1210,16 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
         return this.put(`/Branches/${branchId}`, { ...keep, ...fields });
       }),
       map(() => ({})),
+    );
+  }
+
+  override deleteBranch(branchId: string): Observable<OpResult> {
+    if (!this.auth.isMerchant) {
+      return throwError(() => new ApiError('FORBIDDEN', 'حذف الفرع يتم من حساب التاجر نفسه.', 403));
+    }
+    return this.http.delete(`${environment.apiUrl}/Branches/${branchId}`).pipe(
+      map(() => ({})),
+      catchError((error) => throwError(() => asError(error))),
     );
   }
 
@@ -1184,7 +1292,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
           cardNumber: linked ? text(linked, 'cardNumber') : '',
           qrCode: linked ? customerQr(linked) : null,
           qrImage: linked ? imageUrl(text(linked, 'qrImageUrl', 'qrImage', 'qrCodeImage', 'qrCodeUrl')) : null,
-          cardStatus: linked ? (explicitCardStatus(linked) ?? base.cardStatus) : (stated ?? base.cardStatus),
+          cardStatus: (linked ? explicitCardStatus(linked) ?? base.cardStatus : stated ?? base.cardStatus) ?? 'unassigned',
           cardLinked: !!linked || stated !== null,
           cardsUnavailable: cards === undefined,
           subscriptionStatus: subscriptionStatusOf(mine),
@@ -1337,8 +1445,12 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     if (typeof customerId === 'string' && customerId.trim()) {
       params = params.set('CustomerId', customerId.trim());
     }
-    return this.get<unknown>('/admin/reports/audits', params).pipe(
-      map((body) => page(obj(one(body)['rows']) ?? one(body), audit)),
+    return forkJoin({
+      body: this.get<unknown>('/admin/reports/audits', params),
+      directory: this.dashboardDirectory({ merchantId: query.merchantId }),
+      merchants: this.merchantNames(),
+    }).pipe(
+      map(({ body, directory, merchants }) => page(obj(one(body)['rows']) ?? one(body), (row) => audit(row, directory, merchants))),
     );
   }
 
@@ -1347,62 +1459,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   myTransactions(query: ListQuery): Observable<Page<CashierTransaction>> {
-    return this.get<unknown>('/cashier/operations', this.operationParams(query)).pipe(
-      map((body) => page(body, transaction)),
-      switchMap((result) => this.withRedemptions(result)),
-    );
-  }
-
-  /**
-   * A cashier operation row has no benefit name and no customer. Details list each redemption on its
-   * own, the same way the merchant redemptions table does, and the subscription list has the name.
-   * Each redemption row keeps the one gift recorded at that time. Other operation types stay blank.
-   */
-  private withRedemptions(result: Page<CashierTransaction>): Observable<Page<CashierTransaction>> {
-    const ids = [...new Set(result.items.map((item) => item.subscriptionId).filter((value): value is string => !!value))];
-    const gifts$ = ids.length
-      ? forkJoin(
-          ids.map((subId) =>
-            this.get<unknown>(`/user-subscriptions/${subId}/details`).pipe(
-              map((body) => {
-                const row = one(body);
-                return { subId, gifts: giftRecords(list(row['redemptions'])), amount: numberOrNull(row, 'paidPrice', 'price') };
-              }),
-              catchError(() => of({ subId, gifts: [] as GiftRecord[], amount: null as number | null })),
-            ),
-          ),
-        )
-      : of([] as { subId: string; gifts: GiftRecord[]; amount: number | null }[]);
-    const names$ = forkJoin([1, 2, 3, 4, 5].map((status) => this.merchantSubscriptions(status).pipe(catchError(() => of([] as SubscriptionRow[]))))).pipe(
-      map((groups) => {
-        const names = new Map<string, string>();
-        groups.flat().forEach((row) => {
-          if (row.id && row.customerName.trim()) names.set(row.id, row.customerName.trim());
-        });
-        return names;
-      }),
-    );
-    return forkJoin({ groups: gifts$, names: names$ }).pipe(
-      map(({ groups, names }) => {
-        const byId = new Map(groups.map((group) => [group.subId, group]));
-        const used = new Map<string, Set<number>>();
-        return {
-          ...result,
-          items: result.items.map((item) => {
-            const info = item.subscriptionId ? byId.get(item.subscriptionId) : undefined;
-            const customerName = item.customerName.trim() || (item.subscriptionId ? names.get(item.subscriptionId) ?? '' : '');
-            const amount = item.amount ?? (item.type === 'redemption' ? null : info?.amount ?? null);
-            if (item.type !== 'redemption' || !info) {
-              return { ...item, customerName, amount };
-            }
-            const taken = used.get(item.subscriptionId!) ?? new Set<number>();
-            used.set(item.subscriptionId!, taken);
-            const benefit = takeGift(info.gifts, taken, item.at);
-            return { ...item, customerName, amount, ...(benefit ? { benefit } : {}) };
-          }),
-        };
-      }),
-    );
+    return this.operationPage('/cashier/operations', query, true);
   }
 
   // ───────────────────────────── plumbing ─────────────────────────────
@@ -1418,9 +1475,82 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     return merchantId === undefined ? {} : { merchantId };
   }
 
+  /**
+   * The cashier operations endpoint accepts one operation type. Redemption is stored as two types,
+   * so that filter is applied after reading every page. The manager endpoint has no type parameter,
+   * so any selected type is applied the same way and is not sent as a query value.
+   */
+  private operationPage(path: string, query: ListQuery, serverFiltersType: boolean): Observable<Page<CashierTransaction>> {
+    const type = query['type'];
+    const selected = typeof type === 'string' ? type : '';
+    const serverCanFilter = serverFiltersType && selected !== 'redemption';
+    if (!selected || selected === 'all' || serverCanFilter) {
+      const sent = serverCanFilter ? query : { ...query, type: 'all' };
+      return this.get<unknown>(path, this.operationParams(sent)).pipe(map((body) => page(body, transaction)));
+    }
+    const size = 50;
+    const load = (pageNo: number, carried: CashierTransaction[]): Observable<CashierTransaction[]> =>
+      this.get<unknown>(path, this.operationParams({ ...query, type: 'all', page: pageNo, pageSize: size })).pipe(
+        switchMap((body) => {
+          const result = page(body, transaction);
+          const next = carried.concat(result.items.filter((item) => item.type === selected));
+          if (!result.items.length || pageNo * size >= result.total) return of(next);
+          return load(pageNo + 1, next);
+        }),
+      );
+    return load(1, []).pipe(map((items) => clientPage(items, query, (row) => `${row.customerName} ${row.cardNumber} ${row.reference}`)));
+  }
+
+  private merchantNames(): Observable<Map<string, Loc>> {
+    const source = this.auth.isAdmin
+      ? this.get<unknown>('/Merchants').pipe(catchError(() => of([])))
+      : this.auth.isMerchant
+        ? this.get<unknown>('/Merchants/me').pipe(catchError(() => of(null)))
+        : of([]);
+    return source.pipe(
+      map((body) => {
+        const names = new Map<string, Loc>();
+        const rows = body === null ? [] : Array.isArray(body) ? list(body) : [one(body as unknown)];
+        rows.forEach((row) => {
+          const key = id(row, 'id', 'merchantId');
+          const name = loc(row, 'businessName', 'name');
+          if (key && hasLoc(name)) names.set(key, name);
+        });
+        return names;
+      }),
+    );
+  }
+
   private merchant(): number | undefined {
     const fromScope = this.scope.merchantId !== 'all' ? this.scope.merchantId : this.auth.merchantId;
     return fromScope ? num(fromScope) : undefined;
+  }
+
+  /**
+   * Names for operations grouped only by id. Cashiers come from the cashier list, branches from the
+   * merchant's own branches. A missing name stays unresolved; the id is not shown in its place.
+   */
+  private dashboardDirectory(scope: ScopeQuery): Observable<{ people: Map<string, string>; branches: Map<string, string> }> {
+    const cashiers$ = this.isManager ? this.get<unknown>('/cashiers').pipe(catchError(() => of([]))) : of([]);
+    const merchants$ = this.auth.isAdmin ? this.get<unknown>('/Merchants').pipe(catchError(() => of([]))) : of([]);
+    return forkJoin({ cashiers: cashiers$, merchants: merchants$ }).pipe(
+      switchMap(({ cashiers, merchants }) => {
+        const merchantIds = this.auth.isAdmin
+          ? scope.merchantId && scope.merchantId !== 'all'
+            ? [scope.merchantId]
+            : list(merchants).map((row) => id(row))
+          : [];
+        const branches$ = this.auth.isMerchant
+          ? this.get<unknown>('/Branches/me').pipe(catchError(() => of([])))
+          : this.branchesOfMerchants(merchantIds).pipe(catchError(() => of([])));
+        return branches$.pipe(
+          map((branches) => ({
+            people: cashierNames(list(cashiers)),
+            branches: branchNames(list(branches)),
+          })),
+        );
+      }),
+    );
   }
 
   /** Dashboard accepts only merchantId and expiringWithinDays. Dates and branch are rejected. */
@@ -1514,6 +1644,33 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     const operationType = operationTypeParam(query['type']);
     if (operationType) params = params.set('operationType', operationType);
     return params;
+  }
+
+  private exportFile(path: string, format: string, fallbackName: string): Observable<BatchExport> {
+    const safe = ['pdf', 'png', 'zip', 'csv', 'xlsx'].includes(format) ? format : 'csv';
+    return this.http.get(`${environment.apiUrl}${path}`, { params: { format: safe }, responseType: 'blob', observe: 'response' }).pipe(
+      map((response) => {
+        const blob = response.body ?? new Blob();
+        const named = /filename=\"?([^\";]+)\"?/i.exec(response.headers.get('content-disposition') ?? '');
+        return { fileName: named?.[1] || `${fallbackName}.${safe}`, content: '', rows: 0, blob };
+      }),
+      catchError((error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.error instanceof Blob) {
+          return from((error.error as Blob).text()).pipe(
+            switchMap((raw) => {
+              let parsed: unknown = raw;
+              try {
+                parsed = JSON.parse(raw);
+              } catch {
+                parsed = raw;
+              }
+              return throwError(() => asError(new HttpErrorResponse({ error: parsed, status: error.status, statusText: error.statusText, url: error.url ?? undefined })));
+            }),
+          );
+        }
+        return throwError(() => asError(error));
+      }),
+    );
   }
 
   private get<T>(path: string, params?: HttpParams): Observable<T> {
@@ -1629,11 +1786,13 @@ function reportPage(body: unknown, key = 'rows'): { items: Rec[]; total: number;
   };
 }
 
-function groupOps(body: Rec, key: string): { name: string; activations: number; renewals: number; redemptions: number }[] {
+function groupOps(body: Rec, key: string, directory: NameDirectory): { name: string; activations: number; renewals: number; redemptions: number }[] {
   const rows = Array.isArray(body[key]) ? (body[key] as unknown[]) : [];
   return rows.map((item) => {
     const row = obj(item) ?? {};
-    const label = text(row, 'name', 'branchNameAr', 'cashierUserId') || id(row, 'branchId', 'cashierId') || '—';
+    const label = key === 'byCashier'
+      ? namedPerson(text(row, 'cashierName', 'fullName'), directory.people, text(row, 'cashierUserId'))
+      : directory.branches.get(id(row, 'branchId')) || (row['unspecifiedBranch'] === true ? '—' : '—');
     return {
       name: label,
       activations: number(row, 'cardActivations', 'newSubscriptions'),
@@ -1641,6 +1800,79 @@ function groupOps(body: Rec, key: string): { name: string; activations: number; 
       redemptions: number(row, 'redemptions'),
     };
   });
+}
+
+interface NameDirectory {
+  people: Map<string, string>;
+  branches: Map<string, string>;
+}
+
+function cashierNames(rows: Rec[]): Map<string, string> {
+  const names = new Map<string, string>();
+  rows.forEach((row) => {
+    const name = text(row, 'fullName', 'name');
+    if (!name) return;
+    const userId = text(row, 'userId');
+    const profileId = id(row, 'id', 'cashierId');
+    if (userId) names.set(userId, name);
+    if (profileId) names.set(profileId, name);
+  });
+  return names;
+}
+
+function branchNames(rows: Rec[]): Map<string, string> {
+  const names = new Map<string, string>();
+  rows.forEach((row) => {
+    const name = text(row, 'branchNameAr', 'nameAr', 'branchName') || text(row, 'branchNameEn', 'nameEn');
+    const key = id(row, 'id', 'branchId');
+    if (key && name) names.set(key, name);
+  });
+  return names;
+}
+
+function namedPerson(explicit: string, people: Map<string, string>, userId: string): string {
+  if (explicit && !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(explicit)) return explicit;
+  return (userId && people.get(userId)) || '—';
+}
+
+function namedLoc(ar: string, en: string, branches: Map<string, string>, branchId: string): Loc {
+  if (ar || en) return { ar: ar || en, en: en || ar };
+  const name = branchId ? branches.get(branchId) ?? '' : '';
+  return name ? { ar: name, en: name } : { ar: '', en: '' };
+}
+
+/** One bar per period-benefit or offer id. Rows that share a name stay separate. */
+function usageBars(body: unknown, branches: Map<string, string>): { name: Loc; type: null; count: number }[] {
+  const benefits = reportPage(body, 'rows').items;
+  const offers = reportPage(body, 'offerRows').items;
+  const benefitNames = benefits.map((row) => text(row, 'nameAr') || text(row, 'nameEn'));
+  const repeated = new Set(benefitNames.filter((name, index) => name && benefitNames.indexOf(name) !== index));
+  const benefitBars = benefits.map((row) => {
+    const name = loc(row, 'name');
+    const key = text(row, 'nameAr') || text(row, 'nameEn');
+    const mark = [id(row, 'periodBenefitId') ? `#${id(row, 'periodBenefitId')}` : '', branches.get(id(row, 'branchId')) ?? ''].filter(Boolean).join(' · ');
+    const label = repeated.has(key) && mark ? { ar: `${name.ar || name.en} · ${mark}`, en: `${name.en || name.ar} · ${mark}` } : name;
+    return { name: label, type: null, count: number(row, 'activeRedemptions') };
+  });
+  const offerBars = offers.map((row) => {
+    const name = loc(row, 'name');
+    const mark = id(row, 'offerId') ? `#${id(row, 'offerId')}` : '';
+    const label = mark ? { ar: `${name.ar || name.en} · ${mark}`, en: `${name.en || name.ar} · ${mark}` } : name;
+    return { name: label, type: null, count: number(row, 'activeRedemptions') };
+  });
+  return [...benefitBars, ...offerBars];
+}
+
+function redemptionBenefit(row: Rec): Loc | null {
+  const benefitId = id(row, 'periodBenefitId');
+  const offerId = id(row, 'offerId');
+  const benefit = loc(row, 'benefitName');
+  const offer = loc(row, 'offerName');
+  if (offerId && offerId !== '0' && hasLoc(offer)) return offer;
+  if (benefitId && benefitId !== '0' && hasLoc(benefit)) return benefit;
+  if (hasLoc(benefit)) return benefit;
+  if (hasLoc(offer)) return offer;
+  return null;
 }
 
 function paymentKind(value: string): TransactionType {
@@ -1678,6 +1910,16 @@ function page<T>(body: unknown, mapRow: (row: Rec) => T): Page<T> {
   const items = list(body).map(mapRow);
   const total = row ? number(row, 'totalCount', 'total', 'count') : 0;
   return { items, total: total || items.length };
+}
+
+function matchesScope(row: Rec, query: ListQuery, dateKeys: string[]): boolean {
+  if (query.branchId && query.branchId !== 'all' && id(row, 'branchId') !== query.branchId) return false;
+  if (!query.from && !query.to) return true;
+  const day = text(row, ...dateKeys).slice(0, 10);
+  if (!day) return false;
+  if (query.from && day < query.from.slice(0, 10)) return false;
+  if (query.to && day > query.to.slice(0, 10)) return false;
+  return true;
 }
 
 function clientPage<T>(items: T[], query: ListQuery, textOf: (item: T) => string): Page<T> {
@@ -1869,6 +2111,16 @@ function benefitType(row: Rec): BenefitType {
 
 function limitType(row: Rec): UsageLimitType {
   return enumValue(row, ['usageLimitType', 'limitType'], USAGE_LIMIT_TYPES, USAGE_LIMIT_CODE, 'unlimited');
+}
+
+/** A missing limit type stays unknown. Unlimited is used only when the payload says so. */
+function knownLimitType(row: Rec): UsageLimitType | null {
+  if (row['isUnlimited'] === true) return 'unlimited';
+  const present = ['usageLimitTypeName', 'usageLimitType', 'limitTypeName', 'limitType'].some((key) => {
+    const value = row[key];
+    return value !== undefined && value !== null && value !== '';
+  });
+  return present ? limitType(row) : null;
 }
 
 function hasBenefits(row: Rec): boolean {
@@ -2425,7 +2677,7 @@ function offerTerms(input: OfferInput): Rec {
 function offer(row: Rec): Offer {
   const version = obj(row['currentVersion']) ?? obj(row['draftVersion']) ?? row;
   const type = benefitType(version);
-  const usageLimitType = limitType(version);
+  const usageLimitType = knownLimitType(version);
   const statusName = text(row, 'status').toLowerCase();
   const audienceName = text(row, 'audience').toLowerCase();
   return {
@@ -2536,9 +2788,15 @@ function periodBenefit(row: Rec, strict: boolean): PeriodBenefit {
   const periodBenefitId = strict
     ? id(row, 'periodBenefitId', 'subscriptionPeriodBenefitId')
     : id(row, 'periodBenefitId', 'subscriptionPeriodBenefitId', 'id');
+  const offerId = id(row, 'offerId') || null;
+  const offerVersionId = id(row, 'offerVersionId', 'expectedOfferVersionId', 'currentVersionId') || offerVersionFrom(text(row, 'identifier'));
+  const sourceType = text(row, 'sourceType') || (offerId && offerId !== '0' ? 'DynamicOffer' : periodBenefitId && periodBenefitId !== '0' ? 'Guaranteed' : '');
+  const offer = sourceType.replace(/[\s_-]+/g, '').toLowerCase() === 'dynamicoffer';
+  const canRedeem = row['canRedeem'] === true || row['canUse'] === true;
+  const canUse = offer ? canRedeem && !!offerId && offerId !== '0' && !!offerVersionId && offerVersionId !== '0' : canRedeem && !!periodBenefitId && periodBenefitId !== '0';
   const rawStatus = status(row, '', 'statusName', 'status', 'availability');
-  const canUse = (bool(row, 'canUse', 'canRedeem', false) || bool(row, 'isAvailable', 'available', false)) && !!periodBenefitId;
   const known = BENEFIT_STATUSES.find((item) => item.toLowerCase() === rawStatus.toLowerCase());
+  const usageLimitType = knownLimitType(row);
   return {
     periodBenefitId,
     planBenefitId: id(row, 'subscriptionPlanBenefitId', 'planBenefitId') || null,
@@ -2548,14 +2806,14 @@ function periodBenefit(row: Rec, strict: boolean): PeriodBenefit {
     percentage: def.percentage,
     fixedAmount: def.fixedAmount,
     specialPrice: def.specialPrice ?? null,
-    offerId: id(row, 'offerId') || null,
-    offerVersionId: id(row, 'offerVersionId', 'expectedOfferVersionId', 'currentVersionId') || offerVersionFrom(text(row, 'identifier')),
-    sourceType: text(row, 'sourceType') || (id(row, 'offerId') ? 'DynamicOffer' : 'Guaranteed'),
-    sharedUsage: list(row['sharedUsage']).map(sharedUsage),
-    usageLimitType: def.usageLimitType,
-    usageLimit: def.usageLimit,
-    used: number(row, 'used', 'usedCount', 'usageCount', 'usedQuantity'),
-    remaining: def.usageLimitType === 'unlimited' ? null : numberOrNull(row, 'remaining', 'remainingCount', 'remainingUses', 'remainingQuantity'),
+    offerId,
+    offerVersionId,
+    sourceType,
+    sharedUsage: list(row['sharedUsage']).map(sharedUsage).filter((item): item is SharedUsage => !!item),
+    usageLimitType,
+    usageLimit: usageLimitType && usageLimitType !== 'unlimited' ? numberOrNull(row, 'usageLimit', 'limit') : usageLimitType === 'unlimited' ? null : null,
+    used: numberOrNull(row, 'used', 'usedCount', 'usageCount', 'usedQuantity'),
+    remaining: usageLimitType === 'unlimited' ? null : numberOrNull(row, 'remaining', 'remainingCount', 'remainingUses', 'remainingQuantity'),
     status: known ?? (canUse ? 'available' : 'unavailable'),
     canUse,
     windowStart: text(row, 'windowStart', 'currentWindowStart') || null,
@@ -2616,22 +2874,91 @@ function flagsOf(row: Rec): Eligibility {
 }
 
 function card(row: Rec): PhysicalCard {
+  const plan = loc(row, 'planName', 'plan');
   return {
     id: id(row, 'id', 'cardId', 'subscriptionCardId'),
     cardNumber: text(row, 'cardNumber', 'code', 'cardCode'),
     merchantId: id(row, 'merchantId'),
-    merchant: loc(row, 'merchant', 'merchantName'),
-    plan: text(row, 'planName', 'planNameAr', 'planNameEn') || obj(row['plan']) ? loc(row, 'plan', 'planName') : null,
-    customerName: text(row, 'customerName', 'fullName') || null,
-    customerId: id(row, 'customerId') || null,
-    subscriptionId: id(row, 'subscriptionId', 'userSubscriptionId') || null,
+    merchant: loc(row, 'merchant', 'merchantName', 'businessName'),
+    plan: hasLoc(plan) ? plan : null,
+    customerName: text(row, 'userFullName', 'customerName', 'fullName') || null,
+    customerId: id(row, 'userId', 'customerId') || null,
+    subscriptionId: id(row, 'userSubscriptionId', 'subscriptionId') || null,
     status: cardStatusName(row) as CardStatus,
     createdAt: text(row, 'createdAt'),
-    activationDate: text(row, 'activationDate', 'activatedAt') || null,
-    expirationDate: text(row, 'expirationDate', 'endDate') || null,
+    activationDate: text(row, 'activatedAt', 'activationDate', 'startsAt') || null,
+    expirationDate: text(row, 'endsAt', 'expirationDate', 'endDate') || null,
     batchCode: text(row, 'batchCode', 'batchId'),
     assignment: assignmentOf(row),
     flags: flagsOf(row),
+  };
+}
+
+function withMerchant(row: PhysicalCard, merchants: Map<string, Loc>): PhysicalCard {
+  const merchant = merchants.get(row.merchantId);
+  return merchant && !hasLoc(row.merchant) ? { ...row, merchant } : row;
+}
+
+function planNames(rows: Rec[]): Map<string, Loc> {
+  const names = new Map<string, Loc>();
+  rows.forEach((row) => {
+    const key = id(row, 'id', 'subscriptionPlanId', 'planId');
+    const name = loc(row, 'name', 'planName');
+    if (key && hasLoc(name)) names.set(key, name);
+  });
+  return names;
+}
+
+function cardsBySubscription(cards: PhysicalCard[]): Map<string, PhysicalCard[]> {
+  const grouped = new Map<string, PhysicalCard[]>();
+  cards.forEach((item) => {
+    if (!item.subscriptionId) return;
+    const rows = grouped.get(item.subscriptionId) ?? [];
+    rows.push(item);
+    grouped.set(item.subscriptionId, rows);
+  });
+  return grouped;
+}
+
+function paymentsBySubscription(rows: Rec[]): Map<string, number> {
+  const totals = new Map<string, number>();
+  rows.forEach((row) => {
+    const key = id(row, 'userSubscriptionId', 'subscriptionId');
+    const amount = numberOrNull(row, 'amount', 'paidAmount');
+    if (!key || amount === null) return;
+    totals.set(key, (totals.get(key) ?? 0) + amount);
+  });
+  return totals;
+}
+
+function countKeyed(rows: Rec[], keyOf: (row: Rec) => string): Map<string, number> {
+  const counts = new Map<string, number>();
+  rows.forEach((row) => {
+    const key = keyOf(row);
+    if (!key || key.startsWith(':') || key.endsWith(':')) return;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  });
+  return counts;
+}
+
+function linkSubscription(
+  row: SubscriptionRow,
+  plans: Map<string, Loc>,
+  merchants: Map<string, Loc>,
+  cards: Map<string, PhysicalCard[]> | null,
+  payments: Map<string, number> | null,
+): SubscriptionRow {
+  const plan = hasLoc(row.plan) ? row.plan : plans.get(row.planId) ?? row.plan;
+  const merchant = hasLoc(row.merchant) ? row.merchant : merchants.get(row.merchantId) ?? row.merchant;
+  const linked = cards?.get(row.id) ?? null;
+  const only = linked?.length === 1 ? linked[0] : null;
+  return {
+    ...row,
+    plan,
+    merchant,
+    cardNumber: row.cardNumber || only?.cardNumber || '',
+    cardStatus: row.cardStatus ?? only?.status ?? null,
+    paidAmount: row.paidAmount ?? (payments?.has(row.id) ? payments.get(row.id) ?? null : null),
   };
 }
 
@@ -2644,14 +2971,14 @@ function subscription(row: Rec): SubscriptionRow {
     phone: text(row, 'phoneNumber', 'phone'),
     merchantId: id(row, 'merchantId'),
     merchant: loc(row, 'merchant', 'merchantName', 'businessName'),
-    plan: loc(row, 'plan', 'planName'),
+    plan: loc(row, 'planName', 'plan'),
     planStatus: row['planIsActive'] === false || row['planActive'] === false || row['isPlanActive'] === false ? 'inactive' : 'active',
     cardNumber: text(row, 'cardNumber', 'code'),
-    cardStatus: cardStatusName(row) as CardStatus,
+    cardStatus: explicitCardStatus(row),
     startDate: text(row, 'startDate', 'startsAt'),
     endDate: text(row, 'endDate', 'endsAt'),
-    remainingDays: number(row, 'remainingDays'),
-    paidAmount: number(row, 'paidAmount', 'amount', 'price'),
+    remainingDays: numberOrNull(row, 'remainingDays'),
+    paidAmount: numberOrNull(row, 'paidPrice', 'paidAmount', 'amount'),
     status: subscriptionStatusOf(row),
     flags: flagsOf(row),
   };
@@ -2679,18 +3006,22 @@ function detail(row: Rec): SubscriptionDetail {
     payments: list(row['payments']).map(payment),
     redemptions: list(row['redemptions']).map(redemption),
     replacements: [],
-    activity: list(row['audits'] ?? row['activity']).map(audit),
+    activity: list(row['audits'] ?? row['activity']).map((item) => audit(item)),
     reasons: [],
   };
 }
 
-function sharedUsage(row: Rec): SharedUsage {
+function sharedUsage(row: Rec): SharedUsage | null {
+  const usageLimitType = knownLimitType(row);
+  const usageLimit = numberOrNull(row, 'usageLimit');
+  const remainingCount = numberOrNull(row, 'remainingCount', 'remaining');
+  if (!usageLimitType || usageLimitType === 'unlimited' || usageLimit === null || remainingCount === null) return null;
   return {
     name: loc(row, 'name'),
-    usageLimitType: limitType(row),
-    usageLimit: number(row, 'usageLimit'),
-    usedCount: number(row, 'usedCount', 'used'),
-    remainingCount: number(row, 'remainingCount', 'remaining'),
+    usageLimitType,
+    usageLimit,
+    usedCount: numberOrNull(row, 'usedCount', 'used'),
+    remainingCount,
   };
 }
 
@@ -2709,7 +3040,7 @@ function pendingSubscription(row: Rec): Payment {
     cardNumber: '',
     amount: number(row, 'price', 'amount'),
     operation: 'activation',
-    channel: 'digital',
+    channel: null,
     status: pending ? 'pending' : 'confirmed',
     performedBy: '',
     date: text(row, 'requestedAt', 'createdAt'),
@@ -2730,15 +3061,16 @@ function customer(row: Rec): Customer {
     id: id(row, 'id', 'customerId', 'userId'),
     name: text(row, 'fullName', 'name', 'customerName', 'userFullName'),
     phone: text(row, 'phoneNumber', 'phone'),
-    merchants: [loc(row, 'merchant', 'merchantName')].filter((item) => item.ar || item.en),
-    subscriptionsCount: number(row, 'subscriptionsCount'),
-    cardsCount: number(row, 'cardsCount'),
+    merchants: [loc(row, 'businessName', 'merchant', 'merchantName')].filter((item) => item.ar || item.en),
+    subscriptionsCount: numberOrNull(row, 'subscriptionsCount'),
+    cardsCount: numberOrNull(row, 'cardsCount'),
     createdAt: text(row, 'createdAt'),
   };
 }
 
 function payment(row: Rec): Payment {
-  const operation = text(row, 'operation', 'operationType', 'operationName').toLowerCase().includes('renew') ? 'renewal' : 'activation';
+  const kind = numberOrNull(row, 'kind');
+  const operation = kind === 3 || text(row, 'operation', 'operationType', 'operationName', 'kindName').toLowerCase().includes('renew') ? 'renewal' : 'activation';
   return {
     id: id(row),
     reference: text(row, 'reference', 'referenceNumber', 'id'),
@@ -2748,9 +3080,9 @@ function payment(row: Rec): Payment {
     subscriptionId: id(row, 'subscriptionId', 'userSubscriptionId'),
     plan: loc(row, 'plan', 'planName'),
     cardNumber: text(row, 'cardNumber', 'code'),
-    amount: number(row, 'amount', 'price'),
+    amount: numberOrNull(row, 'amount', 'paidAmount') ?? number(row, 'price'),
     operation,
-    channel: text(row, 'channel', 'channelName').toLowerCase().includes('digital') ? 'digital' : 'cash',
+    channel: text(row, 'channel', 'channelName').toLowerCase().includes('digital') ? 'digital' : text(row, 'channel', 'channelName').toLowerCase().includes('cash') ? 'cash' : null,
     status: status(row, 'confirmed') === 'pending' ? 'pending' : 'confirmed',
     performedBy: text(row, 'performedBy', 'cashierName'),
     date: text(row, 'date', 'createdAt', 'paidAt'),
@@ -2771,11 +3103,11 @@ function redemption(row: Rec): Redemption {
     subscriptionId: id(row, 'subscriptionId', 'userSubscriptionId'),
     benefit: benefitRow ? loc(benefitRow, 'name', 'benefitName') : hasBenefit ? loc(row, 'benefitName', 'benefit') : null,
     benefitType: benefitRow || row['benefitType'] !== undefined || row['benefitTypeName'] !== undefined ? benefitType(benefitRow ?? row) : null,
-    at: text(row, 'createdAt', 'redeemedAt', 'at'),
-    performedBy: text(row, 'performedBy', 'cashierName'),
-    status: status(row, 'completed') === 'cancelled' ? 'cancelled' : 'completed',
+    at: text(row, 'redeemedAt', 'redeemedOn', 'createdAt', 'at'),
+    performedBy: text(row, 'performedByName', 'performedBy', 'cashierName'),
+    status: row['isCancelled'] === true || status(row, 'completed') === 'cancelled' ? 'cancelled' : 'completed',
     cancelReason: text(row, 'cancelReason', 'reason') || null,
-    canCancel: bool(row, 'canCancel', 'isCancellable', false),
+    canCancel: row['canCancel'] !== undefined || row['isCancellable'] !== undefined ? bool(row, 'canCancel', 'isCancellable', false) : row['isCancelled'] === false,
   };
 }
 
@@ -2821,19 +3153,21 @@ function branchRecord(row: Rec, fallbackMerchant: string): BranchRecord {
   };
 }
 
-function audit(row: Rec): AuditEntry {
+function audit(row: Rec, directory: NameDirectory = { people: new Map(), branches: new Map() }, merchants: Map<string, Loc> = new Map()): AuditEntry {
+  const branch = namedLoc(text(row, 'branchNameAr'), text(row, 'branchNameEn'), directory.branches, id(row, 'branchId'));
+  const merchant = merchants.get(id(row, 'merchantId')) ?? null;
   return {
     id: id(row),
     operation: auditOperation(text(row, 'operation', 'action', 'operationType')),
-    merchant: loc(row, 'merchant', 'merchantName'),
-    branch: loc(row, 'branch', 'branchName'),
-    customerName: text(row, 'customerName', 'customerId') || null,
-    cardNumber: text(row, 'cardNumber', 'code') || null,
+    merchant: hasLoc(merchant) ? merchant : null,
+    branch: hasLoc(branch) ? branch : null,
+    customerName: text(row, 'customerName') || null,
+    cardNumber: text(row, 'cardNumber') || null,
     subscriptionRef: id(row, 'subscriptionId') || null,
     previousStatus: text(row, 'previousStatus') || null,
     newStatus: text(row, 'newStatus', 'status') || null,
     reason: text(row, 'reason') || null,
-    performedBy: text(row, 'performedBy', 'performedByUserId', 'userName'),
+    performedBy: namedPerson(text(row, 'performedBy', 'performedByName', 'userName'), directory.people, text(row, 'performedByUserId')),
     at: text(row, 'createdAt', 'at'),
   };
 }
@@ -2931,60 +3265,27 @@ function transactionType(row: Rec): TransactionType {
   return 'redemption';
 }
 
-interface GiftRecord {
-  at: number;
-  benefit: Loc;
-}
-
-/** One row per redemption, same as the merchant table. Cancelled gifts are left out. */
-function giftRecords(rows: Rec[]): GiftRecord[] {
-  return rows
-    .filter((row) => !bool(row, 'isCancelled', 'cancelled', false))
-    .map((row) => {
-      const benefit = loc(row, 'benefitName');
-      if (!benefit.ar && !benefit.en) return null;
-      const at = Date.parse(text(row, 'redeemedAt', 'createdAt'));
-      return { at: Number.isNaN(at) ? 0 : at, benefit };
-    })
-    .filter((row): row is GiftRecord => !!row)
-    .sort((a, b) => a.at - b.at);
-}
-
-/** The unused gift recorded at the same moment as this operation. A distant gift is left for its own row. */
-function takeGift(gifts: GiftRecord[], used: Set<number>, atIso: string): Loc | null {
-  const at = Date.parse(atIso);
-  if (Number.isNaN(at)) return null;
-  let best = -1;
-  let bestDelta = Number.POSITIVE_INFINITY;
-  gifts.forEach((gift, index) => {
-    if (used.has(index) || gift.at === 0) return;
-    const delta = Math.abs(gift.at - at);
-    if (delta < bestDelta) {
-      bestDelta = delta;
-      best = index;
-    }
-  });
-  // Same redemption is written twice within a few seconds. Anything further belongs to another row.
-  if (best < 0 || bestDelta > 2 * 60 * 1000) return null;
-  used.add(best);
-  return gifts[best].benefit;
+function positiveId(value: string | null | undefined): number | undefined {
+  const parsed = num(value ?? '');
+  return parsed !== undefined && parsed > 0 ? parsed : undefined;
 }
 
 function transaction(row: Rec): CashierTransaction {
   const type = transactionType(row);
-  const hasBenefit = !!(text(row, 'benefitName', 'benefitNameAr', 'benefitNameEn') || obj(row['benefit']));
+  const hasBenefit = !!(text(row, 'benefitName', 'benefitNameAr', 'benefitNameEn', 'offerName', 'offerNameAr') || obj(row['benefit']) || obj(row['offer']));
+  const benefitRow = obj(row['benefit']) ?? obj(row['offer']);
   return {
     id: id(row, 'operationId', 'id'),
     type,
     subscriptionId: id(row, 'subscriptionId', 'userSubscriptionId') || undefined,
     branch: text(row, 'branchNameAr') ? { ar: text(row, 'branchNameAr'), en: text(row, 'branchNameEn', 'branchNameAr') } : loc(row, 'branch', 'branchName'),
-    customerName: text(row, 'customerName', 'fullName'),
+    customerName: text(row, 'customerName', 'userFullName', 'fullName'),
     cardNumber: text(row, 'cardNumber', 'code'),
-    benefit: hasBenefit ? loc(obj(row['benefit']) ?? row, obj(row['benefit']) ? 'name' : 'benefitName') : null,
-    amount: numberOrNull(row, 'amount'),
+    benefit: hasBenefit ? loc(benefitRow ?? row, benefitRow ? 'name' : 'benefitName', benefitRow ? 'offerName' : 'offerName') : null,
+    amount: numberOrNull(row, 'paidAmount', 'amount'),
     at: text(row, 'createdAt', 'at', 'date'),
-    status: status(row, 'completed') === 'cancelled' ? 'cancelled' : 'completed',
-    reference: text(row, 'reference', 'referenceNumber', 'id'),
+    status: text(row, 'result', 'statusName', 'status').toLowerCase().includes('cancel') ? 'cancelled' : 'completed',
+    reference: text(row, 'reference', 'referenceNumber', 'redemptionId', 'paymentId', 'id'),
   };
 }
 

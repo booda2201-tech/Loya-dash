@@ -22,7 +22,7 @@ import { BENEFIT_TYPES, PeriodBenefit, PlanBenefit, PlanBenefitInput, USAGE_LIMI
       <p class="sx-benefit-desc" *ngIf="description">{{ description }}</p>
       <dl class="sx-benefit-facts">
         <div><dt>{{ 'benefit.limit' | t }}</dt><dd>{{ usage }}</dd></div>
-        <div><dt>{{ 'benefit.used' | t }}</dt><dd class="sx-num">{{ benefit.used | snum }}</dd></div>
+        <div><dt>{{ 'benefit.used' | t }}</dt><dd class="sx-num">{{ benefit.used === null ? '—' : (benefit.used | snum) }}</dd></div>
         <div><dt>{{ 'benefit.remaining' | t }}</dt><dd>{{ remaining }}</dd></div>
       </dl>
       <ul class="sx-messages" *ngIf="benefit.sharedUsage?.length">
@@ -33,7 +33,7 @@ import { BENEFIT_TYPES, PeriodBenefit, PlanBenefit, PlanBenefitInput, USAGE_LIMI
       </ul>
       <span class="sx-meter" *ngIf="share !== null" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="share"><i [style.width.%]="share"></i></span>
       <p class="sx-benefit-note" *ngIf="benefit.nextAvailableAt && !benefit.canUse"><sx-icon name="calendar"></sx-icon>{{ 'benefit.nextAvailable' | t }}: {{ benefit.nextAvailableAt | sdatetime }}</p>
-      <p class="sx-benefit-note" *ngIf="benefit.windowEnd && benefit.canUse && benefit.usageLimitType !== 'unlimited'"><sx-icon name="history"></sx-icon>{{ 'benefit.windowEnds' | t }}: {{ benefit.windowEnd | sdate }}</p>
+      <p class="sx-benefit-note" *ngIf="benefit.windowEnd && benefit.canUse && benefit.usageLimitType && benefit.usageLimitType !== 'unlimited'"><sx-icon name="history"></sx-icon>{{ 'benefit.windowEnds' | t }}: {{ benefit.windowEnd | sdate }}</p>
       <p class="sx-benefit-note" *ngIf="benefit.lastUsedAt"><sx-icon name="check"></sx-icon>{{ 'benefit.lastUsed' | t }}: {{ benefit.lastUsedAt | sdatetime }}</p>
       <p class="sx-benefit-msg" *ngIf="!benefit.canUse && benefit.message"><sx-icon name="info"></sx-icon>{{ benefit.message }}</p>
       <footer class="sx-benefit-foot" *ngIf="actionLabel && benefit.canUse">

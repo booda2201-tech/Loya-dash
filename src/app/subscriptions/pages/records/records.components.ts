@@ -29,12 +29,25 @@ import { TableCol } from '../../ui/table.component';
       </div>
       <div class="sx-banner tone-info"><sx-icon name="info"></sx-icon><span>{{ 'redemptions.rule' | t }}</span></div>
 
-      <sx-table [list]="list" [cols]="cols">
+      <sx-table [list]="list" [cols]="cols" [note]="'lists.loadedNote' | t">
+        <ng-template #cell let-row let-col="col">
+          <ng-container [ngSwitch]="col.key">
+            <span *ngSwitchCase="'at'">{{ row.at | sdatetime }}</span>
+            <span *ngSwitchCase="'customer'">{{ row.customerName || '—' }}</span>
+            <span *ngSwitchCase="'benefit'">{{ row.benefit ? (row.benefit | loc) : '—' }}</span>
+            <span *ngSwitchCase="'place'">{{ (row.branch | loc) || '—' }}</span>
+            <sx-badge *ngSwitchCase="'status'" kind="redemption" [value]="row.status"></sx-badge>
+          </ng-container>
+        </ng-template>
+        <ng-template #actions let-row>
+          <a class="btn btn-icon" [routerLink]="['/subscriptions/subscriptions', row.subscriptionId]" [attr.aria-label]="'cards.openSubscription' | t"><sx-icon name="eye"></sx-icon></a>
+          <button *ngIf="row.canCancel" type="button" class="btn btn-icon tone-danger" [attr.aria-label]="'ops.cancelRedemption.confirm' | t" (click)="cancel(row)"><sx-icon name="xCircle"></sx-icon></button>
+        </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec" [class.is-quiet]="row.status === 'cancelled'">
             <div class="sx-rec-top">
               <span class="sx-rec-mark"><sx-icon name="redeem"></sx-icon></span>
-              <div class="sx-rec-title"><b>{{ row.customerName }}</b><small><code class="sx-code">{{ row.cardNumber }}</code></small></div>
+              <div class="sx-rec-title"><b>{{ row.customerName || '—' }}</b><small>{{ row.cardNumber || '—' }}</small></div>
               <sx-badge class="sx-rec-end" kind="redemption" [value]="row.status"></sx-badge>
             </div>
             <dl class="sx-rec-facts">
@@ -117,7 +130,7 @@ const TRANSACTION_TYPES: TransactionType[] = ['activation', 'renewal', 'paymentC
           <ng-container [ngSwitch]="col.key">
             <ng-container *ngSwitchCase="'at'">{{ row.at | sdatetime }}</ng-container>
             <ng-container *ngSwitchCase="'type'"><sx-badge kind="tx" [value]="row.type"></sx-badge></ng-container>
-            <ng-container *ngSwitchCase="'customer'">{{ row.customerName }}</ng-container>
+            <ng-container *ngSwitchCase="'customer'">{{ row.customerName || '—' }}</ng-container>
             <ng-container *ngSwitchCase="'card'"><code class="sx-code">{{ row.cardNumber }}</code></ng-container>
             <ng-container *ngSwitchCase="'benefit'">{{ row.benefit ? (row.benefit | loc) : '—' }}</ng-container>
             <ng-container *ngSwitchCase="'branch'">{{ row.branch | loc }}</ng-container>
@@ -196,7 +209,16 @@ const AUDIT_DANGER = new Set(['terminateSubscription', 'disableCashier', 'cancel
         </label>
       </div>
 
-      <sx-table [list]="list" [cols]="[]">
+      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="detail = $event">
+        <ng-template #cell let-row let-col="col">
+          <ng-container [ngSwitch]="col.key">
+            <span *ngSwitchCase="'when'">{{ row.at | sdatetime }}</span>
+            <span *ngSwitchCase="'operation'">{{ 'audit.op.' + row.operation | t }}</span>
+            <span *ngSwitchCase="'actor'">{{ row.performedBy || '—' }}</span>
+            <span *ngSwitchCase="'customer'">{{ row.customerName || '—' }}</span>
+            <span *ngSwitchCase="'branch'">{{ (row.branch | loc) || '—' }}</span>
+          </ng-container>
+        </ng-template>
         <ng-template #card let-row>
           <button type="button" class="sx-audit-card" [ngClass]="'tone-' + toneOf(row)" (click)="detail = row">
             <span class="sx-audit-top">
@@ -243,6 +265,7 @@ const AUDIT_DANGER = new Set(['terminateSubscription', 'disableCashier', 'cancel
 })
 export class AuditPageComponent implements OnInit {
   readonly list: PagedList<AuditEntry>;
+  cols: TableCol[] = [];
   detail: AuditEntry | null = null;
   customerId = '';
   private readonly customerTyping = new Subject<void>();
@@ -261,6 +284,14 @@ export class AuditPageComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    const t = (key: string) => this.i18n.t(key);
+    this.cols = [
+      { key: 'when', label: t('common.dateTime'), nowrap: true },
+      { key: 'operation', label: t('common.operation') },
+      { key: 'actor', label: t('audit.actor') },
+      { key: 'customer', label: t('common.customer'), hide: 'md' },
+      { key: 'branch', label: t('common.branch'), hide: 'lg' },
+    ];
     this.list.start();
   }
 

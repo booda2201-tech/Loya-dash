@@ -1,5 +1,6 @@
 import { Component, DestroyRef, OnInit } from '@angular/core';
 import { ApiError, SubscriptionsApi, asApiError } from '../../core/api';
+import { DialogService } from '../../core/dialog.service';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
 import { BranchRecord } from '../../core/models';
@@ -38,6 +39,18 @@ const PHONE = /^\+?[\d\s-]{7,20}$/;
       </div></div>
 
       <sx-table [list]="list" [cols]="cols">
+        <ng-template #cell let-row let-col="col">
+          <ng-container [ngSwitch]="col.key">
+            <strong *ngSwitchCase="'name'">{{ row.name | loc }}</strong>
+            <span *ngSwitchCase="'address'">{{ (row.address | loc) || '—' }}</span>
+            <span *ngSwitchCase="'phone'" dir="ltr">{{ row.phone || '—' }}</span>
+            <sx-badge *ngSwitchCase="'status'" kind="account" [value]="row.active ? 'enabled' : 'disabled'"></sx-badge>
+          </ng-container>
+        </ng-template>
+        <ng-template #actions let-row>
+          <button *ngIf="session.isMerchant" type="button" class="btn btn-icon" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
+          <button *ngIf="session.isMerchant" type="button" class="btn btn-icon tone-danger" [attr.aria-label]="'branches.delete' | t" (click)="remove(row)"><sx-icon name="xCircle"></sx-icon></button>
+        </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec" [class.is-quiet]="!row.active">
             <div class="sx-rec-top">
@@ -52,7 +65,8 @@ const PHONE = /^\+?[\d\s-]{7,20}$/;
             <footer class="sx-rec-foot">
               <span></span>
               <div class="sx-row-actions">
-                <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
+                <button *ngIf="session.isMerchant" type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
+                <button *ngIf="session.isMerchant" type="button" class="btn btn-icon tone-danger" [attr.title]="'branches.delete' | t" [attr.aria-label]="'branches.delete' | t" (click)="remove(row)"><sx-icon name="xCircle"></sx-icon></button>
               </div>
             </footer>
           </article>
@@ -112,6 +126,7 @@ export class BranchesPageComponent implements OnInit {
 
   constructor(
     private readonly api: SubscriptionsApi,
+    private readonly dialog: DialogService,
     private readonly toast: ToastService,
     private readonly lookups: SubLookupsService,
     private readonly scope: SubScopeService,
@@ -156,6 +171,22 @@ export class BranchesPageComponent implements OnInit {
           phone: '',
           active: true,
         };
+  }
+
+  async remove(row: BranchRecord): Promise<void> {
+    const removed = await this.dialog.confirm({
+      title: this.i18n.t('branches.deleteTitle'),
+      message: this.i18n.t('branches.deleteMsg'),
+      details: [{ label: this.i18n.t('common.branch'), value: this.i18n.loc(row.name) }],
+      tone: 'danger',
+      irreversible: true,
+      reason: 'none',
+      confirmLabel: this.i18n.t('branches.delete'),
+      run: () => this.api.deleteBranch(row.id),
+    });
+    if (!removed) return;
+    this.toast.success(this.i18n.t('toast.branchDeleted'));
+    this.list.reload();
   }
 
   closeForm(): void {

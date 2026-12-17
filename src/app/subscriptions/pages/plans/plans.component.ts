@@ -45,7 +45,26 @@ interface PlanForm {
         </div>
       </div></div>
 
-      <sx-table [list]="list" [cols]="cols">
+      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="view($event)">
+        <ng-template #cell let-row let-col="col">
+          <ng-container [ngSwitch]="col.key">
+            <strong *ngSwitchCase="'name'">{{ row.name | loc }}</strong>
+            <span *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</span>
+            <span *ngSwitchCase="'description'">{{ (row.description | loc) || '—' }}</span>
+            <span *ngSwitchCase="'duration'">{{ 'common.days' | t: { n: row.durationDays } }}</span>
+            <span *ngSwitchCase="'price'">{{ row.price | money }}</span>
+            <span *ngSwitchCase="'benefits'">{{ activeCount(row) | snum }}</span>
+            <sx-badge *ngSwitchCase="'status'" kind="plan" [value]="row.status"></sx-badge>
+          </ng-container>
+        </ng-template>
+        <ng-template #actions let-row>
+          <button type="button" class="btn btn-icon" [attr.aria-label]="'common.view' | t" (click)="view(row)"><sx-icon name="eye"></sx-icon></button>
+          <ng-container *appCan="'plans.manage'">
+            <button type="button" class="btn btn-icon" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
+            <button *ngIf="row.status === 'active'" type="button" class="btn btn-icon" [attr.aria-label]="'plans.deactivate' | t" (click)="toggle(row, false)"><sx-icon name="pause"></sx-icon></button>
+            <button *ngIf="row.status === 'inactive'" type="button" class="btn btn-icon" [attr.aria-label]="'plans.activate' | t" (click)="toggle(row, true)"><sx-icon name="play"></sx-icon></button>
+          </ng-container>
+        </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec is-click" [class.is-quiet]="row.status === 'inactive'" tabindex="0" (click)="view(row)" (keydown.enter)="view(row)">
             <div class="sx-rec-top">
@@ -108,11 +127,15 @@ interface PlanForm {
             <app-pick [options]="merchantOptions" [(ngModel)]="f.merchantId" name="merchant" [placeholder]="'common.choose' | t"></app-pick>
             <small class="sx-error" *ngIf="errors['merchantId']">{{ errors['merchantId'] }}</small>
           </div>
+          <h3 class="sx-section-title">{{ 'forms.identity' | t }}</h3>
           <div class="sx-form-grid">
             <div class="sx-field"><label for="p-name-ar">{{ 'plans.nameAr' | t }} *</label><input id="p-name-ar" class="sx-input" name="nameAr" [(ngModel)]="f.nameAr" [disabled]="saving" dir="rtl" /><small class="sx-error" *ngIf="errors['nameAr']">{{ errors['nameAr'] }}</small></div>
             <div class="sx-field"><label for="p-name-en">{{ 'plans.nameEn' | t }} *</label><input id="p-name-en" class="sx-input" name="nameEn" [(ngModel)]="f.nameEn" [disabled]="saving" dir="ltr" /><small class="sx-error" *ngIf="errors['nameEn']">{{ errors['nameEn'] }}</small></div>
             <div class="sx-field"><label for="p-desc-ar">{{ 'plans.descAr' | t }}</label><textarea id="p-desc-ar" class="sx-input" rows="2" name="descAr" [(ngModel)]="f.descAr" [disabled]="saving" dir="rtl"></textarea></div>
             <div class="sx-field"><label for="p-desc-en">{{ 'plans.descEn' | t }}</label><textarea id="p-desc-en" class="sx-input" rows="2" name="descEn" [(ngModel)]="f.descEn" [disabled]="saving" dir="ltr"></textarea></div>
+          </div>
+          <h3 class="sx-section-title">{{ 'forms.commercial' | t }}</h3>
+          <div class="sx-form-grid">
             <div class="sx-field"><label for="p-days">{{ 'plans.duration' | t }} ({{ 'common.daysUnit' | t }}) *</label><input id="p-days" class="sx-input" type="number" min="1" name="days" [(ngModel)]="f.durationDays" [disabled]="saving" /><small class="sx-error" *ngIf="errors['durationDays']">{{ errors['durationDays'] }}</small></div>
             <div class="sx-field"><label for="p-price">{{ 'common.price' | t }} ({{ 'common.currency' | t }}) *</label><input id="p-price" class="sx-input" type="number" min="1" name="price" [(ngModel)]="f.price" [disabled]="saving" /><small class="sx-error" *ngIf="errors['price']">{{ errors['price'] }}</small></div>
             <div class="sx-field">
@@ -129,6 +152,7 @@ interface PlanForm {
               <label class="sx-check"><input type="checkbox" name="active" [(ngModel)]="f.active" [disabled]="saving" /><span>{{ 'plans.availableForSale' | t }}</span></label>
             </div>
           </div>
+          <h3 class="sx-section-title">{{ 'benefit.title' | t }}</h3>
           <sx-benefits-editor [benefits]="f.benefits" [branches]="branchesFor(f.merchantId)" [errors]="benefitErrors" [listError]="benefitListError" [disabled]="saving"></sx-benefits-editor>
           <p class="sx-edit-note" *ngIf="f.id"><sx-icon name="info"></sx-icon><span>{{ 'plans.editNote' | t }}</span></p>
           <div class="sx-banner tone-bad" *ngIf="saveError" role="alert"><sx-icon name="xCircle"></sx-icon><span>{{ saveError }}</span></div>

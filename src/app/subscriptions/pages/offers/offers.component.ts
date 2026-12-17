@@ -26,7 +26,7 @@ interface OfferForm {
   percentage: number | null;
   fixedAmount: number | null;
   specialPrice: number | null;
-  usageLimitType: UsageLimitType;
+  usageLimitType: UsageLimitType | null;
   usageLimit: number | null;
   availableFrom: string | null;
   availableUntil: string | null;
@@ -50,31 +50,42 @@ interface OfferForm {
       <p class="sx-hint">{{ 'offers.versionNote' | t }}</p>
       <sx-state *ngIf="list.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="list.reload()"></sx-state>
       <sx-state *ngIf="list.empty" code="EMPTY"></sx-state>
-      <div class="sx-cards" *ngIf="!list.error && list.items.length">
-        <article class="card sx-panel" *ngFor="let offer of list.items">
-          <div class="sx-panel-head">
-            <h2>{{ offer.name | loc }}</h2>
-            <sx-badge kind="plan" [value]="offer.status === 'published' ? 'active' : 'inactive'"></sx-badge>
-          </div>
-          <p>{{ offer.description | loc }}</p>
-          <dl class="sx-kv is-grid">
-            <div><dt>{{ 'offers.status' | t }}</dt><dd>{{ ('offers.state.' + offer.status) | t }}</dd></div>
-            <div><dt>{{ 'offers.audience' | t }}</dt><dd>{{ ('offers.audience.' + offer.audience) | t }}</dd></div>
-            <div><dt>{{ 'benefit.limit' | t }}</dt><dd>{{ ('benefit.limitType.' + offer.usageLimitType) | t }}</dd></div>
-            <div><dt>{{ 'offers.plans' | t }}</dt><dd>{{ offer.appliesToAllPlans ? ('offers.allPlans' | t) : (offer.planIds.length | snum) }}</dd></div>
-          </dl>
-          <footer class="sx-rec-foot">
-            <button type="button" class="btn btn-ghost" (click)="open(offer)">{{ 'common.edit' | t }}</button>
-            <button type="button" class="btn btn-ghost" (click)="history(offer)">{{ 'offers.history' | t }}</button>
-            <button *ngIf="offer.status === 'draft'" type="button" class="btn" (click)="act(offer, 'publish')">{{ 'offers.publish' | t }}</button>
-            <button *ngIf="offer.status === 'published'" type="button" class="btn btn-ghost" (click)="act(offer, 'stop')">{{ 'offers.stop' | t }}</button>
-            <button *ngIf="offer.status === 'stopped'" type="button" class="btn" (click)="act(offer, 'reactivate')">{{ 'offers.reactivate' | t }}</button>
-          </footer>
-        </article>
+      <div class="sx-table-card card" *ngIf="!list.error && list.items.length">
+        <div class="sx-scroll">
+          <table class="sx-table">
+            <thead>
+              <tr>
+                <th>{{ 'common.name' | t }}</th>
+                <th>{{ 'offers.status' | t }}</th>
+                <th>{{ 'offers.audience' | t }}</th>
+                <th>{{ 'benefit.limit' | t }}</th>
+                <th>{{ 'offers.plans' | t }}</th>
+                <th class="col-actions">{{ 'common.actions' | t }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let offer of list.items">
+                <td><strong>{{ offer.name | loc }}</strong></td>
+                <td>{{ ('offers.state.' + offer.status) | t }}</td>
+                <td>{{ ('offers.audience.' + offer.audience) | t }}</td>
+                <td>{{ offer.usageLimitType ? (('benefit.limitType.' + offer.usageLimitType) | t) : '—' }}</td>
+                <td>{{ offer.appliesToAllPlans ? ('offers.allPlans' | t) : (offer.planIds.length | snum) }}</td>
+                <td class="col-actions">
+                  <button type="button" class="btn btn-ghost" (click)="open(offer)">{{ 'common.edit' | t }}</button>
+                  <button type="button" class="btn btn-ghost" (click)="history(offer)">{{ 'offers.history' | t }}</button>
+                  <button *ngIf="offer.status === 'draft'" type="button" class="btn" (click)="act(offer, 'publish')">{{ 'offers.publish' | t }}</button>
+                  <button *ngIf="offer.status === 'published'" type="button" class="btn btn-ghost" (click)="act(offer, 'stop')">{{ 'offers.stop' | t }}</button>
+                  <button *ngIf="offer.status === 'stopped'" type="button" class="btn" (click)="act(offer, 'reactivate')">{{ 'offers.reactivate' | t }}</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <sx-modal [open]="!!form" [title]="(form?.id ? 'offers.edit' : 'offers.create') | t" size="xl" [busy]="saving" (closed)="form = null">
         <form *ngIf="form as f" id="offer-form" class="sx-form" (ngSubmit)="save()" novalidate>
+          <h3 class="sx-section-title">{{ 'forms.identity' | t }}</h3>
           <div class="sx-form-grid">
             <div class="sx-field"><label>{{ 'benefit.nameAr' | t }} *</label><input class="sx-input" dir="rtl" name="nameAr" [(ngModel)]="f.nameAr" /></div>
             <div class="sx-field"><label>{{ 'benefit.nameEn' | t }} *</label><input class="sx-input" dir="ltr" name="nameEn" [(ngModel)]="f.nameEn" /></div>
@@ -82,13 +93,19 @@ interface OfferForm {
             <div class="sx-field"><label>{{ 'benefit.descEn' | t }}</label><input class="sx-input" dir="ltr" name="descEn" [(ngModel)]="f.descEn" /></div>
             <div class="sx-field"><label>{{ 'offers.termsAr' | t }}</label><input class="sx-input" dir="rtl" name="termsAr" [(ngModel)]="f.termsAr" /></div>
             <div class="sx-field"><label>{{ 'offers.termsEn' | t }}</label><input class="sx-input" dir="ltr" name="termsEn" [(ngModel)]="f.termsEn" /></div>
+          </div>
+          <h3 class="sx-section-title">{{ 'forms.value' | t }}</h3>
+          <div class="sx-form-grid">
             <div class="sx-field"><label>{{ 'offers.audience' | t }}</label><app-pick [options]="audienceOptions" name="audience" [(ngModel)]="f.audience"></app-pick></div>
             <div class="sx-field"><label>{{ 'benefit.type' | t }}</label><app-pick [options]="typeOptions" name="type" [(ngModel)]="f.type"></app-pick></div>
             <div class="sx-field" *ngIf="f.type === 'percentageDiscount'"><label>{{ 'benefit.percentage' | t }}</label><input class="sx-input" type="number" name="pct" [(ngModel)]="f.percentage" /></div>
             <div class="sx-field" *ngIf="f.type === 'fixedDiscount'"><label>{{ 'benefit.fixedAmount' | t }}</label><input class="sx-input" type="number" name="fixed" [(ngModel)]="f.fixedAmount" /></div>
             <div class="sx-field" *ngIf="f.type === 'specialPrice'"><label>{{ 'benefit.specialPrice' | t }}</label><input class="sx-input" type="number" name="special" [(ngModel)]="f.specialPrice" /></div>
             <div class="sx-field"><label>{{ 'benefit.limitType' | t }}</label><app-pick [options]="limitOptions" name="limitType" [(ngModel)]="f.usageLimitType"></app-pick></div>
-            <div class="sx-field" *ngIf="f.usageLimitType !== 'unlimited'"><label>{{ 'benefit.usageLimit' | t }}</label><input class="sx-input" type="number" min="1" name="limit" [(ngModel)]="f.usageLimit" /></div>
+            <div class="sx-field" *ngIf="f.usageLimitType && f.usageLimitType !== 'unlimited'"><label>{{ 'benefit.usageLimit' | t }}</label><input class="sx-input" type="number" min="1" name="limit" [(ngModel)]="f.usageLimit" /></div>
+          </div>
+          <h3 class="sx-section-title">{{ 'forms.availability' | t }}</h3>
+          <div class="sx-form-grid">
             <div class="sx-field"><label>{{ 'benefit.availableFrom' | t }}</label><input class="sx-input" type="date" name="from" [(ngModel)]="f.availableFrom" /></div>
             <div class="sx-field"><label>{{ 'benefit.availableUntil' | t }}</label><input class="sx-input" type="date" name="until" [(ngModel)]="f.availableUntil" /></div>
             <div class="sx-field"><label>{{ 'benefit.startTime' | t }}</label><input class="sx-input" type="time" name="start" [(ngModel)]="f.startTime" /></div>
@@ -210,7 +227,7 @@ export class OffersPageComponent implements OnInit {
       percentage: offer?.percentage ?? null,
       fixedAmount: offer?.fixedAmount ?? null,
       specialPrice: offer?.specialPrice ?? null,
-      usageLimitType: offer?.usageLimitType ?? 'unlimited',
+      usageLimitType: offer ? offer.usageLimitType : 'unlimited',
       usageLimit: offer?.usageLimit ?? null,
       availableFrom: offer?.availableFrom ?? null,
       availableUntil: offer?.availableUntil ?? null,
@@ -241,7 +258,7 @@ export class OffersPageComponent implements OnInit {
 
   save(): void {
     const f = this.form;
-    if (!f || this.saving || !f.nameAr.trim() || !f.nameEn.trim()) {
+    if (!f || this.saving || !f.nameAr.trim() || !f.nameEn.trim() || !f.usageLimitType) {
       this.saveError = this.i18n.t('validation.required');
       return;
     }

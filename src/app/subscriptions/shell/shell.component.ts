@@ -29,6 +29,9 @@ export class SubShellComponent implements OnInit, OnDestroy {
   /** Hides the routed page for a tick so it is rebuilt after a language or role change. */
   rebuilding = false;
   switching = false;
+  /** Original logo at assets/brand/loya-logo.svg. Hidden if that file is not present. */
+  logoOk = true;
+  accountOpen = false;
 
   // ── Mobile app shell (< 768px): editorial header, floating dock, scan orb and the "More" drawer ──
   mobile: MobileNav = { tabs: [], scan: null, roots: [] };
@@ -68,6 +71,15 @@ export class SubShellComponent implements OnInit, OnDestroy {
           window.scrollTo(0, 0);
         }
       });
+  }
+
+  get isManagement(): boolean {
+    return this.session.isAdmin || this.session.isMerchant;
+  }
+
+  /** Collapsed rail hides labels. The tablet and phone drawer always shows them. */
+  get showNavLabel(): boolean {
+    return !this.sidebar.collapsed || this.sidebar.mobileOpen;
   }
 
   get profileName(): string {
@@ -130,8 +142,17 @@ export class SubShellComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape')
   closeMore(): void {
+    this.accountOpen = false;
     if (this.moreOpen) {
       this.setMore(false);
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  closeAccount(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('.sx-account')) {
+      this.accountOpen = false;
     }
   }
 

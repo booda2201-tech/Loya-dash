@@ -6,7 +6,10 @@ import { BenefitType, PeriodBenefit, PlanBenefit, PlanBenefitInput, UsageLimitTy
  * windows are never computed here.
  */
 
-type BenefitShape = Pick<PlanBenefit, 'type' | 'percentage' | 'fixedAmount' | 'usageLimitType' | 'usageLimit'> & { specialPrice?: number | null };
+type BenefitShape = Pick<PlanBenefit, 'type' | 'percentage' | 'fixedAmount' | 'usageLimit'> & {
+  usageLimitType: UsageLimitType | null;
+  specialPrice?: number | null;
+};
 
 export const BENEFIT_ICON: Record<BenefitType, string> = {
   percentageDiscount: 'percent',
@@ -29,16 +32,18 @@ export function benefitValue(i18n: I18nService, benefit: BenefitShape): string {
 }
 
 export function usageText(i18n: I18nService, benefit: BenefitShape): string {
+  if (!benefit.usageLimitType) return '—';
   if (benefit.usageLimitType === 'unlimited') {
     return i18n.t('benefit.limit.unlimited');
   }
+  if (benefit.usageLimit === null || benefit.usageLimit === undefined) return '—';
   return i18n.t(`benefit.limit.${benefit.usageLimitType}`, { n: i18n.num(benefit.usageLimit) });
 }
 
-/** Unlimited is never shown as zero left. */
+/** A missing balance stays blank. Unlimited is never shown as zero left. */
 export function remainingText(i18n: I18nService, benefit: PeriodBenefit): string {
-  if (benefit.usageLimitType === 'unlimited') {
-    return i18n.t('benefit.unlimited');
+  if (!benefit.usageLimitType || benefit.usageLimitType === 'unlimited') {
+    return benefit.usageLimitType === 'unlimited' ? i18n.t('benefit.unlimited') : '—';
   }
   if (benefit.remaining === null) {
     return '—';
@@ -50,7 +55,7 @@ export function remainingText(i18n: I18nService, benefit: PeriodBenefit): string
 
 /** Share of the limit already used, for the bar only. Null when there is nothing to draw. */
 export function usedShare(benefit: PeriodBenefit): number | null {
-  if (benefit.usageLimitType === 'unlimited' || !benefit.usageLimit) {
+  if (!benefit.usageLimitType || benefit.usageLimitType === 'unlimited' || !benefit.usageLimit || benefit.used === null) {
     return null;
   }
   return Math.min(100, Math.max(0, Math.round((benefit.used / benefit.usageLimit) * 100)));

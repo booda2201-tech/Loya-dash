@@ -104,7 +104,7 @@ export class SubActionRunner {
       case 'unblock':
         return this.ops.unblockCard({ ...target, id: ctx.cardId });
       case 'replace':
-        return ctx.subscriptionId ? this.ops.replaceCard(ctx.subscriptionId, ctx.cardNumber) : false;
+        return ctx.cardId ? this.ops.replaceCard(ctx.cardId, ctx.cardNumber) : false;
     }
   }
 }

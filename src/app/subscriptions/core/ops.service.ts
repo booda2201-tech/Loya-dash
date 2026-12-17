@@ -190,6 +190,7 @@ export class SubOpsService {
           periodBenefitId: benefit.periodBenefitId,
           offerId: benefit.offerId,
           offerVersionId: benefit.offerVersionId,
+          sourceType: benefit.sourceType,
           branchId: fixedBranch ?? values['branch'],
           idempotencyKey,
         }),
@@ -265,6 +266,25 @@ export class SubOpsService {
           ),
       },
       'toast.paymentConfirmed',
+    );
+  }
+
+  cancelPending(payment: Payment): Promise<boolean> {
+    return this.confirmOp(
+      {
+        title: this.i18n.t('ops.cancelPending.title'),
+        message: this.i18n.t('ops.cancelPending.msg'),
+        details: [
+          { label: this.i18n.t('common.customer'), value: payment.customerName },
+          { label: this.i18n.t('common.plan'), value: this.i18n.loc(payment.plan) },
+        ],
+        tone: 'danger',
+        irreversible: true,
+        reason: 'required',
+        confirmLabel: this.i18n.t('ops.cancelPending.confirm'),
+        run: (values) => this.wrap(this.api.cancelPending(payment.id, values['reason'])),
+      },
+      'toast.requestCancelled',
     );
   }
 
