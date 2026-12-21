@@ -3,7 +3,7 @@ import { ActivatedRoute } from '@angular/router';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { ApiError, SubscriptionsApi, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
-import { newIdempotencyKey } from '../../core/idempotency';
+import { attemptKey, clearAttempt, isUnresolvedFailure, markUnresolved } from '../../core/attempt-key';
 import { SubLookupsService } from '../../core/lookups.service';
 import { RenewalQuote, RenewalResult, ScanResult, SubscriptionRow } from '../../core/models';
 import { SubScopeService } from '../../core/scope.service';
@@ -16,7 +16,7 @@ type Step = 1 | 2 | 3;
 @Component({
   selector: 'sx-renew-page',
   template: `
-    <div class="sx-page is-narrow">
+    <div class="sx-page">
       <sx-head [title]="'renew.title' | t" [subtitle]="'renew.subtitle' | t"></sx-head>
 
       <ol class="sx-steps" aria-label="steps">
@@ -25,20 +25,25 @@ type Step = 1 | 2 | 3;
         </li>
       </ol>
 
-      <!-- 1 · Ended subscriptions, with an optional search -->
+      <!-- 1 · Search by card or phone. Ended subscriptions are paged, not dumped. -->
       <ng-container *ngIf="step === 1">
+        <div class="sx-banner tone-warn" *ngIf="session.isCashier && !session.profile?.branches?.length"><sx-icon name="info"></sx-icon><span>{{ 'cashier.noBranchOps' | t }}</span></div>
+        <div class="sx-banner tone-warn" *ngIf="session.isCashier && session.profile?.branches?.length && !branchChosen"><sx-icon name="info"></sx-icon><span>{{ 'cashier.branchRequired' | t }}</span></div>
         <p class="sx-hint">{{ 'renew.endedHint' | t }}</p>
         <sx-state *ngIf="endedLoading" [compact]="true" code="EMPTY" [message]="'common.loading' | t"></sx-state>
         <sx-state *ngIf="endedError as err" [code]="err.code" [message]="err.message" [retryable]="err.code === 'NETWORK' || err.code === 'UNKNOWN'" (retry)="loadEnded()"></sx-state>
         <div class="sx-cardlist" *ngIf="ended.length">
-          <button type="button" class="sx-cardrow" *ngFor="let row of ended" (click)="choose(row)" [disabled]="loadingQuote || !row.flags.canRenew">
+          <button type="button" class="sx-cardrow" *ngFor="let row of ended" (click)="choose(row)" [disabled]="loadingQuote">
             <span>{{ row.customerName || '—' }}</span>
             <span>{{ row.plan | loc }}</span>
             <sx-badge kind="subscription" [value]="row.status"></sx-badge>
             <small>{{ 'subs.end' | t }}: {{ row.endDate | sdate }}</small>
-            <small *ngIf="!row.flags.canRenew">{{ 'renew.cannot' | t }}</small>
+            <small *ngIf="!row.flags.canRenew">{{ row.renewalUnavailableReason || ('renew.cannot' | t) }}</small>
             <sx-icon name="chevronEnd"></sx-icon>
           </button>
+        </div>
+        <div class="sx-form-actions" *ngIf="endedTotal > ended.length">
+          <button type="button" class="btn btn-ghost" [disabled]="endedLoading" (click)="loadEnded(endedPage + 1)">{{ 'common.next' | t }}</button>
         </div>
         <sx-finder #finder [busy]="searching" [label]="'renew.findLabel' | t" [submitLabel]="'renew.find' | t" (search)="find($event)"></sx-finder>
         <div *ngIf="searching" class="sx-skel-stack" aria-busy="true"><i class="sx-skel sx-skel-chart"></i></div>
@@ -71,14 +76,16 @@ type Step = 1 | 2 | 3;
             <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ q.subscription.cardNumber }}</code></dd></div>
             <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ q.plan.name | loc }}<sx-badge *ngIf="q.plan.status === 'inactive'" kind="plan" value="inactive"></sx-badge></dd></div>
             <div><dt>{{ 'renew.currentEnd' | t }}</dt><dd>{{ q.subscription.endDate | sdate }}</dd></div>
-            <div><dt>{{ 'renew.newStart' | t }}</dt><dd>{{ q.newStart | sdate }}</dd></div>
-            <div><dt>{{ 'renew.newEnd' | t }}</dt><dd>{{ q.newEnd | sdate }}</dd></div>
-            <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ 'common.days' | t: { n: q.durationDays } }}</dd></div>
+            <div *ngIf="q.newStart"><dt>{{ 'renew.newStart' | t }}</dt><dd>{{ q.newStart | sdate }}</dd></div>
+            <div *ngIf="q.newEnd"><dt>{{ 'renew.newEnd' | t }}</dt><dd>{{ q.newEnd | sdate }}</dd></div>
+            <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ q.durationDays == null ? '—' : ('common.days' | t: { n: q.durationDays }) }}</dd></div>
             <div><dt>{{ 'common.price' | t }}</dt><dd class="sx-big">{{ q.price | money }}</dd></div>
+            <div><dt>{{ 'renew.eligibility' | t }}</dt><dd>{{ q.canRenew ? ('scan.canRenew' | t) : (q.subscription.renewalUnavailableReason || ('renew.cannot' | t)) }}</dd></div>
           </dl>
           <h3 class="sx-section-title">{{ 'renew.newBenefits' | t }}</h3>
-          <sx-plan-benefits [benefits]="q.plan.benefits" [activeOnly]="true"></sx-plan-benefits>
-          <div class="sx-banner tone-info" *ngIf="q.subscription.status === 'active'"><sx-icon name="calendar"></sx-icon><span>{{ 'renew.earlyNote' | t }}</span></div>
+          <sx-plan-content [plan]="q.plan" [branches]="branchChoices(q.plan.merchantId || q.subscription.merchantId)"></sx-plan-content>
+          <div class="sx-banner tone-info"><sx-icon name="calendar"></sx-icon><span>{{ 'renew.earlyNote' | t }}</span></div>
+          <div class="sx-banner tone-info"><sx-icon name="card"></sx-icon><span>{{ 'renew.sameCard' | t }}</span></div>
           <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'activate.readonly' | t }}</span></div>
           <ul class="sx-messages" *ngIf="q.reasons.length">
             <li *ngFor="let m of q.reasons"><sx-icon name="info"></sx-icon><span>{{ m.message }}</span></li>
@@ -132,6 +139,8 @@ export class RenewPageComponent implements OnInit {
   ended: SubscriptionRow[] = [];
   endedLoading = false;
   endedError: ApiError | null = null;
+  endedPage = 1;
+  endedTotal = 0;
 
   query = '';
   searching = false;
@@ -146,11 +155,8 @@ export class RenewPageComponent implements OnInit {
   submitting = false;
   submitError: ApiError | null = null;
   result: RenewalResult | null = null;
-  /**
-   * Identifies one intended renewal. It stays the same while the user retries after a timeout or error,
-   * so the Backend can recognise a repeat. It changes only when a different renewal is started.
-   */
-  private key = newIdempotencyKey();
+  /** Subscription id of the renewal on screen. The key stays in the attempt store across a failed retry. */
+  private renewingId = '';
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -163,12 +169,16 @@ export class RenewPageComponent implements OnInit {
   ) {}
 
   get branchChosen(): boolean {
-    return this.session.isCashier ? this.scope.branchId !== 'all' : !!this.branchId;
+    return this.session.isCashier ? this.scope.branchId !== 'all' && !!this.session.profile?.branches.length : !!this.branchId;
   }
 
   get branchName(): string {
     const id = this.session.isCashier ? this.scope.branchId : this.branchId;
     return this.i18n.loc(this.lookups.data.branches.find((item) => item.id === id)?.name);
+  }
+
+  branchChoices(merchantId: string): { id: string; name: { ar: string; en: string } }[] {
+    return this.lookups.branchesOf(merchantId).map((branch) => ({ id: branch.id, name: branch.name }));
   }
 
   ngOnInit(): void {
@@ -180,14 +190,16 @@ export class RenewPageComponent implements OnInit {
     }
   }
 
-  /** Expired memberships for this merchant. Renewal stays closed unless the row says it can be renewed. */
-  loadEnded(): void {
+  /** One page of expired memberships. Renewal stays closed unless the row says it can be renewed. */
+  loadEnded(page = 1): void {
     this.endedLoading = true;
     this.endedError = null;
-    this.api.merchantSubscriptions(3).subscribe({
-      next: (rows) => {
+    this.endedPage = page;
+    this.api.operatorSubscriptions({ page, pageSize: 12, status: 'expired' }).subscribe({
+      next: (result) => {
         this.endedLoading = false;
-        this.ended = rows;
+        this.ended = page === 1 ? result.items : [...this.ended, ...result.items];
+        this.endedTotal = result.total;
       },
       error: (error: unknown) => {
         this.endedLoading = false;
@@ -201,20 +213,33 @@ export class RenewPageComponent implements OnInit {
     this.searching = true;
     this.findError = null;
     this.matches = [];
+    const compact = query.replace(/[\s-]/g, '');
+    const phone = /^\+?\d{7,15}$/.test(compact);
     // Read-only lookup: a scan here could register a benefit.
+    if (phone) {
+      this.api.operatorSubscriptions({ page: 1, pageSize: 12, search: compact, status: 'expired' }).subscribe({
+        next: (page) => this.showMatches(page.items),
+        error: (error: unknown) => this.failFind(error),
+      });
+      return;
+    }
     this.api.inspect(query).subscribe({
-      next: (rows: ScanResult[]) => {
-        this.searching = false;
-        this.matches = rows.map((row) => row.subscription).filter((row): row is SubscriptionRow => !!row);
-        if (!this.matches.length) {
-          this.findError = new ApiError('NOT_FOUND', this.i18n.t('renew.noSubscription'));
-        }
-      },
-      error: (error: unknown) => {
-        this.searching = false;
-        this.findError = asApiError(error);
-      },
+      next: (rows: ScanResult[]) => this.showMatches(rows.map((row) => row.subscription).filter((row): row is SubscriptionRow => !!row)),
+      error: (error: unknown) => this.failFind(error),
     });
+  }
+
+  private showMatches(rows: SubscriptionRow[]): void {
+    this.searching = false;
+    this.matches = rows;
+    if (!this.matches.length) {
+      this.findError = new ApiError('NOT_FOUND', this.i18n.t('renew.noSubscription'));
+    }
+  }
+
+  private failFind(error: unknown): void {
+    this.searching = false;
+    this.findError = asApiError(error);
   }
 
   choose(row: SubscriptionRow): void {
@@ -228,8 +253,7 @@ export class RenewPageComponent implements OnInit {
       next: (quote) => {
         this.loadingQuote = false;
         this.quote = quote;
-        // A different subscription is a different renewal, so it gets its own key.
-        this.key = newIdempotencyKey();
+        this.renewingId = quote.subscription.id;
         this.submitError = null;
         this.branchOptions = this.lookups.branchOptions(quote.subscription.merchantId, false).filter((option) => !!option.value);
         const scoped = this.scope.branchId;
@@ -247,11 +271,14 @@ export class RenewPageComponent implements OnInit {
     if (this.submitting || !this.quote || !this.quote.canRenew) {
       return;
     }
+    const identity = `renew:${this.quote.subscription.id}`;
+    const key = attemptKey(identity);
     this.submitting = true;
     this.submitError = null;
-    this.api.renew(this.quote.subscription.id, this.session.isCashier ? this.scope.branchId : this.branchId, this.key).subscribe({
+    this.api.renew(this.quote.subscription.id, this.session.isCashier ? this.scope.branchId : this.branchId, key).subscribe({
       next: (result) => {
         // Only a success response completes the renewal.
+        clearAttempt(identity);
         this.submitting = false;
         this.result = result;
         this.step = 3;
@@ -259,7 +286,13 @@ export class RenewPageComponent implements OnInit {
       },
       error: (error: unknown) => {
         this.submitting = false;
-        this.submitError = asApiError(error);
+        const failure = asApiError(error);
+        if (isUnresolvedFailure(failure)) {
+          markUnresolved(identity);
+          this.submitError = new ApiError(failure.code, `${failure.message} ${this.i18n.t('ops.unresolved')}`, failure.status);
+          return;
+        }
+        this.submitError = failure;
       },
     });
   }
@@ -272,8 +305,8 @@ export class RenewPageComponent implements OnInit {
     this.findError = null;
     this.submitError = null;
     this.branchId = '';
-    this.key = newIdempotencyKey();
-    this.loadEnded();
+    this.renewingId = '';
+    this.loadEnded(1);
     setTimeout(() => this.finder?.reset());
   }
 }

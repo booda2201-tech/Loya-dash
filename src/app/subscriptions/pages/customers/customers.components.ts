@@ -5,7 +5,7 @@ import { catchError } from 'rxjs/operators';
 import { SubscriptionsApi, ApiError, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
 import { Loader } from '../../core/loader';
-import { Customer, CustomerDetail, CustomerLookup, ScanResult, SubscriptionRow } from '../../core/models';
+import { Customer, CustomerDetail, CustomerLookup, Payment, PhysicalCard, Redemption, ScanResult, SubscriptionRow } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { SubSessionService } from '../../core/session.service';
@@ -24,11 +24,12 @@ import { TableCol } from '../../ui/table.component';
             <sx-icon name="search"></sx-icon>
             <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'customers.search' | t" />
           </label>
+          <button type="button" class="btn btn-ghost" (click)="list.clear()">{{ 'common.clearFilters' | t }}</button>
         </div></div>
 
         <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'customers.readOnly' | t }}</span></div>
 
-        <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)" [note]="'lists.loadedNote' | t">
+        <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)">
           <ng-template #cell let-row let-col="col">
             <ng-container [ngSwitch]="col.key">
               <strong *ngSwitchCase="'name'">{{ row.name }}</strong>
@@ -67,37 +68,7 @@ import { TableCol } from '../../ui/table.component';
       <!-- Cashier: lookup by phone only -->
       <ng-container *appCan="'customers.lookup'">
         <sx-head [title]="'lookup.title' | t" [subtitle]="'lookup.subtitle' | t" icon="customers"></sx-head>
-        <section class="card sx-panel">
-          <div class="sx-panel-head"><h2>{{ 'customers.known' | t }}</h2></div>
-          <p class="sx-hint">{{ 'customers.knownHint' | t }}</p>
-          <label class="sx-search">
-            <sx-icon name="search"></sx-icon>
-            <input type="search" [(ngModel)]="directoryQuery" name="directory" [placeholder]="'customers.filterName' | t" />
-          </label>
-          <sx-state *ngIf="directoryLoading" [compact]="true" code="EMPTY" [message]="'common.loading' | t"></sx-state>
-          <sx-state *ngIf="directoryError as err" [code]="err.code" [message]="err.message" [retryable]="err.code === 'NETWORK' || err.code === 'UNKNOWN'" (retry)="loadDirectory()"></sx-state>
-          <div class="sx-scroll" *ngIf="!directoryLoading && directoryRows.length">
-            <table class="sx-table">
-              <thead>
-                <tr>
-                  <th>{{ 'common.name' | t }}</th>
-                  <th>{{ 'common.plan' | t }}</th>
-                  <th>{{ 'common.status' | t }}</th>
-                  <th>{{ 'subs.end' | t }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let row of directoryRows">
-                  <td>{{ row.customerName || '—' }}</td>
-                  <td>{{ row.plan | loc }}</td>
-                  <td><sx-badge kind="subscription" [value]="row.status"></sx-badge></td>
-                  <td>{{ row.endDate | sdate }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <sx-state *ngIf="!directoryLoading && !directoryError && !directoryRows.length" [compact]="true" code="EMPTY"></sx-state>
-        </section>
+        <p class="sx-hint">{{ 'lookup.identityOnly' | t }}</p>
 
         <form class="sx-finder card" (ngSubmit)="lookup()" novalidate>
           <label class="sx-field">
@@ -117,18 +88,7 @@ import { TableCol } from '../../ui/table.component';
         <article class="card sx-panel" *ngIf="result?.customer as customer">
           <div class="sx-panel-head"><h2>{{ customer.name }}</h2><span dir="ltr" class="sx-num">{{ customer.phone }}</span></div>
           <p class="sx-hint">{{ 'lookup.scanForMembership' | t }}</p>
-          <p class="sx-hint" *ngIf="loadingCards">{{ 'common.loading' | t }}</p>
-          <div class="sx-cardlist" *ngIf="cards.length">
-            <a *ngFor="let item of cards" class="sx-cardrow" [routerLink]="['/subscriptions/scan']" [queryParams]="{ q: item.card?.cardNumber }">
-              <code class="sx-code">{{ item.card?.cardNumber }}</code>
-              <span>{{ item.plan?.name | loc }}</span>
-              <sx-badge kind="card" [value]="item.card?.status"></sx-badge>
-              <sx-badge *ngIf="item.subscription" kind="subscription" [value]="item.subscription.status"></sx-badge>
-              <small *ngIf="item.subscription">{{ 'subs.end' | t }}: {{ item.subscription.endDate | sdate }}</small>
-              <sx-icon name="chevronEnd"></sx-icon>
-            </a>
-          </div>
-          <sx-state *ngIf="!loadingCards && !cards.length" [compact]="true" code="EMPTY"></sx-state>
+          <a class="btn" routerLink="/subscriptions/scan">{{ 'nav.scanRedeem' | t }}</a>
         </article>
       </ng-container>
     </div>
@@ -173,8 +133,6 @@ export class CustomersPageComponent implements OnInit {
     ];
     if (this.session.can('customers.list')) {
       this.list.start();
-    } else if (this.session.can('customers.lookup')) {
-      this.loadDirectory();
     }
   }
 
@@ -231,9 +189,7 @@ export class CustomersPageComponent implements OnInit {
       next: (result) => {
         this.searching = false;
         this.result = result;
-        if (result.customer) {
-          this.loadCards(result.customer.phone);
-        }
+        this.cards = [];
       },
       error: (error: unknown) => {
         this.searching = false;
@@ -257,7 +213,7 @@ export class CustomersPageComponent implements OnInit {
   }
 }
 
-type CustomerTab = 'subscriptions' | 'cards' | 'payments' | 'redemptions';
+type CustomerTab = 'overview' | 'subscriptions' | 'cards' | 'payments' | 'redemptions';
 
 @Component({
   selector: 'sx-customer-detail-page',
@@ -277,62 +233,137 @@ type CustomerTab = 'subscriptions' | 'cards' | 'payments' | 'redemptions';
           <dl class="sx-metric-list">
             <div><dt>{{ 'customers.subscriptions' | t }}</dt><dd>{{ c.subscriptionsCount | snum }}</dd></div>
             <div><dt>{{ 'customers.cards' | t }}</dt><dd>{{ c.cardsCount | snum }}</dd></div>
-            <div><dt>{{ 'nav.payments' | t }}</dt><dd>{{ c.payments.length | snum }}</dd></div>
-            <div><dt>{{ 'nav.redemptions' | t }}</dt><dd>{{ c.redemptions.length | snum }}</dd></div>
+            <div><dt>{{ 'common.created' | t }}</dt><dd>{{ c.createdAt | sdate }}</dd></div>
           </dl>
         </header>
-        <p class="sx-hint">{{ 'lists.loadedNote' | t }}</p>
         <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'customers.readOnly' | t }}</span></div>
 
         <nav class="sx-tabs" role="tablist">
-          <button *ngFor="let item of tabs" type="button" role="tab" [class.on]="tab === item" (click)="tab = item">{{ 'customers.tab.' + item | t }}</button>
+          <button *ngFor="let item of tabs" type="button" role="tab" [class.on]="tab === item" (click)="show(item)">{{ 'customers.tab.' + item | t }}</button>
         </nav>
 
-        <article class="card sx-panel" [ngSwitch]="tab">
-          <div class="sx-scroll" *ngSwitchCase="'subscriptions'">
-            <table class="sx-table" *ngIf="c.subscriptions.length; else none">
-              <thead><tr><th>{{ 'common.merchant' | t }}</th><th>{{ 'common.plan' | t }}</th><th>{{ 'common.cardNumber' | t }}</th><th>{{ 'subs.end' | t }}</th><th>{{ 'subs.status' | t }}</th><th></th></tr></thead>
-              <tbody><tr *ngFor="let s of c.subscriptions"><td>{{ s.merchant | loc }}</td><td>{{ s.plan | loc }}</td><td>{{ s.cardNumber || '—' }}</td><td>{{ s.endDate | sdate }}</td><td><sx-badge kind="subscription" [value]="s.status"></sx-badge></td><td class="col-actions"><a class="btn btn-icon" [routerLink]="['/subscriptions/subscriptions', s.id]" [attr.aria-label]="'common.view' | t"><sx-icon name="eye"></sx-icon></a></td></tr></tbody>
-            </table>
-          </div>
-          <div class="sx-scroll" *ngSwitchCase="'cards'">
-            <table class="sx-table" *ngIf="c.cards.length; else none">
-              <thead><tr><th>{{ 'common.cardNumber' | t }}</th><th>{{ 'common.plan' | t }}</th><th>{{ 'common.status' | t }}</th><th>{{ 'cards.activation' | t }}</th></tr></thead>
-              <tbody><tr *ngFor="let card of c.cards"><td>{{ card.cardNumber || '—' }}</td><td>{{ card.plan | loc }}</td><td><sx-badge kind="card" [value]="card.status"></sx-badge></td><td>{{ card.activationDate | sdate }}</td></tr></tbody>
-            </table>
-          </div>
-          <div class="sx-scroll" *ngSwitchCase="'payments'">
-            <table class="sx-table" *ngIf="c.payments.length; else none">
-              <thead><tr><th>{{ 'common.reference' | t }}</th><th>{{ 'common.date' | t }}</th><th>{{ 'common.operation' | t }}</th><th class="align-end">{{ 'common.amount' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
-              <tbody><tr *ngFor="let p of c.payments"><td><code class="sx-code">{{ p.reference }}</code></td><td>{{ p.date | sdatetime }}</td><td><sx-badge kind="operation" [value]="p.operation"></sx-badge></td><td class="align-end">{{ p.amount | money }}</td><td><sx-badge kind="payment" [value]="p.status"></sx-badge></td></tr></tbody>
-            </table>
-          </div>
-          <div class="sx-scroll" *ngSwitchCase="'redemptions'">
-            <table class="sx-table" *ngIf="c.redemptions.length; else none">
-              <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'benefit.one' | t }}</th><th>{{ 'common.cardNumber' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
-              <tbody><tr *ngFor="let r of c.redemptions"><td>{{ r.at | sdatetime }}</td><td>{{ r.benefit ? (r.benefit | loc) : '—' }}</td><td>{{ r.cardNumber || '—' }}</td><td>{{ (r.branch | loc) || '—' }}</td><td><sx-badge kind="redemption" [value]="r.status"></sx-badge></td></tr></tbody>
-            </table>
-          </div>
-          <ng-template #none><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
+        <article class="card sx-panel" *ngIf="tab === 'overview'">
+          <dl class="sx-kv is-grid">
+            <div><dt>{{ 'common.name' | t }}</dt><dd>{{ c.name || '—' }}</dd></div>
+            <div><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ c.phone || '—' }}</span></dd></div>
+            <div><dt>{{ 'common.merchant' | t }}</dt><dd><span class="sx-tags"><span class="sx-tag" *ngFor="let m of c.merchants">{{ m | loc }}</span></span></dd></div>
+            <div><dt>{{ 'common.created' | t }}</dt><dd>{{ c.createdAt | sdate }}</dd></div>
+            <div><dt>{{ 'customers.subscriptions' | t }}</dt><dd>{{ c.subscriptionsCount | snum }}</dd></div>
+            <div><dt>{{ 'customers.cards' | t }}</dt><dd>{{ c.cardsCount | snum }}</dd></div>
+          </dl>
         </article>
+
+        <sx-table *ngIf="tab === 'subscriptions'" [list]="subscriptions" [cols]="subCols">
+          <ng-template #cell let-row let-col="col">
+            <ng-container [ngSwitch]="col.key">
+              <span *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</span>
+              <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
+              <span *ngSwitchCase="'card'">{{ row.cardNumber || '—' }}</span>
+              <span *ngSwitchCase="'end'">{{ row.endDate | sdate }}</span>
+              <sx-badge *ngSwitchCase="'status'" kind="subscription" [value]="row.status"></sx-badge>
+            </ng-container>
+          </ng-template>
+          <ng-template #actions let-row>
+            <a class="btn btn-icon" [routerLink]="['/subscriptions/subscriptions', row.id]" [attr.aria-label]="'common.view' | t"><sx-icon name="eye"></sx-icon></a>
+          </ng-template>
+        </sx-table>
+
+        <sx-table *ngIf="tab === 'cards'" [list]="cards" [cols]="cardCols">
+          <ng-template #cell let-row let-col="col">
+            <ng-container [ngSwitch]="col.key">
+              <span *ngSwitchCase="'number'">{{ row.cardNumber || '—' }}</span>
+              <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
+              <sx-badge *ngSwitchCase="'status'" kind="card" [value]="row.status"></sx-badge>
+              <span *ngSwitchCase="'activation'">{{ row.activationDate | sdate }}</span>
+            </ng-container>
+          </ng-template>
+        </sx-table>
+
+        <sx-table *ngIf="tab === 'payments'" [list]="payments" [cols]="payCols">
+          <ng-template #cell let-row let-col="col">
+            <ng-container [ngSwitch]="col.key">
+              <span *ngSwitchCase="'reference'"><code class="sx-code">{{ row.reference }}</code></span>
+              <span *ngSwitchCase="'date'">{{ row.date | sdatetime }}</span>
+              <sx-badge *ngSwitchCase="'operation'" kind="operation" [value]="row.operation"></sx-badge>
+              <span *ngSwitchCase="'amount'">{{ row.amount | money }}</span>
+              <sx-badge *ngSwitchCase="'status'" kind="payment" [value]="row.status"></sx-badge>
+            </ng-container>
+          </ng-template>
+        </sx-table>
+
+        <sx-table *ngIf="tab === 'redemptions'" [list]="redemptions" [cols]="redCols">
+          <ng-template #cell let-row let-col="col">
+            <ng-container [ngSwitch]="col.key">
+              <span *ngSwitchCase="'at'">{{ row.at | sdatetime }}</span>
+              <span *ngSwitchCase="'benefit'">{{ row.benefit ? (row.benefit | loc) : '—' }}</span>
+              <span *ngSwitchCase="'card'">{{ row.cardNumber || '—' }}</span>
+              <span *ngSwitchCase="'branch'">{{ (row.branch | loc) || '—' }}</span>
+              <sx-badge *ngSwitchCase="'status'" kind="redemption" [value]="row.status"></sx-badge>
+            </ng-container>
+          </ng-template>
+        </sx-table>
       </ng-container>
     </div>
   `,
 })
 export class CustomerDetailPageComponent implements OnInit, OnDestroy {
   readonly loader = new Loader<CustomerDetail>();
-  readonly tabs: CustomerTab[] = ['subscriptions', 'cards', 'payments', 'redemptions'];
-  tab: CustomerTab = 'subscriptions';
+  readonly tabs: CustomerTab[] = ['overview', 'subscriptions', 'cards', 'payments', 'redemptions'];
+  tab: CustomerTab = 'overview';
+  subscriptions!: PagedList<SubscriptionRow>;
+  cards!: PagedList<PhysicalCard>;
+  payments!: PagedList<Payment>;
+  redemptions!: PagedList<Redemption>;
+  subCols: TableCol[] = [];
+  cardCols: TableCol[] = [];
+  payCols: TableCol[] = [];
+  redCols: TableCol[] = [];
   private id = '';
+  private started = { subscriptions: false, cards: false, payments: false, redemptions: false };
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly route: ActivatedRoute,
     readonly i18n: I18nService,
-  ) {}
+    scope: SubScopeService,
+    destroyRef: DestroyRef,
+  ) {
+    this.subscriptions = new PagedList((query) => this.api.subscriptions({ ...query, customerId: this.id }), destroyRef, scope, { merchant: true });
+    this.cards = new PagedList((query) => this.api.cards({ ...query, customerId: this.id }), destroyRef, scope, { merchant: true });
+    this.payments = new PagedList((query) => this.api.payments({ ...query, customerId: this.id }), destroyRef, scope, { merchant: true });
+    this.redemptions = new PagedList((query) => this.api.redemptions({ ...query, customerId: this.id }), destroyRef, scope, { merchant: true });
+  }
 
   ngOnInit(): void {
     this.id = this.route.snapshot.paramMap.get('id') ?? '';
+    const t = (key: string) => this.i18n.t(key);
+    this.subCols = [
+      { key: 'merchant', label: t('common.merchant') },
+      { key: 'plan', label: t('common.plan') },
+      { key: 'card', label: t('common.cardNumber') },
+      { key: 'end', label: t('subs.end') },
+      { key: 'status', label: t('subs.status') },
+    ];
+    this.cardCols = [
+      { key: 'number', label: t('common.cardNumber') },
+      { key: 'plan', label: t('common.plan') },
+      { key: 'status', label: t('common.status') },
+      { key: 'activation', label: t('cards.activation') },
+    ];
+    this.payCols = [
+      { key: 'reference', label: t('common.reference') },
+      { key: 'date', label: t('common.date') },
+      { key: 'operation', label: t('common.operation') },
+      { key: 'amount', label: t('common.amount') },
+      { key: 'status', label: t('common.status') },
+    ];
+    this.redCols = [
+      { key: 'at', label: t('common.dateTime') },
+      { key: 'benefit', label: t('benefit.one') },
+      { key: 'card', label: t('common.cardNumber') },
+      { key: 'branch', label: t('common.branch') },
+      { key: 'status', label: t('common.status') },
+    ];
     this.load();
   }
 
@@ -342,5 +373,15 @@ export class CustomerDetailPageComponent implements OnInit, OnDestroy {
 
   load(): void {
     this.loader.run(this.api.customer(this.id));
+  }
+
+  show(tab: CustomerTab): void {
+    this.tab = tab;
+    if (tab === 'overview' || this.started[tab]) return;
+    this.started[tab] = true;
+    if (tab === 'subscriptions') this.subscriptions.start();
+    if (tab === 'cards') this.cards.start();
+    if (tab === 'payments') this.payments.start();
+    if (tab === 'redemptions') this.redemptions.start();
   }
 }

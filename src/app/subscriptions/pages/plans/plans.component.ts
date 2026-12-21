@@ -1,9 +1,12 @@
 import { Component, DestroyRef, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi, asApiError } from '../../core/api';
+import { DialogService } from '../../core/dialog.service';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
 import { benefitInput, cleanBenefit, emptyBenefit, validateBenefits } from '../../core/benefits';
+import { categoryOptions, hexColor, httpsImageUrl, loadAllCategories } from '../../core/marketing';
 import { AssignmentMode, Loc, Plan, PlanBenefitInput, PlanInput } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
@@ -25,6 +28,8 @@ interface PlanForm {
   assignmentMode: AssignmentMode;
   lowStockThreshold: number | null;
   benefits: PlanBenefitInput[];
+  cardCoverImageUrl: string;
+  primaryColor: string;
 }
 
 @Component({
@@ -53,7 +58,9 @@ interface PlanForm {
             <span *ngSwitchCase="'description'">{{ (row.description | loc) || '—' }}</span>
             <span *ngSwitchCase="'duration'">{{ 'common.days' | t: { n: row.durationDays } }}</span>
             <span *ngSwitchCase="'price'">{{ row.price | money }}</span>
-            <span *ngSwitchCase="'benefits'">{{ activeCount(row) | snum }}</span>
+            <span *ngSwitchCase="'mode'">{{ ('plans.mode.' + row.assignmentMode) | t }}</span>
+            <span *ngSwitchCase="'stock'">{{ stockOf(row.id) }}</span>
+            <span *ngSwitchCase="'benefits'">{{ contentCount(row) }}</span>
             <sx-badge *ngSwitchCase="'status'" kind="plan" [value]="row.status"></sx-badge>
           </ng-container>
         </ng-template>
@@ -63,6 +70,7 @@ interface PlanForm {
             <button type="button" class="btn btn-icon" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
             <button *ngIf="row.status === 'active'" type="button" class="btn btn-icon" [attr.aria-label]="'plans.deactivate' | t" (click)="toggle(row, false)"><sx-icon name="pause"></sx-icon></button>
             <button *ngIf="row.status === 'inactive'" type="button" class="btn btn-icon" [attr.aria-label]="'plans.activate' | t" (click)="toggle(row, true)"><sx-icon name="play"></sx-icon></button>
+            <button *ngIf="session.isMerchant" type="button" class="btn btn-icon tone-danger" [attr.aria-label]="'plans.delete' | t" (click)="remove(row)"><sx-icon name="trash"></sx-icon></button>
           </ng-container>
         </ng-template>
         <ng-template #card let-row>
@@ -73,10 +81,12 @@ interface PlanForm {
               <sx-badge *ngIf="session.isManager" class="sx-rec-end" kind="plan" [value]="row.status"></sx-badge>
             </div>
             <div class="sx-rec-price"><b class="sx-num">{{ row.price | money }}</b><span>/ {{ 'common.days' | t: { n: row.durationDays } }}</span></div>
+            <p class="sx-rec-note" *ngIf="session.isCashier">{{ ('plans.mode.' + row.assignmentMode) | t }} · {{ 'plans.stock' | t }}: {{ stockOf(row.id) }}</p>
             <p class="sx-rec-note" *ngIf="has(row.description)">{{ row.description | loc }}</p>
             <section class="sx-plan-perks">
-              <header><span>{{ 'benefit.title' | t }}</span><b class="sx-num">{{ activeCount(row) | snum }}</b></header>
+              <header><span>{{ 'content.activeBenefits' | t }}</span><b class="sx-num">{{ activeCount(row) | snum }}</b></header>
               <sx-plan-benefits [benefits]="row.benefits" [max]="3" [compact]="true" [activeOnly]="!session.isManager"></sx-plan-benefits>
+              <header><span>{{ 'content.publishedOffers' | t }}</span><b class="sx-num">{{ publishedCount(row) | snum }}</b></header>
             </section>
             <footer class="sx-rec-foot">
               <span>{{ hasDate(row.createdAt) ? ('common.created' | t) + ': ' + (row.createdAt | sdate) : '' }}</span>
@@ -86,6 +96,7 @@ interface PlanForm {
                   <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
                   <button *ngIf="row.status === 'active'" type="button" class="btn btn-icon is-warn" [attr.title]="'plans.deactivate' | t" [attr.aria-label]="'plans.deactivate' | t" (click)="toggle(row, false)"><sx-icon name="pause"></sx-icon></button>
                   <button *ngIf="row.status === 'inactive'" type="button" class="btn btn-icon is-ok" [attr.title]="'plans.activate' | t" [attr.aria-label]="'plans.activate' | t" (click)="toggle(row, true)"><sx-icon name="play"></sx-icon></button>
+                  <button *ngIf="session.isMerchant" type="button" class="btn btn-icon tone-danger" [attr.title]="'plans.delete' | t" [attr.aria-label]="'plans.delete' | t" (click)="remove(row)"><sx-icon name="trash"></sx-icon></button>
                 </ng-container>
               </div>
             </footer>
@@ -94,21 +105,23 @@ interface PlanForm {
       </sx-table>
 
       <!-- Details -->
-      <sx-modal [open]="!!detail" [title]="(detail?.name | loc) || ''" size="lg" (closed)="detail = null">
+      <sx-modal [open]="!!detail" [title]="(detail?.name | loc) || ''" size="xl" (closed)="detail = null">
         <ng-container *ngIf="detail as plan">
           <div class="sx-detail-head">
             <sx-badge kind="plan" [value]="plan.status"></sx-badge>
             <span *ngIf="session.isAdmin && has(plan.merchant)">{{ plan.merchant | loc }}</span>
           </div>
           <p class="sx-lead" *ngIf="has(plan.description)">{{ plan.description | loc }}</p>
+          <sx-image-preview *ngIf="plan.cardCoverImageUrl" [url]="plan.cardCoverImageUrl"></sx-image-preview>
+          <p class="sx-hint" *ngIf="plan.primaryColor"><i class="sx-color-swatch" [style.background]="plan.primaryColor"></i> {{ plan.primaryColor }}</p>
           <div class="sx-plan-sum">
             <div class="is-price"><small>{{ 'common.price' | t }}</small><b class="sx-num">{{ plan.price | money }}</b><span>/ {{ 'common.days' | t: { n: plan.durationDays } }}</span></div>
-            <div><small>{{ 'benefit.title' | t }}</small><b class="sx-num">{{ activeCount(plan) | snum }}</b></div>
+            <div><small>{{ 'plans.assignment' | t }}</small><b>{{ ('plans.mode.' + plan.assignmentMode) | t }}</b></div>
+            <div *ngIf="session.isCashier"><small>{{ 'plans.stock' | t }}</small><b>{{ stockOf(plan.id) }}</b></div>
             <div *appCan="'plans.manage'"><small>{{ 'plans.activeSubs' | t }}</small><b class="sx-num">{{ plan.activeSubscriptions | snum }}</b></div>
             <div *ngIf="hasDate(plan.createdAt)"><small>{{ 'common.created' | t }}</small><b>{{ plan.createdAt | sdate }}</b></div>
           </div>
-          <h3 class="sx-section-title">{{ 'benefit.title' | t }}</h3>
-          <sx-plan-benefits [benefits]="plan.benefits" [tiles]="true" [activeOnly]="!session.isManager"></sx-plan-benefits>
+          <sx-plan-content [plan]="plan" [manager]="session.isManager" [branches]="branchChoices(plan.merchantId)"></sx-plan-content>
           <div class="sx-banner tone-info" *ngIf="plan.status === 'inactive'">
             <sx-icon name="info"></sx-icon><span>{{ 'plans.inactiveNote' | t }}</span>
           </div>
@@ -120,11 +133,12 @@ interface PlanForm {
       </sx-modal>
 
       <!-- Create / edit -->
-      <sx-modal [open]="!!form" [title]="(form?.id ? 'plans.edit' : 'plans.create') | t" size="xl" [busy]="saving" (closed)="form = null">
+      <sx-modal [open]="!!form || formLoading" [title]="(form?.id ? 'plans.edit' : 'plans.create') | t" size="xl" [busy]="saving || formLoading" (closed)="form = null; formLoading = false">
+        <p class="sx-hint" *ngIf="formLoading">{{ 'common.loading' | t }}</p>
         <form *ngIf="form as f" id="plan-form" (ngSubmit)="save()" novalidate class="sx-form">
           <div class="sx-field" *ngIf="!f.id && session.isAdmin">
             <label>{{ 'common.merchant' | t }} *</label>
-            <app-pick [options]="merchantOptions" [(ngModel)]="f.merchantId" name="merchant" [placeholder]="'common.choose' | t"></app-pick>
+            <app-pick [options]="merchantOptions" [(ngModel)]="f.merchantId" name="merchant" [placeholder]="'common.choose' | t" (ngModelChange)="loadCategories(f.merchantId)"></app-pick>
             <small class="sx-error" *ngIf="errors['merchantId']">{{ errors['merchantId'] }}</small>
           </div>
           <h3 class="sx-section-title">{{ 'forms.identity' | t }}</h3>
@@ -152,8 +166,27 @@ interface PlanForm {
               <label class="sx-check"><input type="checkbox" name="active" [(ngModel)]="f.active" [disabled]="saving" /><span>{{ 'plans.availableForSale' | t }}</span></label>
             </div>
           </div>
+          <h3 class="sx-section-title">{{ 'forms.marketing' | t }}</h3>
+          <div class="sx-form-grid">
+            <div class="sx-field">
+              <label>{{ 'marketing.coverUrl' | t }}</label>
+              <input class="sx-input" dir="ltr" name="cover" [(ngModel)]="f.cardCoverImageUrl" [disabled]="saving" />
+              <p class="sx-hint">{{ 'marketing.imageHint' | t }}</p>
+              <small class="sx-error" *ngIf="errors['cardCoverImageUrl']">{{ errors['cardCoverImageUrl'] }}</small>
+              <button *ngIf="f.cardCoverImageUrl" type="button" class="btn btn-ghost" (click)="f.cardCoverImageUrl = ''" [disabled]="saving">{{ 'marketing.clearImage' | t }}</button>
+            </div>
+            <sx-image-preview [url]="f.cardCoverImageUrl"></sx-image-preview>
+            <div class="sx-field">
+              <label>{{ 'marketing.primaryColor' | t }}</label>
+              <div class="sx-color-row">
+                <i class="sx-color-swatch" [style.background]="hexColor(f.primaryColor) ? f.primaryColor : 'transparent'"></i>
+                <input class="sx-input" dir="ltr" name="primaryColor" [(ngModel)]="f.primaryColor" [disabled]="saving" placeholder="#RRGGBB" />
+              </div>
+              <small class="sx-error" *ngIf="errors['primaryColor']">{{ errors['primaryColor'] }}</small>
+            </div>
+          </div>
           <h3 class="sx-section-title">{{ 'benefit.title' | t }}</h3>
-          <sx-benefits-editor [benefits]="f.benefits" [branches]="branchesFor(f.merchantId)" [errors]="benefitErrors" [listError]="benefitListError" [disabled]="saving"></sx-benefits-editor>
+          <sx-benefits-editor [benefits]="f.benefits" [branches]="branchesFor(f.merchantId)" [categories]="categoryChoices" [errors]="benefitErrors" [listError]="benefitListError" [disabled]="saving"></sx-benefits-editor>
           <p class="sx-edit-note" *ngIf="f.id"><sx-icon name="info"></sx-icon><span>{{ 'plans.editNote' | t }}</span></p>
           <div class="sx-banner tone-bad" *ngIf="saveError" role="alert"><sx-icon name="xCircle"></sx-icon><span>{{ saveError }}</span></div>
         </form>
@@ -171,23 +204,27 @@ export class PlansPageComponent implements OnInit {
   statusOptions: PickOption[] = [];
   modeOptions: PickOption[] = [];
   merchantOptions: PickOption[] = [];
+  categoryChoices: PickOption[] = [];
   detail: Plan | null = null;
   form: PlanForm | null = null;
+  formLoading = false;
   saving = false;
   saveError = '';
   errors: Record<string, string> = {};
   benefitErrors: Record<number, Record<string, string>> = {};
   benefitListError = '';
+  private stock = new Map<string, number | null>();
 
   constructor(
     private readonly api: SubscriptionsApi,
+    private readonly dialog: DialogService,
     private readonly ops: SubOpsService,
     private readonly toast: ToastService,
     private readonly lookups: SubLookupsService,
     private readonly scope: SubScopeService,
     readonly i18n: I18nService,
     readonly session: SubSessionService,
-    destroyRef: DestroyRef,
+    private readonly destroyRef: DestroyRef,
   ) {
     this.list = new PagedList((query) => this.api.plans(query), destroyRef, scope, { merchant: true }, { status: 'all' });
   }
@@ -200,6 +237,7 @@ export class PlansPageComponent implements OnInit {
       { key: 'description', label: t('common.description'), hide: 'lg' },
       { key: 'duration', label: t('plans.duration'), nowrap: true },
       { key: 'price', label: t('common.price'), nowrap: true },
+      ...(this.session.isCashier ? [{ key: 'mode', label: t('plans.assignment'), hide: 'md' as const }, { key: 'stock', label: t('plans.stock'), hide: 'md' as const }] : []),
       { key: 'benefits', label: t('benefit.title'), hide: 'md' },
       ...(this.session.isManager ? [{ key: 'status', label: t('common.status') }] : []),
     ];
@@ -210,11 +248,50 @@ export class PlansPageComponent implements OnInit {
     ];
     this.modeOptions = (['both', 'digitalOnly', 'physicalOnly'] as AssignmentMode[]).map((value) => ({ value, label: t(`plans.mode.${value}`) }));
     this.lookups.load().subscribe(() => (this.merchantOptions = this.lookups.merchantOptions(false)));
+    this.scope.changes$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.loadCategories(this.form?.merchantId || this.scope.merchantId));
+    if (this.session.isCashier) {
+      this.api.inventory({ page: 1, pageSize: 1 }).subscribe({
+        next: (rows) => {
+          this.stock = new Map(rows.map((row) => [row.planId, row.availableCards]));
+        },
+        error: () => {
+          this.stock = new Map();
+        },
+      });
+    }
     this.list.start();
+  }
+
+  stockOf(planId: string): string {
+    if (!this.stock.has(planId)) return '—';
+    const value = this.stock.get(planId);
+    return value == null ? '—' : this.i18n.num(value);
+  }
+
+  hexColor(value: string): boolean {
+    return hexColor(value);
+  }
+
+  loadCategories(merchantId: string): void {
+    const scoped = merchantId && merchantId !== 'all' ? merchantId : this.scope.hasMerchant ? this.scope.merchantId : '';
+    if (!scoped) {
+      this.categoryChoices = categoryOptions(this.i18n, [], false);
+      return;
+    }
+    loadAllCategories(this.api, scoped).subscribe({
+      next: (rows) => (this.categoryChoices = categoryOptions(this.i18n, rows, false)),
+      error: () => (this.categoryChoices = categoryOptions(this.i18n, [], false)),
+    });
   }
 
   view(plan: Plan): void {
     this.detail = plan;
+    this.api.plan(plan.id).subscribe({
+      next: (detail) => {
+        if (this.detail?.id === plan.id) this.detail = detail;
+      },
+      error: () => undefined,
+    });
   }
 
   has(text: Loc | null | undefined): boolean {
@@ -232,8 +309,21 @@ export class PlansPageComponent implements OnInit {
     return this.lookups.branchesOf(scopeId).map((branch) => ({ id: branch.id, label: this.i18n.loc(branch.name) }));
   }
 
+  branchChoices(merchantId: string): { id: string; name: { ar: string; en: string } }[] {
+    const scopeId = merchantId || (this.scope.hasMerchant ? this.scope.merchantId : '');
+    return this.lookups.branchesOf(scopeId).map((branch) => ({ id: branch.id, name: branch.name }));
+  }
+
   activeCount(plan: Plan): number {
     return plan.benefits.filter((item) => item.active).length;
+  }
+
+  publishedCount(plan: Plan): number {
+    return (plan.offers ?? []).filter((item) => !item.status || item.status === 'published').length;
+  }
+
+  contentCount(plan: Plan): string {
+    return `${this.i18n.num(this.activeCount(plan))} · ${this.i18n.num(this.publishedCount(plan))}`;
   }
 
   editFromDetail(): void {
@@ -249,39 +339,75 @@ export class PlansPageComponent implements OnInit {
     this.benefitErrors = {};
     this.benefitListError = '';
     this.saveError = '';
-    this.form = plan
-      ? {
-          id: plan.id,
-          merchantId: plan.merchantId,
-          nameAr: plan.name.ar,
-          nameEn: plan.name.en,
-          descAr: plan.description.ar,
-          descEn: plan.description.en,
-          durationDays: plan.durationDays,
-          price: plan.price,
-          active: plan.status === 'active',
-          assignmentMode: plan.assignmentMode,
-          lowStockThreshold: plan.lowStockThreshold,
-          benefits: plan.benefits.map(benefitInput),
-        }
-      : {
-          id: null,
-          merchantId: this.scope.hasMerchant ? this.scope.merchantId : '',
-          nameAr: '',
-          nameEn: '',
-          descAr: '',
-          descEn: '',
-          durationDays: 30,
-          price: null,
-          active: true,
-          assignmentMode: 'both',
-          lowStockThreshold: 0,
-          benefits: [emptyBenefit(1)],
+    if (!plan) {
+      this.form = {
+        id: null,
+        merchantId: this.scope.hasMerchant ? this.scope.merchantId : '',
+        nameAr: '',
+        nameEn: '',
+        descAr: '',
+        descEn: '',
+        durationDays: 30,
+        price: null,
+        active: true,
+        assignmentMode: 'both',
+        lowStockThreshold: 0,
+        benefits: [emptyBenefit(1)],
+        cardCoverImageUrl: '',
+        primaryColor: '',
+      };
+      this.loadCategories(this.form.merchantId);
+      return;
+    }
+    this.formLoading = true;
+    this.form = null;
+    this.api.plan(plan.id).subscribe({
+      next: (detail) => {
+        this.formLoading = false;
+        this.form = {
+          id: detail.id,
+          merchantId: detail.merchantId,
+          nameAr: detail.name.ar,
+          nameEn: detail.name.en,
+          descAr: detail.description.ar,
+          descEn: detail.description.en,
+          durationDays: detail.durationDays,
+          price: detail.price,
+          active: detail.status === 'active',
+          assignmentMode: detail.assignmentMode,
+          lowStockThreshold: detail.lowStockThreshold,
+          benefits: detail.benefits.map(benefitInput),
+          cardCoverImageUrl: detail.cardCoverImageUrl ?? '',
+          primaryColor: detail.primaryColor ?? '',
         };
+        this.loadCategories(detail.merchantId);
+      },
+      error: (error: unknown) => {
+        this.formLoading = false;
+        this.toast.error(asApiError(error).message);
+      },
+    });
   }
 
   async toggle(plan: Plan, active: boolean): Promise<void> {
     if (await this.ops.setPlanActive(plan, active)) {
+      this.list.reload();
+    }
+  }
+
+  async remove(plan: Plan): Promise<void> {
+    if (!this.session.isMerchant) return;
+    const confirmed = await this.dialog.confirm({
+      title: this.i18n.t('plans.deleteTitle'),
+      message: this.i18n.t('plans.deleteMsg'),
+      details: [{ label: this.i18n.t('common.plan'), value: this.i18n.loc(plan.name) }],
+      tone: 'danger',
+      reason: 'none',
+      confirmLabel: this.i18n.t('plans.delete'),
+      run: () => this.api.deletePlan(plan.id),
+    });
+    if (confirmed) {
+      this.toast.success(this.i18n.t('plans.delete'));
       this.list.reload();
     }
   }
@@ -311,6 +437,12 @@ export class PlansPageComponent implements OnInit {
     if (f.lowStockThreshold === null || f.lowStockThreshold < 0 || !Number.isInteger(Number(f.lowStockThreshold))) {
       errors['lowStock'] = this.i18n.t('validation.positiveIntOrZero');
     }
+    if (f.cardCoverImageUrl.trim() && !httpsImageUrl(f.cardCoverImageUrl)) {
+      errors['cardCoverImageUrl'] = this.i18n.t('validation.imageUrl');
+    }
+    if (!hexColor(f.primaryColor)) {
+      errors['primaryColor'] = this.i18n.t('validation.hexColor');
+    }
     const benefitCheck = validateBenefits(this.i18n, f.benefits, f.active);
     this.errors = errors;
     this.benefitErrors = benefitCheck.rows;
@@ -328,6 +460,8 @@ export class PlansPageComponent implements OnInit {
       assignmentMode: f.assignmentMode,
       lowStockThreshold: Number(f.lowStockThreshold),
       benefits: f.benefits.map(cleanBenefit),
+      cardCoverImageUrl: f.cardCoverImageUrl.trim() || null,
+      primaryColor: f.primaryColor.trim() || null,
     };
     this.saving = true;
     this.saveError = '';

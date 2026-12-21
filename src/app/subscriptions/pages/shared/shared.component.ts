@@ -3,6 +3,7 @@ import { forkJoin } from 'rxjs';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
+import { SubLookupsService } from '../../core/lookups.service';
 import { Offer, Plan, UsageGroup, UsageGroupInput, USAGE_LIMIT_TYPES, UsageLimitType } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -38,6 +39,12 @@ const SHARED_LIMITS = USAGE_LIMIT_TYPES.filter((value) => value !== 'unlimited')
       </sx-head>
       <sx-scope></sx-scope>
       <p class="sx-hint">{{ 'shared.rules' | t }}</p>
+      <div class="sx-filters">
+        <div class="sx-field is-inline"><app-pick [options]="activeOptions" [ngModel]="list.filters['active']" (ngModelChange)="list.setFilter('active', $event)" [placeholder]="'common.status' | t"></app-pick></div>
+        <div class="sx-field is-inline"><app-pick [options]="planOptions" [ngModel]="list.filters['planId']" (ngModelChange)="list.setFilter('planId', $event)" [placeholder]="'common.plan' | t"></app-pick></div>
+        <div class="sx-field is-inline"><app-pick [options]="limitFilterOptions" [ngModel]="list.filters['usageLimitType']" (ngModelChange)="list.setFilter('usageLimitType', $event)" [placeholder]="'benefit.limitType' | t"></app-pick></div>
+        <button type="button" class="btn btn-ghost" (click)="list.clear()">{{ 'common.clearFilters' | t }}</button>
+      </div>
       <sx-state *ngIf="list.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="list.reload()"></sx-state>
       <sx-state *ngIf="list.empty" code="EMPTY"></sx-state>
       <div class="sx-table-card card" *ngIf="!list.error && list.items.length">
@@ -59,6 +66,7 @@ const SHARED_LIMITS = USAGE_LIMIT_TYPES.filter((value) => value !== 'unlimited')
                 <td>{{ ('benefit.limitType.' + group.usageLimitType) | t }} · {{ group.usageLimit | snum }}</td>
                 <td>{{ group.members.length ? (group.members.length | snum) : ('shared.noMembers' | t) }}</td>
                 <td class="col-actions">
+                  <button type="button" class="btn btn-ghost" (click)="view(group)">{{ 'shared.details' | t }}</button>
                   <button type="button" class="btn btn-ghost" (click)="open(group)">{{ 'common.edit' | t }}</button>
                   <button type="button" class="btn btn-ghost" (click)="toggle(group)">{{ (group.active ? 'plans.deactivate' : 'plans.activate') | t }}</button>
                 </td>
@@ -66,6 +74,21 @@ const SHARED_LIMITS = USAGE_LIMIT_TYPES.filter((value) => value !== 'unlimited')
             </tbody>
           </table>
         </div>
+        <footer class="sx-pager" *ngIf="list.total > 0">
+          <span class="sx-pager-info">{{ 'pager.showing' | t: { from: i18n.num((list.page - 1) * list.pageSize + 1), to: i18n.num(list.page * list.pageSize < list.total ? list.page * list.pageSize : list.total), total: i18n.num(list.total) } }}</span>
+          <div class="sx-pager-size">
+            <app-pick [options]="pageSizes" [ngModel]="'' + list.pageSize" (ngModelChange)="list.setPageSize(+$event)" [placeholder]="'pager.size' | t"></app-pick>
+          </div>
+          <nav class="sx-pager-nav" [attr.aria-label]="'pager.nav' | t">
+            <button type="button" class="btn btn-icon" [disabled]="list.page <= 1 || list.loading" (click)="list.goTo(list.page - 1)" [attr.aria-label]="'pager.prev' | t">
+              <sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon>
+            </button>
+            <span class="sx-pager-page">{{ 'pager.page' | t: { page: list.page, pages: list.pages } }}</span>
+            <button type="button" class="btn btn-icon" [disabled]="list.page >= list.pages || list.loading" (click)="list.goTo(list.page + 1)" [attr.aria-label]="'pager.next' | t">
+              <sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon>
+            </button>
+          </nav>
+        </footer>
       </div>
 
       <sx-modal [open]="!!form" [title]="(form?.id ? 'shared.edit' : 'shared.create') | t" size="lg" [busy]="saving" (closed)="form = null">
@@ -82,6 +105,8 @@ const SHARED_LIMITS = USAGE_LIMIT_TYPES.filter((value) => value !== 'unlimited')
             <div class="sx-field"><label>{{ 'benefit.limitType' | t }}</label><app-pick [options]="limitOptions" name="limitType" [(ngModel)]="f.usageLimitType"></app-pick></div>
             <div class="sx-field"><label>{{ 'shared.allowance' | t }} *</label><input class="sx-input" type="number" min="1" name="limit" [(ngModel)]="f.usageLimit" /></div>
           </div>
+          <p class="sx-hint">{{ 'shared.currentTerms' | t }}</p>
+          <p class="sx-hint">{{ 'shared.paidTerms' | t }}</p>
           <p class="sx-hint">{{ 'shared.memberHint' | t }}</p>
           <div class="sx-checks">
             <label class="sx-check" *ngFor="let choice of choices">
@@ -97,6 +122,41 @@ const SHARED_LIMITS = USAGE_LIMIT_TYPES.filter((value) => value !== 'unlimited')
           <button type="submit" form="group-form" class="btn" [disabled]="saving">{{ 'common.save' | t }}</button>
         </div>
       </sx-modal>
+
+      <sx-modal [open]="!!detail" [title]="'shared.details' | t" size="lg" (closed)="detail = null">
+        <ng-container *ngIf="detail as group">
+          <p class="sx-hint">{{ 'shared.currentTerms' | t }}</p>
+          <dl class="sx-kv is-grid">
+            <div><dt>{{ 'common.name' | t }}</dt><dd>{{ group.name | loc }}</dd></div>
+            <div><dt>{{ 'common.status' | t }}</dt><dd><sx-badge kind="plan" [value]="group.active ? 'active' : 'inactive'"></sx-badge></dd></div>
+            <div><dt>{{ 'benefit.limitType' | t }}</dt><dd>{{ ('benefit.limitType.' + group.usageLimitType) | t }}</dd></div>
+            <div><dt>{{ 'shared.allowance' | t }}</dt><dd>{{ group.usageLimit | snum }}</dd></div>
+          </dl>
+          <h3 class="sx-section-title">{{ 'shared.member' | t }}</h3>
+          <ul><li *ngFor="let member of group.members">{{ member.nameAr || '—' }}</li></ul>
+          <p class="sx-hint" *ngIf="!group.members.length">{{ 'shared.noMembers' | t }}</p>
+          <h3 class="sx-section-title">{{ 'shared.relatedPlans' | t }}</h3>
+          <p>{{ group.planIds.length ? group.planIds.join(', ') : '—' }}</p>
+          <h3 class="sx-section-title">{{ 'shared.paidSnapshots' | t }}</h3>
+          <p class="sx-hint">{{ 'shared.paidTerms' | t }}</p>
+          <div class="sx-scroll" *ngIf="group.paidSnapshots.length; else noSnap">
+            <table class="sx-table">
+              <thead><tr><th>{{ 'common.name' | t }}</th><th>{{ 'benefit.limitType' | t }}</th><th>{{ 'shared.allowance' | t }}</th><th>{{ 'shared.member' | t }}</th><th>{{ 'common.dateTime' | t }}</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let snap of group.paidSnapshots">
+                  <td>{{ snap.name | loc }}</td>
+                  <td>{{ snap.usageLimitType ? (('benefit.limitType.' + snap.usageLimitType) | t) : '—' }}</td>
+                  <td>{{ snap.usageLimit | snum }}</td>
+                  <td>{{ snap.memberCount | snum }}</td>
+                  <td>{{ snap.snapshottedAt | sdatetime }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <ng-template #noSnap><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
+        </ng-container>
+        <div sx-footer><button type="button" class="btn" (click)="detail = null">{{ 'common.close' | t }}</button></div>
+      </sx-modal>
     </div>
   `,
 })
@@ -107,25 +167,56 @@ export class SharedGroupsPageComponent implements OnInit {
   saveError = '';
   choices: MemberChoice[] = [];
   limitOptions: PickOption[] = [];
+  limitFilterOptions: PickOption[] = [];
+  activeOptions: PickOption[] = [];
+  planOptions: PickOption[] = [];
+  detail: UsageGroup | null = null;
+  readonly pageSizes: PickOption[] = ['12', '24', '48'].map((value) => ({ value, label: value }));
   private takenKeys = new Set<string>();
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly scope: SubScopeService,
     private readonly toast: ToastService,
+    private readonly lookups: SubLookupsService,
     readonly i18n: I18nService,
     destroyRef: DestroyRef,
   ) {
-    this.list = new PagedList((query) => this.api.usageGroups(query), destroyRef, scope, { merchant: true });
+    this.list = new PagedList((query) => this.api.usageGroups(query), destroyRef, scope, { merchant: true }, { active: 'all', planId: 'all', usageLimitType: 'all' });
   }
 
   ngOnInit(): void {
     this.limitOptions = SHARED_LIMITS.map((value) => ({ value, label: this.i18n.t(`benefit.limitType.${value}`) }));
+    this.limitFilterOptions = [{ value: 'all', label: this.i18n.t('common.allStatuses') }, ...this.limitOptions];
+    this.activeOptions = [
+      { value: 'all', label: this.i18n.t('common.allStatuses') },
+      { value: 'true', label: this.i18n.t('status.plan.active') },
+      { value: 'false', label: this.i18n.t('status.plan.inactive') },
+    ];
+    this.lookups.load().subscribe(() => (this.planOptions = this.lookups.planOptions(this.scope.merchantId, true)));
     this.list.start();
+  }
+
+  view(group: UsageGroup): void {
+    this.api.usageGroup(group.id).subscribe({
+      next: (full) => (this.detail = full),
+      error: (error: unknown) => this.toast.error(asApiError(error).message),
+    });
   }
 
   open(group: UsageGroup | null): void {
     this.saveError = '';
+    if (group) {
+      this.api.usageGroup(group.id).subscribe({
+        next: (full) => this.fillForm(full),
+        error: (error: unknown) => this.toast.error(asApiError(error).message),
+      });
+      return;
+    }
+    this.fillForm(null);
+  }
+
+  private fillForm(group: UsageGroup | null): void {
     const merchantId = group?.merchantId || (this.scope.merchantId !== 'all' ? this.scope.merchantId : '');
     this.form = {
       id: group?.id ?? null,

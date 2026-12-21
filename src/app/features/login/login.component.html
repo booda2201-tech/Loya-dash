@@ -1,7 +1,9 @@
 <section class="gate" [attr.dir]="i18n.dir" [attr.lang]="i18n.lang">
   <div class="shell card">
     <aside class="brand-pane">
-      <img *ngIf="logoOk" class="logo" src="assets/brand/loya-logo.svg" alt="Loya" (error)="logoOk = false" />
+      <span class="logo-plate" *ngIf="logoOk">
+        <img class="logo" src="assets/brand/loya-logo.png" alt="Loya" (error)="logoOk = false" />
+      </span>
       <h2>{{ label('brand.name') }}</h2>
       <p class="lead">{{ label('login.brandLead') }}</p>
       <ul>
@@ -9,12 +11,13 @@
         <li><i></i>{{ label('login.brandCards') }}</li>
         <li><i></i>{{ label('login.brandLive') }}</li>
       </ul>
-      <i class="orb o1" aria-hidden="true"></i>
-      <i class="orb o2" aria-hidden="true"></i>
     </aside>
 
     <div class="form-pane">
       <header>
+        <span class="logo-plate" *ngIf="logoOk">
+          <img class="form-logo" src="assets/brand/loya-logo.png" alt="Loya" (error)="logoOk = false" />
+        </span>
         <h1>{{ label(mode === 'register' ? 'login.registerTitle' : 'login.signInTitle') }}</h1>
         <p>{{ label(mode === 'register' ? 'login.registerLead' : 'login.signInLead') }}</p>
       </header>
@@ -41,19 +44,6 @@
           {{ label('login.password') }}
           <input type="password" name="password" [(ngModel)]="password" autocomplete="current-password" required />
         </label>
-        <div class="field" *ngIf="mode === 'register'">
-          <span>{{ label('login.role') }}</span>
-          <div class="roles" role="group" [attr.aria-label]="label('login.role')">
-            <button type="button" [class.on]="role === 'merchant'" (click)="role = 'merchant'">
-              <b>{{ label('login.role.merchant') }}</b>
-              <small>{{ label('login.role.merchantHint') }}</small>
-            </button>
-            <button type="button" [class.on]="role === 'customer'" (click)="role = 'customer'">
-              <b>{{ label('login.role.customer') }}</b>
-              <small>{{ label('login.role.customerHint') }}</small>
-            </button>
-          </div>
-        </div>
         <p class="err" *ngIf="error">{{ error }}</p>
         <button
           type="submit"

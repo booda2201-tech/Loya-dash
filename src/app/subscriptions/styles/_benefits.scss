@@ -255,6 +255,197 @@
   }
 }
 
+.sx-plan-content,
+.sx-content-browser {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.sx-content-toolbar {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.sx-content-nav {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+}
+
+.sx-content-nav button {
+  flex: none;
+  min-height: 2.2rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.sx-content-nav button.is-on {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+}
+
+.sx-content-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.sx-offer-card {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+
+  &.is-ready {
+    border-color: color-mix(in srgb, var(--sx-ok) 40%, var(--line));
+  }
+
+  &.is-off {
+    background: color-mix(in srgb, var(--ink) 2.5%, var(--surface));
+  }
+}
+
+.sx-offer-image {
+  width: 100%;
+  height: 8.5rem;
+  object-fit: cover;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.sx-offer-body {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem;
+}
+
+.sx-offer-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.sx-offer-title {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+
+  b {
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+}
+
+.sx-offer-status {
+  flex: none;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.sx-offer-price {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  margin: 0;
+
+  strong {
+    font-size: 1.05rem;
+    font-weight: 800;
+  }
+}
+
+.sx-offer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+
+  span {
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-weight: 700;
+  }
+}
+
+.sx-offer-reject {
+  margin: 0;
+  color: var(--sx-warn);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.sx-offer-more {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-weight: 800;
+}
+
+.sx-offer-details {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+
+  p {
+    margin: 0;
+  }
+}
+
+.sx-offer-card .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+@media (max-width: 1023.98px) {
+  .sx-content-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767.98px) {
+  .sx-content-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sx-offer-card {
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+  }
+
+  .sx-offer-image {
+    width: 5.5rem;
+    height: 100%;
+    min-height: 5.5rem;
+  }
+
+  .sx-offer-card:not(:has(.sx-offer-image)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 // Plan card: the benefits block
 .sx-plan-perks {
   display: grid;
@@ -553,6 +744,83 @@
   }
 }
 
+.sx-was {
+  text-decoration: line-through;
+  color: var(--muted);
+  margin-inline-end: 0.35rem;
+  font-weight: 500;
+}
+
+.sx-image-preview {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 12rem;
+  aspect-ratio: 4 / 3;
+  border-radius: 0.8rem;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.sx-image-empty {
+  color: var(--muted);
+  font-size: 0.8rem;
+  padding: 0.6rem;
+  text-align: center;
+}
+
+.sx-image-thumb {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+
+.sx-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.sx-color-swatch {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+
+.sx-version {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.sx-version dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem 0.8rem;
+  margin: 0;
+}
+
+.sx-version dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.sx-version dd {
+  margin: 0;
+}
+
 @media (max-width: 767.98px) {
   .sx-benefit-facts {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -560,6 +828,10 @@
 
   .sx-benefits-grid,
   .sx-member-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sx-version dl {
     grid-template-columns: 1fr;
   }
 }

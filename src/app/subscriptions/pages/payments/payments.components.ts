@@ -2,17 +2,12 @@ import { Component, DestroyRef, OnInit } from '@angular/core';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
-import { Payment, PaymentOperation, PaymentStatus } from '../../core/models';
+import { SubLookupsService } from '../../core/lookups.service';
+import { Payment } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { TableCol } from '../../ui/table.component';
-
-const STATUSES: PaymentStatus[] = ['confirmed', 'pending'];
-const OPERATIONS: PaymentOperation[] = ['activation', 'renewal'];
-function options(i18n: I18nService, kind: string, values: string[], allKey: string): PickOption[] {
-  return [{ value: 'all', label: i18n.t(allKey) }, ...values.map((value) => ({ value, label: i18n.t(`status.${kind}.${value}`) }))];
-}
 
 /** Super Admin: every payment in the selected scope. Payments can be confirmed (if pending) but never edited or deleted. */
 @Component({
@@ -22,22 +17,25 @@ function options(i18n: I18nService, kind: string, values: string[], allKey: stri
       <sx-head [title]="'payments.title' | t" [subtitle]="'payments.subtitle' | t" icon="payments" [count]="list.total ? (list.total | snum) : ''"></sx-head>
       <div class="sx-toolbar card">
       <sx-scope [branch]="true" [dates]="true"></sx-scope>
-
       <div class="sx-filters">
-        <label class="sx-search">
-          <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'payments.search' | t" />
-        </label>
-        <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)"></app-pick></div>
-        <div class="sx-field is-inline"><app-pick [options]="operationOptions" [ngModel]="list.filters['operation']" (ngModelChange)="list.setFilter('operation', $event)"></app-pick></div>
-      </div></div>
+        <div class="sx-field is-inline"><app-pick [options]="planOptions" [ngModel]="list.filters['planId']" (ngModelChange)="list.setFilter('planId', $event)" [placeholder]="'common.plan' | t"></app-pick></div>
+        <div class="sx-field is-inline"><app-pick [options]="sortOptions" [ngModel]="list.filters['sort']" (ngModelChange)="list.setFilter('sort', $event)" [placeholder]="'reports.sort' | t"></app-pick></div>
+        <div class="sx-field is-inline" *ngIf="list.filters['sort'] && list.filters['sort'] !== 'all'"><app-pick [options]="directionOptions" [ngModel]="list.filters['sortDirection']" (ngModelChange)="list.setFilter('sortDirection', $event)" [placeholder]="'reports.direction' | t"></app-pick></div>
+        <button type="button" class="btn btn-ghost" (click)="list.clear()">{{ 'common.clearFilters' | t }}</button>
+      </div>
+      </div>
 
-      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="detail = $event" [note]="'lists.loadedNote' | t">
+      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="detail = $event">
         <ng-template #cell let-row let-col="col">
           <ng-container [ngSwitch]="col.key">
             <span *ngSwitchCase="'reference'" dir="ltr">{{ row.reference || '—' }}</span>
             <span *ngSwitchCase="'customer'">{{ row.customerName || '—' }}</span>
+            <span *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</span>
+            <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
             <span *ngSwitchCase="'place'">{{ (row.branch | loc) || '—' }}</span>
+            <span *ngSwitchCase="'by'">{{ row.performedBy || '—' }}</span>
+            <span *ngSwitchCase="'card'">{{ row.cardNumber || '—' }}</span>
+            <span *ngSwitchCase="'date'">{{ row.date | sdatetime }}</span>
             <span *ngSwitchCase="'amount'">{{ row.amount | money }}</span>
             <sx-badge *ngSwitchCase="'operation'" kind="operation" [value]="row.operation"></sx-badge>
             <sx-badge *ngSwitchCase="'status'" kind="payment" [value]="row.status"></sx-badge>
@@ -98,35 +96,48 @@ function options(i18n: I18nService, kind: string, values: string[], allKey: stri
 export class PaymentsPageComponent implements OnInit {
   readonly list: PagedList<Payment>;
   cols: TableCol[] = [];
-  statusOptions: PickOption[] = [];
-  operationOptions: PickOption[] = [];
   detail: Payment | null = null;
+  planOptions: PickOption[] = [];
+  sortOptions: PickOption[] = [];
+  directionOptions: PickOption[] = [];
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly ops: SubOpsService,
     private readonly i18n: I18nService,
-    scope: SubScopeService,
+    private readonly lookups: SubLookupsService,
+    private readonly scope: SubScopeService,
     destroyRef: DestroyRef,
   ) {
-    this.list = new PagedList((query) => this.api.payments(query), destroyRef, scope, { merchant: true, branch: true, dates: true }, {
-      status: 'all',
-      operation: 'all',
-    });
+    this.list = new PagedList((query) => this.api.payments(query), destroyRef, scope, { merchant: true, branch: true, dates: true }, { planId: 'all', sort: 'all', sortDirection: 'desc' });
   }
 
   ngOnInit(): void {
     const t = (key: string) => this.i18n.t(key);
-    this.statusOptions = options(this.i18n, 'payment', STATUSES, 'common.allStatuses');
-    this.operationOptions = options(this.i18n, 'operation', OPERATIONS, 'payments.allOperations');
     this.cols = [
       { key: 'reference', label: t('common.reference'), nowrap: true },
       { key: 'customer', label: t('common.customer') },
+      { key: 'merchant', label: t('common.merchant'), hide: 'lg' },
+      { key: 'plan', label: t('common.plan'), hide: 'md' },
       { key: 'place', label: t('common.branch'), hide: 'md' },
       { key: 'amount', label: t('common.amount') },
       { key: 'operation', label: t('common.operation'), hide: 'md' },
+      { key: 'by', label: t('common.by'), hide: 'lg' },
+      { key: 'card', label: t('common.cardNumber'), hide: 'lg' },
+      { key: 'date', label: t('common.date'), hide: 'md' },
       { key: 'status', label: t('common.status') },
     ];
+    this.sortOptions = [
+      { value: 'all', label: t('reports.sort.default') },
+      { value: 'paidat', label: t('reports.sort.paidat') },
+      { value: 'amount', label: t('reports.sort.amount') },
+      { value: 'id', label: t('reports.sort.id') },
+    ];
+    this.directionOptions = [
+      { value: 'desc', label: t('reports.direction.desc') },
+      { value: 'asc', label: t('reports.direction.asc') },
+    ];
+    this.lookups.load().subscribe(() => (this.planOptions = this.lookups.planOptions(this.scope.merchantId, true)));
     this.list.start();
   }
 

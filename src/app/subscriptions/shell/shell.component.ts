@@ -7,7 +7,9 @@ import { PickOption } from '../../shared/pick/pick.component';
 import { AuthService } from '../../core/services/auth.service';
 import { SidebarService } from '../../core/services/sidebar.service';
 import { ThemeService } from '../../core/services/theme.service';
-import { asApiError } from '../core/api';
+import { clearAttempts } from '../core/attempt-key';
+import { SubscriptionsApi, asApiError } from '../core/api';
+import { ToastService } from '../core/toast.service';
 import { I18nService } from '../core/i18n.service';
 import { SubLookupsService } from '../core/lookups.service';
 import { SubRole } from '../core/models';
@@ -29,9 +31,15 @@ export class SubShellComponent implements OnInit, OnDestroy {
   /** Hides the routed page for a tick so it is rebuilt after a language or role change. */
   rebuilding = false;
   switching = false;
-  /** Original logo at assets/brand/loya-logo.svg. Hidden if that file is not present. */
+  /** Wordmark at assets/brand/loya-logo.png. Hidden if that file fails to load. */
   logoOk = true;
   accountOpen = false;
+  passwordOpen = false;
+  currentPassword = '';
+  newPassword = '';
+  passwordSaving = false;
+  passwordError = '';
+  passwordSaved = false;
 
   // ── Mobile app shell (< 768px): editorial header, floating dock, scan orb and the "More" drawer ──
   mobile: MobileNav = { tabs: [], scan: null, roots: [] };
@@ -50,6 +58,8 @@ export class SubShellComponent implements OnInit, OnDestroy {
     readonly theme: ThemeService,
     private readonly lookups: SubLookupsService,
     private readonly auth: AuthService,
+    private readonly api: SubscriptionsApi,
+    private readonly toast: ToastService,
     private readonly router: Router,
     private readonly route: ActivatedRoute,
     private readonly location: Location,
@@ -206,6 +216,10 @@ export class SubShellComponent implements OnInit, OnDestroy {
   }
 
   leave(): void {
+    this.session.clear();
+    this.scope.clear();
+    this.lookups.reset();
+    clearAttempts();
     if (this.auth.isLoggedIn) {
       this.auth.logout();
       return;
@@ -261,6 +275,38 @@ export class SubShellComponent implements OnInit, OnDestroy {
       error: (error: unknown) => {
         this.refDataError = asApiError(error).message;
         this.lookups.reset();
+      },
+    });
+  }
+
+  openPassword(): void {
+    this.accountOpen = false;
+    this.passwordOpen = true;
+    this.passwordError = '';
+    this.passwordSaved = false;
+    this.currentPassword = '';
+    this.newPassword = '';
+  }
+
+  savePassword(): void {
+    if (this.passwordSaving) return;
+    if (!this.currentPassword || !this.newPassword) {
+      this.passwordError = this.i18n.t('validation.required');
+      return;
+    }
+    this.passwordSaving = true;
+    this.passwordError = '';
+    this.api.changePassword(this.currentPassword, this.newPassword).subscribe({
+      next: () => {
+        this.passwordSaving = false;
+        this.passwordSaved = true;
+        this.currentPassword = '';
+        this.newPassword = '';
+        this.toast.success(this.i18n.t('account.passwordSaved'));
+      },
+      error: (error: unknown) => {
+        this.passwordSaving = false;
+        this.passwordError = asApiError(error).message;
       },
     });
   }

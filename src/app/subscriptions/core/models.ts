@@ -23,11 +23,33 @@ export type BenefitStatus = 'available' | 'usedToday' | 'limitReached' | 'unavai
 
 /** Shared pool balance returned with a benefit. The UI displays it and does not recompute it. */
 export interface SharedUsage {
+  groupId: string | null;
+  periodGroupId: string | null;
   name: Loc;
   usageLimitType: UsageLimitType;
   usageLimit: number;
   usedCount: number | null;
   remainingCount: number;
+  windowStart: string | null;
+  windowEnd: string | null;
+}
+
+/** Configured shared-usage group on a plan benefit or offer. This is the rule, not membership consumption. */
+export interface SharedUsageRule {
+  groupId: string;
+  name: Loc;
+  usageLimitType: UsageLimitType;
+  usageLimit: number | null;
+  isActive: boolean;
+}
+
+/** Marketing and category fields returned by the current benefit and offer contracts. */
+export interface CatalogMarks {
+  originalPrice?: number | null;
+  imageUrl?: string | null;
+  categoryId?: string | null;
+  categoryName?: Loc | null;
+  categoryIsActive?: boolean | null;
 }
 
 export const BENEFIT_TYPES: BenefitType[] = ['percentageDiscount', 'fixedDiscount', 'freeQuantity', 'specialPrice'];
@@ -59,12 +81,24 @@ export interface PlanBenefit {
   endTime?: string | null;
   /** Empty means every branch of the merchant. */
   eligibleBranchIds?: string[];
+  originalPrice?: number | null;
+  imageUrl?: string | null;
+  categoryId?: string | null;
+  categoryName?: Loc | null;
+  categoryIsActive?: boolean | null;
+  categorySortOrder?: number | null;
+  /** Configured group rules from the plan payload. Display only. */
+  sharedUsageRules?: SharedUsageRule[];
 }
 
 export interface PlanBenefitInput extends Omit<PlanBenefit, 'id'> {
   /** Null for a benefit that does not exist on the Backend yet. */
   id: string | null;
+  clearOriginalPrice?: boolean;
+  clearImageUrl?: boolean;
+  clearCategory?: boolean;
 }
+
 
 /**
  * A benefit copied into one paid period, with its balance as computed by the Backend.
@@ -98,8 +132,25 @@ export interface PeriodBenefit {
   /** Backend explanation when the benefit cannot be used. */
   message: string;
   sourceType?: string;
+  originalPrice?: number | null;
+  imageUrl?: string | null;
+  categoryId?: string | null;
+  categoryName?: Loc | null;
+  categoryIsActive?: boolean | null;
+  limitRenewsOn?: string | null;
+  /** Backend CanRedeem. Display only; the redeem call still uses Backend eligibility. */
+  canRedeem?: boolean;
   /** Shared pool rows from the backend. Display only. */
   sharedUsage?: SharedUsage[];
+  availableFrom?: string | null;
+  availableUntil?: string | null;
+  daysOfWeek?: number | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  eligibleBranchIds?: string[];
+  categorySortOrder?: number | null;
+  terms?: Loc;
+  rejectionReason?: string | null;
 }
 
 export type CardStatus = 'unassigned' | 'active' | 'expired' | 'disabled' | 'blocked' | 'replaced' | 'revoked';
@@ -112,7 +163,7 @@ export type PaymentStatus = 'confirmed' | 'pending';
 export type PaymentOperation = 'activation' | 'renewal';
 export type PaymentChannel = 'cash' | 'digital';
 export type RedemptionStatus = 'completed' | 'cancelled';
-export type AccountStatus = 'enabled' | 'disabled';
+export type AccountStatus = 'enabled' | 'disabled' | 'unknown';
 export type AssignmentStatus = 'assigned' | 'unassigned';
 export type PeriodKind = 'current' | 'future' | 'previous';
 
@@ -193,11 +244,15 @@ export interface Plan {
   durationDays: number;
   price: number;
   benefits: PlanBenefit[];
+  /** Plan offers from the backend. Public and cashier reads contain published offers only. */
+  offers?: CatalogOffer[];
   status: PlanStatus;
   assignmentMode: AssignmentMode;
   lowStockThreshold: number;
   activeSubscriptions: number;
   createdAt: string;
+  cardCoverImageUrl?: string | null;
+  primaryColor?: string | null;
 }
 
 export interface PlanInput {
@@ -210,6 +265,8 @@ export interface PlanInput {
   assignmentMode: AssignmentMode;
   lowStockThreshold: number;
   benefits: PlanBenefitInput[];
+  cardCoverImageUrl?: string | null;
+  primaryColor?: string | null;
 }
 
 export interface PhysicalCard {
@@ -236,20 +293,60 @@ export interface InventoryPlan {
   planId: string;
   merchantId: string;
   name: Loc;
-  availableCards: number;
-  assignedDigital: number;
-  assignedPhysical: number;
+  /** Null when the inventory payload omitted the count. Missing is not zero. */
+  availableCards: number | null;
+  assignedDigital: number | null;
+  assignedPhysical: number | null;
   stockStatus: string;
-  lowStockThreshold: number;
-  pendingRequests: number;
-  pendingWithoutStock: number;
+  lowStockThreshold: number | null;
+  pendingRequests: number | null;
+  pendingWithoutStock: number | null;
+  hasPotentialShortage: boolean | null;
 }
+
+/** One inventory catalog card. QR is never included. */
+export interface InventoryCard {
+  id: string;
+  cardNumber: string;
+  merchantId: string;
+  planId: string;
+  batchId: string | null;
+  status: CardStatus;
+  assignment: 'digital' | 'physical' | 'unassigned' | null;
+  assigned: boolean | null;
+  createdAt: string;
+}
+
+export type OfferVersionStatus = 'current' | 'previous' | 'published' | 'draft';
 
 export interface OfferVersionView {
   versionNumber: number;
   current: boolean;
   publishedAt: string | null;
+  supersededAt: string | null;
   name: Loc;
+  description: Loc;
+  terms: Loc;
+  type: BenefitType;
+  percentage: number | null;
+  fixedAmount: number | null;
+  specialPrice: number | null;
+  originalPrice: number | null;
+  imageUrl: string | null;
+  usageLimitType: UsageLimitType | null;
+  usageLimit: number | null;
+  availableFrom: string | null;
+  availableUntil: string | null;
+  daysOfWeek: number | null;
+  startTime: string | null;
+  endTime: string | null;
+  branchIds: string[];
+  categoryId: string | null;
+  categoryName: Loc | null;
+  categoryIsActive: boolean | null;
+  /** Present on report rows. Version history names are current category names when this is CurrentCategory. */
+  categoryNameSource?: string | null;
+  status: OfferVersionStatus;
 }
 
 export interface Offer {
@@ -276,6 +373,13 @@ export interface Offer {
   endTime: string | null;
   branchIds: string[];
   updatedAt: string;
+  originalPrice?: number | null;
+  imageUrl?: string | null;
+  categoryId?: string | null;
+  categoryName?: Loc | null;
+  categoryIsActive?: boolean | null;
+  currentVersionNumber?: number | null;
+  draftVersionNumber?: number | null;
 }
 
 export interface OfferInput {
@@ -298,6 +402,12 @@ export interface OfferInput {
   startTime: string | null;
   endTime: string | null;
   branchIds: string[];
+  originalPrice?: number | null;
+  imageUrl?: string | null;
+  categoryId?: string | null;
+  clearOriginalPrice?: boolean;
+  clearImageUrl?: boolean;
+  clearCategory?: boolean;
 }
 
 export interface UsageGroupMember {
@@ -318,6 +428,18 @@ export interface UsageGroup {
   usageLimit: number;
   active: boolean;
   members: UsageGroupMember[];
+  planIds: string[];
+  paidSnapshots: UsageGroupSnapshot[];
+}
+
+export interface UsageGroupSnapshot {
+  id: string;
+  userSubscriptionId: string;
+  name: Loc;
+  usageLimitType: UsageLimitType | null;
+  usageLimit: number | null;
+  memberCount: number | null;
+  snapshottedAt: string;
 }
 
 export interface UsageGroupInput {
@@ -343,7 +465,7 @@ export interface PaidPeriod {
   kind: PeriodKind;
   startDate: string;
   endDate: string;
-  amount: number;
+  amount: number | null;
   /** Benefits of this period with their own balances; undefined when the Backend did not send them. */
   benefits?: PeriodBenefit[];
 }
@@ -369,6 +491,11 @@ export interface SubscriptionRow {
   paidAmount: number | null;
   status: SubscriptionStatus;
   flags: Eligibility;
+  currentPlan?: Loc | null;
+  recordedPrice?: number | null;
+  recordedDurationDays?: number | null;
+  renewalUnavailableReason?: string | null;
+  agreementStatus?: string | null;
 }
 
 export interface SubscriptionDetail extends SubscriptionRow {
@@ -411,7 +538,7 @@ export interface Payment {
   subscriptionId: string;
   plan: Loc;
   cardNumber: string;
-  amount: number;
+  amount: number | null;
   operation: PaymentOperation;
   channel: PaymentChannel | null;
   status: PaymentStatus;
@@ -421,6 +548,10 @@ export interface Payment {
   /** Present only when the pending-request payload includes a phone. */
   phone?: string;
   planId?: string;
+  availableCards?: number | null;
+  stockStatus?: string | null;
+  /** Plan assignment mode when the payload or the plan record states it. */
+  assignmentMode?: AssignmentMode | null;
 }
 
 export interface Redemption {
@@ -439,6 +570,45 @@ export interface Redemption {
   cancelReason: string | null;
   /** Backend decides (same Cairo day only). */
   canCancel: boolean;
+  sourceType?: string | null;
+  offerId?: string | null;
+  offerVersionId?: string | null;
+  cardId?: string | null;
+  quantity?: number | null;
+}
+
+export interface MerchantProfile {
+  id: string;
+  businessName: Loc;
+  category: number | null;
+  categoryName: string;
+  logoUrl: string | null;
+  coverImageUrl: string | null;
+  description: Loc;
+  phone: string;
+  businessEmail: string;
+  website: string | null;
+  application: string | null;
+  instagram: string | null;
+  facebook: string | null;
+  cityId: string | null;
+  cityName: Loc;
+  isCompleted: boolean | null;
+}
+
+export interface MerchantProfileInput {
+  businessName: Loc;
+  category: number;
+  logoUrl: string | null;
+  coverImageUrl: string | null;
+  description: Loc;
+  phone: string;
+  businessEmail: string;
+  website: string | null;
+  application: string | null;
+  instagram: string | null;
+  facebook: string | null;
+  cityId: string | null;
 }
 
 export interface CardBatch {
@@ -447,10 +617,12 @@ export interface CardBatch {
   merchant: Loc;
   plan: Loc;
   quantity: number;
-  eligibleForPrint: number;
+  /** Unsold cards from the batch DTO. Null when the payload omitted the count. */
+  eligibleForPrint: number | null;
   createdAt: string;
   createdBy: string;
-  exports: number;
+  /** Null when the batch payload has no export count. */
+  exports: number | null;
   lastExportedAt: string | null;
 }
 
@@ -503,6 +675,11 @@ export interface CashierTransaction {
   at: string;
   status: 'completed' | 'cancelled';
   reference: string;
+  paymentId?: string | null;
+  redemptionId?: string | null;
+  /** Historical plan name when the operation payload included one. Null when absent. */
+  plan?: Loc | null;
+  operationType?: string;
 }
 
 export interface AuditEntry {
@@ -518,6 +695,19 @@ export interface AuditEntry {
   newStatus: string | null;
   reason: string | null;
   at: string;
+  paymentId?: string | null;
+  redemptionId?: string | null;
+  categoryId?: string | null;
+  benefitName?: Loc | null;
+  currentPlanName?: string | null;
+  planName?: Loc | null;
+  sourceType?: string | null;
+  offerId?: string | null;
+  offerVersionId?: string | null;
+  periodBenefitId?: string | null;
+  sourcePlanBenefitId?: string | null;
+  performedByUserId?: string | null;
+  customerId?: string | null;
 }
 
 export const AUDIT_FAMILY_OPS: Record<string, string[]> = {
@@ -581,6 +771,16 @@ export interface ScanResult {
   customer: Customer | null;
   /** Membership end from a scan payload that has no nested subscription. */
   endsAt: string;
+  /** True when the scan payload actually carried a card status. Missing is not Unassigned. */
+  cardStatusKnown?: boolean;
+  /** Null when the scan payload did not include renewal eligibility. */
+  canRenew?: boolean | null;
+  renewalUnavailableReason?: string | null;
+  remainingDays?: number | null;
+  /** Guaranteed benefits from the scan payload. */
+  guaranteedBenefits?: PeriodBenefit[];
+  /** Dynamic offers from the scan payload. */
+  dynamicOffers?: PeriodBenefit[];
   /** Current period benefits with their balances. */
   benefits: PeriodBenefit[];
   /** Set only after an explicit redeem confirmation. */
@@ -634,8 +834,9 @@ export interface ActivationResult extends TempPassword {
 export interface RenewalQuote {
   subscription: SubscriptionRow;
   plan: Plan;
-  price: number;
-  durationDays: number;
+  /** Current sale price from the plan payload. Null when the plan price was not returned. */
+  price: number | null;
+  durationDays: number | null;
   newStart: string;
   newEnd: string;
   reasons: ApiMessage[];
@@ -688,31 +889,36 @@ export interface ListQuery {
 }
 
 export interface AdminOverview {
-  totalRevenue: number;
+  /** Null when the dashboard field is absent. A real zero stays zero. */
+  totalRevenue: number | null;
   /** Null when the dated payments request failed. A successful report may still be zero. */
   todayRevenue: number | null;
-  activeSubscriptions: number;
+  activeSubscriptions: number | null;
   /** Null when the operations report failed. */
   newSubscriptions: number | null;
   renewedSubscriptions: number | null;
-  expiredSubscriptions: number;
-  suspendedSubscriptions: number;
-  expiringSoon: number;
-  totalCards: number;
-  availableCards: number;
-  soldCards: number;
-  todayRedemptions: number;
-  totalRedemptions: number;
-  pendingRequests: number;
-  lowStockPlans: number;
+  /** Period redemption count from the operations report. Null when that report failed. */
+  periodRedemptions: number | null;
+  expiredSubscriptions: number | null;
+  suspendedSubscriptions: number | null;
+  expiringSoon: number | null;
+  totalCards: number | null;
+  availableCards: number | null;
+  soldCards: number | null;
+  /** Active assigned cards from the dashboard card population. */
+  assignedCards: number | null;
+  todayRedemptions: number | null;
+  totalRedemptions: number | null;
+  pendingRequests: number | null;
+  lowStockPlans: number | null;
   /** Count of merchants from GET /api/Merchants. Null when that list was not requested. */
   totalMerchants: number | null;
   series: { date: string; sales: number; renewals: number; redemptions: number }[];
   merchants: { name: Loc; revenue: number; subscriptions: number; redemptions: number }[];
-  branches: { name: Loc; revenue: number; subscriptions: number; redemptions: number }[];
-  cardStatuses: { status: CardStatus; count: number }[];
-  benefitUsage: { name: Loc; type: BenefitType | null; count: number }[];
-  cashiers: { name: string; activations: number; renewals: number; redemptions: number }[];
+  branches: { name: Loc; revenue: number | null; subscriptions: number | null; redemptions: number | null }[];
+  cardStatuses: { status: CardStatus; count: number | null }[];
+  benefitUsage: { name: Loc; type: BenefitType | null; count: number | null }[];
+  cashiers: { name: string; activations: number | null; renewals: number | null; redemptions: number | null }[];
   recent: RecentOperation[];
   /** False when that secondary report failed. The headline figures still come from the dashboard. */
   paymentsOk?: boolean;
@@ -734,12 +940,23 @@ export interface RecentOperation {
 }
 
 export interface CashierOverview {
-  activations: number;
-  renewals: number;
-  confirmedPayments: number;
-  redemptions: number;
+  /** Period counts from GET /cashier/summary. Null when the field was absent. */
+  activations: number | null;
+  confirmations: number | null;
+  newSubscriptions: number | null;
+  renewals: number | null;
+  redemptions: number | null;
+  /** Summary has no recorded payment total. Always null unless a later contract adds one. */
+  recordedPayments: number | null;
   merchant: Loc;
   branches: { id: string; name: Loc }[];
+  dateNote: string;
+  plans: Plan[];
+  plansOk: boolean;
+  inventory: InventoryPlan[];
+  inventoryOk: boolean;
+  recent: CashierTransaction[];
+  recentOk: boolean;
 }
 
 export type ReportType =
@@ -755,6 +972,10 @@ export type ReportType =
   | 'cashierPerformance'
   | 'cardInventory'
   | 'cardAllocation'
+  | 'offerVersionUsage'
+  | 'sharedUsage'
+  | 'operations'
+  | 'integrations'
   | 'expiring';
 
 export interface ReportColumn {
@@ -763,24 +984,26 @@ export interface ReportColumn {
   kind: 'text' | 'number' | 'money' | 'date' | 'loc';
 }
 
+export type ReportCell = string | number | Loc | null;
+
 export interface ReportSection {
   title: Loc;
   note?: Loc;
   columns: ReportColumn[];
-  rows: Record<string, string | number | Loc>[];
+  rows: Record<string, ReportCell>[];
 }
 
 export interface ReportResult {
   columns: ReportColumn[];
-  rows: Record<string, string | number | Loc>[];
-  summary: { label: Loc; value: number; kind: 'number' | 'money' }[];
+  rows: Record<string, ReportCell>[];
+  summary: { label: Loc; value: number | string; kind: 'number' | 'money' }[];
   title?: Loc;
   note?: string;
   noteKey?: string;
   sections?: ReportSection[];
   page?: number;
   pageSize?: number;
-  total?: number;
+  total?: number | null;
 }
 
 export interface SessionProfile {
@@ -815,8 +1038,18 @@ export interface MemberCard {
   benefitsCount: number;
   /** Backend renewal flag. Missing stays closed. */
   canRenew?: boolean | null;
+  recordedPrice?: number | null;
+  recordedDurationDays?: number | null;
+  renewalUnavailableReason?: string | null;
   /** False when this membership has no card. A real Unassigned card stays true. */
   cardLinked?: boolean;
+  merchantId?: string | null;
+  agreementStatus?: string | null;
+  requestedAt?: string | null;
+  coverUrl?: string | null;
+  accent?: string | null;
+  /** Current plan price from the subscription payload. Not a recorded payment. */
+  listedPrice?: number | null;
 }
 
 export interface MemberUsage {
@@ -838,10 +1071,9 @@ export interface MemberSubscription extends MemberCard {
   payments: { at: string; amount: number | null; kind: string }[] | null;
   /** True when GET /subscription-cards/me failed, so a missing number is not treated as proof. */
   cardsUnavailable?: boolean;
-  /** Plan cover from the subscription payload, when it is an image URL. */
-  coverUrl?: string | null;
-  /** Plan accent from the subscription payload, when it is a hex color. */
-  accent?: string | null;
+  recordedDurationDays?: number | null;
+  renewedFromSubscriptionId?: string | null;
+  nextSubscriptionId?: string | null;
 }
 
 export interface CatalogMerchant {
@@ -850,11 +1082,23 @@ export interface CatalogMerchant {
   category: string;
   city: string;
   logoUrl: string | null;
+  coverUrl?: string | null;
+  description?: Loc;
+  phone?: string;
+  branches?: { id: string; name: Loc }[];
 }
 
 export interface CatalogOffer {
+  id?: string;
+  status?: OfferStatusName;
+  audience?: OfferAudienceName;
+  audienceEffectiveAt?: string | null;
+  appliesToAllPlans?: boolean;
+  offerVersionId?: string | null;
+  versionNumber?: number | null;
   name: Loc;
   description: Loc;
+  terms?: Loc;
   type: BenefitType;
   usageLimitType: UsageLimitType;
   usageLimit: number | null;
@@ -863,6 +1107,17 @@ export interface CatalogOffer {
   daysOfWeek: number | null;
   startTime: string | null;
   endTime: string | null;
+  eligibleBranchIds?: string[];
+  originalPrice?: number | null;
+  specialPrice?: number | null;
+  percentage?: number | null;
+  fixedAmount?: number | null;
+  imageUrl?: string | null;
+  categoryId?: string | null;
+  categoryName?: Loc | null;
+  categoryIsActive?: boolean | null;
+  categorySortOrder?: number | null;
+  sharedUsageRules?: SharedUsageRule[];
 }
 
 export interface CatalogPlan extends Plan {
@@ -873,4 +1128,89 @@ export interface AccountProfile {
   name: string;
   email: string;
   phone: string;
+}
+
+export interface SubscriptionCategory {
+  id: string;
+  merchantId: string;
+  name: Loc;
+  description: Loc;
+  sortOrder: number;
+  isActive: boolean;
+  imageUrl: string | null;
+  createdAt: string;
+  updatedAt: string | null;
+}
+
+export interface SubscriptionCategoryInput {
+  merchantId: string;
+  name: Loc;
+  description: Loc;
+  sortOrder: number;
+  isActive: boolean;
+  imageUrl?: string | null;
+  clearImageUrl?: boolean;
+}
+
+export interface CustomerHistoryQuery {
+  merchantId?: string;
+  cardId?: string;
+  subscriptionId?: string;
+  sourceType?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  isCancelled?: boolean;
+  page: number;
+  pageSize: number;
+}
+
+export interface CustomerRedemptionHistory {
+  redemptionId: string;
+  subscriptionId: string;
+  merchant: Loc;
+  branch: Loc;
+  plan: Loc;
+  benefit: Loc;
+  sourceType: string | null;
+  offerId: string | null;
+  offerVersionId: string | null;
+  cardId: string | null;
+  cardNumber: string | null;
+  originalPrice: number | null;
+  specialPrice: number | null;
+  quantity: number | null;
+  redeemedAt: string;
+  isCancelled: boolean;
+  cancelledAt: string | null;
+}
+
+export interface CustomerPaymentHistory {
+  paymentId: string;
+  subscriptionId: string;
+  merchant: Loc;
+  plan: Loc;
+  branch: Loc;
+  cardId: string | null;
+  cardNumber: string | null;
+  amount: number | null;
+  operationType: string;
+  paidAt: string;
+}
+
+export interface CustomerPeriodHistory {
+  subscriptionId: string;
+  subscriptionPeriodId: string | null;
+  merchant: Loc;
+  plan: Loc;
+  cardId: string | null;
+  cardNumber: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  recordedPrice: number | null;
+  recordedDurationDays: number | null;
+  status: string;
+  agreementStatus: string | null;
+  renewedFromSubscriptionId: string | null;
+  nextSubscriptionId: string | null;
+  payments: CustomerPaymentHistory[];
 }

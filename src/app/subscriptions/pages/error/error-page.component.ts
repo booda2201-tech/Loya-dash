@@ -8,6 +8,7 @@ import { I18nService } from '../../core/i18n.service';
   selector: 'sx-error-page',
   template: `
     <div class="sx-page sx-error-page" [class.is-standalone]="standalone">
+      <img *ngIf="standalone" class="sx-logo-img" src="assets/brand/loya-logo.png" alt="Loya" />
       <sx-state [code]="code" [retryable]="code === 'UNKNOWN' || code === 'NETWORK'" (retry)="retry()"></sx-state>
       <div class="sx-form-actions">
         <button type="button" class="btn" (click)="home()"><sx-icon name="overview"></sx-icon>{{ 'common.home' | t }}</button>

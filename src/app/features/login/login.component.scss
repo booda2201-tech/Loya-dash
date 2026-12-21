@@ -9,7 +9,7 @@
   display: grid;
   width: min(60rem, 100%);
   overflow: hidden;
-  border-radius: 2rem;
+  border-radius: 1rem;
   animation: pop 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
@@ -21,9 +21,7 @@
   gap: 0.6rem;
   overflow: hidden;
   padding: 2.4rem 2.2rem;
-  background:
-    radial-gradient(420px 240px at 100% 0%, rgb(255 255 255 / 0.24), transparent 60%),
-    var(--grad);
+  background: var(--primary);
   color: #fff;
 }
 
@@ -32,14 +30,34 @@
   z-index: 1;
 }
 
+.logo-plate {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.9rem;
+  background: #fff;
+}
+
 .logo {
   display: block;
   width: auto;
-  height: 2.5rem;
-  max-width: 10rem;
+  height: 2.4rem;
+  max-width: 10.5rem;
   object-fit: contain;
-  background: transparent;
-  box-shadow: none;
+}
+
+.form-logo {
+  display: block;
+  width: auto;
+  height: 2.15rem;
+  max-width: 8.5rem;
+  margin: 0;
+  object-fit: contain;
+}
+
+.form-pane > header .logo-plate {
+  margin-bottom: 0.9rem;
 }
 
 .brand-pane h2 {
@@ -79,30 +97,6 @@
   border-radius: 999px;
   background: #fff;
   box-shadow: 0 0 0 4px rgb(255 255 255 / 0.25);
-}
-
-.orb {
-  position: absolute !important;
-  z-index: 0 !important;
-  border-radius: 999px;
-  pointer-events: none;
-}
-
-.orb.o1 {
-  width: 16rem;
-  height: 16rem;
-  inset-block-end: -6rem;
-  inset-inline-start: -5rem;
-  border: 1px solid rgb(255 255 255 / 0.25);
-  background: radial-gradient(circle at 30% 30%, rgb(255 255 255 / 0.2), transparent 65%);
-}
-
-.orb.o2 {
-  width: 8rem;
-  height: 8rem;
-  inset-block-start: -2.5rem;
-  inset-inline-start: 40%;
-  border: 1px solid rgb(255 255 255 / 0.2);
 }
 
 .form-pane {
@@ -149,7 +143,7 @@ header p {
 .tabs button.on {
   background: var(--grad);
   color: #fff;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 32%, transparent);
+  box-shadow: none;
 }
 
 form {
@@ -157,8 +151,7 @@ form {
   gap: 0.8rem;
 }
 
-label,
-.field {
+label {
   display: grid;
   gap: 0.35rem;
   color: var(--muted);
@@ -178,7 +171,8 @@ input {
   transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-input:focus {
+input:focus,
+input:focus-visible {
   background: var(--surface);
   border-color: color-mix(in srgb, var(--primary) 50%, var(--line));
   box-shadow: 0 0 0 4px var(--primary-soft);
@@ -223,49 +217,12 @@ input:focus {
   color: var(--primary);
 }
 
-.roles {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
-}
-
-.roles button {
-  display: grid;
-  gap: 0.15rem;
-  min-height: 3.4rem;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 0.95rem;
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.roles button small {
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 600;
-}
-
-.roles button.on {
-  border-color: var(--primary);
-  background: var(--primary-soft);
-  color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-soft);
-}
-
-.roles button.on small {
-  color: inherit;
-  opacity: 0.8;
-}
-
 .err {
   margin: 0;
   color: var(--danger);
   font-size: 0.82rem;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 @keyframes pop {
@@ -284,8 +241,23 @@ input:focus {
     display: flex;
   }
 
+  .form-pane > header .logo-plate {
+    display: none;
+  }
+
   .form-pane {
     padding: 2.6rem 2.4rem 1.8rem;
+  }
+}
+
+@media (max-width: 430px) {
+  .gate {
+    padding: 0.75rem;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .form-pane {
+    padding: 1.25rem 1rem 1.1rem;
   }
 }
 

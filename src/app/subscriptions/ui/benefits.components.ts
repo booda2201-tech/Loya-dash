@@ -1,45 +1,39 @@
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output } from '@angular/core';
 import { PickOption } from '../../shared/pick/pick.component';
-import { BENEFIT_ICON, WEEK_BITS, benefitValue, dayChecked, emptyBenefit, remainingText, toggleDay, usageText, usedShare } from '../core/benefits';
+import { BENEFIT_ICON, WEEK_BITS, benefitValue, branchText, dayChecked, emptyBenefit, groupByCategory, remainingText, scheduleText, sharedRuleText, toggleDay, usageText, usedShare } from '../core/benefits';
 import { I18nService } from '../core/i18n.service';
-import { BENEFIT_TYPES, PeriodBenefit, PlanBenefit, PlanBenefitInput, USAGE_LIMIT_TYPES } from '../core/models';
+import { httpsPreview } from '../core/marketing';
+import { BENEFIT_TYPES, CatalogOffer, Loc, PeriodBenefit, Plan, PlanBenefit, PlanBenefitInput, SharedUsageRule, USAGE_LIMIT_TYPES } from '../core/models';
+import { periodContentCard } from './content.components';
+
+@Component({
+  selector: 'sx-image-preview',
+  template: `
+    <div class="sx-image-preview">
+      <img *ngIf="src && !failed" [src]="src" alt="" loading="lazy" decoding="async" (error)="failed = true" />
+      <span class="sx-image-empty" *ngIf="!src || failed">{{ 'marketing.noImage' | t }}</span>
+    </div>
+  `,
+})
+export class ImagePreviewComponent implements OnChanges {
+  @Input() url: string | null | undefined = '';
+  failed = false;
+
+  get src(): string | null {
+    return httpsPreview(this.url);
+  }
+
+  ngOnChanges(): void {
+    this.failed = false;
+  }
+}
 
 /* ───────────── One benefit of a period, with its Backend balance ───────────── */
 
 @Component({
   selector: 'sx-benefit-card',
   template: `
-    <article class="sx-benefit" [ngClass]="'is-' + benefit.status" [class.is-off]="!benefit.canUse">
-      <header class="sx-benefit-head">
-        <span class="sx-benefit-icon" [ngClass]="'type-' + benefit.type"><sx-icon [name]="icon"></sx-icon></span>
-        <div class="sx-benefit-title">
-          <b>{{ benefit.name | loc }}</b>
-          <small>{{ value }}</small>
-        </div>
-        <sx-badge kind="benefit" [value]="benefit.status"></sx-badge>
-        <small class="sx-tag" *ngIf="benefit.sourceType">{{ (benefit.offerId ? 'benefit.source.offer' : 'benefit.source.guaranteed') | t }}</small>
-      </header>
-      <p class="sx-benefit-desc" *ngIf="description">{{ description }}</p>
-      <dl class="sx-benefit-facts">
-        <div><dt>{{ 'benefit.limit' | t }}</dt><dd>{{ usage }}</dd></div>
-        <div><dt>{{ 'benefit.used' | t }}</dt><dd class="sx-num">{{ benefit.used === null ? '—' : (benefit.used | snum) }}</dd></div>
-        <div><dt>{{ 'benefit.remaining' | t }}</dt><dd>{{ remaining }}</dd></div>
-      </dl>
-      <ul class="sx-messages" *ngIf="benefit.sharedUsage?.length">
-        <li *ngFor="let pool of benefit.sharedUsage">
-          <sx-icon name="info"></sx-icon>
-          <span>{{ 'benefit.sharedRemaining' | t: { name: i18n.loc(pool.name), left: i18n.num(pool.remainingCount), total: i18n.num(pool.usageLimit) } }}</span>
-        </li>
-      </ul>
-      <span class="sx-meter" *ngIf="share !== null" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="share"><i [style.width.%]="share"></i></span>
-      <p class="sx-benefit-note" *ngIf="benefit.nextAvailableAt && !benefit.canUse"><sx-icon name="calendar"></sx-icon>{{ 'benefit.nextAvailable' | t }}: {{ benefit.nextAvailableAt | sdatetime }}</p>
-      <p class="sx-benefit-note" *ngIf="benefit.windowEnd && benefit.canUse && benefit.usageLimitType && benefit.usageLimitType !== 'unlimited'"><sx-icon name="history"></sx-icon>{{ 'benefit.windowEnds' | t }}: {{ benefit.windowEnd | sdate }}</p>
-      <p class="sx-benefit-note" *ngIf="benefit.lastUsedAt"><sx-icon name="check"></sx-icon>{{ 'benefit.lastUsed' | t }}: {{ benefit.lastUsedAt | sdatetime }}</p>
-      <p class="sx-benefit-msg" *ngIf="!benefit.canUse && benefit.message"><sx-icon name="info"></sx-icon>{{ benefit.message }}</p>
-      <footer class="sx-benefit-foot" *ngIf="actionLabel && benefit.canUse">
-        <button type="button" class="btn" [disabled]="busy" (click)="use.emit(benefit)"><sx-icon name="redeem"></sx-icon>{{ actionLabel }}</button>
-      </footer>
-    </article>
+    <sx-content-card [item]="card" [branches]="branches" [actionLabel]="actionLabel" [busy]="busy" (use)="use.emit($event)"></sx-content-card>
   `,
 })
 export class BenefitCardComponent {
@@ -47,9 +41,14 @@ export class BenefitCardComponent {
   /** Shows the use button (cashier / manager) only when set and the Backend says the benefit is usable. */
   @Input() actionLabel = '';
   @Input() busy = false;
+  @Input() branches: { id: string; name: Loc }[] = [];
   @Output() use = new EventEmitter<PeriodBenefit>();
 
   constructor(readonly i18n: I18nService) {}
+
+  get card() {
+    return periodContentCard(this.benefit);
+  }
 
   get icon(): string {
     return BENEFIT_ICON[this.benefit.type];
@@ -75,6 +74,23 @@ export class BenefitCardComponent {
     const text = this.benefit.description;
     return text.ar || text.en ? this.i18n.loc(text) : '';
   }
+
+  get terms(): string {
+    const text = this.benefit.terms;
+    return text && (text.ar || text.en) ? this.i18n.loc(text) : '';
+  }
+
+  get schedule(): string {
+    return scheduleText(this.i18n, this.benefit.availableFrom, this.benefit.availableUntil, this.benefit.daysOfWeek, this.benefit.startTime, this.benefit.endTime);
+  }
+
+  get branchesLabel(): string {
+    return branchText(this.i18n, this.benefit.eligibleBranchIds, this.branches);
+  }
+
+  get rejection(): string {
+    return this.benefit.message || this.benefit.rejectionReason || '';
+  }
 }
 
 /* ───────────── Benefits of a plan (definition only, no balances) ───────────── */
@@ -84,17 +100,28 @@ export class BenefitCardComponent {
   template: `
     <ul class="sx-plan-benefits" [class.is-compact]="compact" [class.is-tiles]="tiles">
       <li *ngFor="let b of shown" [class.is-off]="!b.active">
+        <sx-image-preview *ngIf="tiles && b.imageUrl" [url]="b.imageUrl"></sx-image-preview>
         <span class="sx-benefit-icon is-sm" [ngClass]="'type-' + b.type"><sx-icon [name]="icon(b)"></sx-icon></span>
         <span class="sx-pb-text">
           <b>{{ b.name | loc }}</b>
           <small>{{ usage(b) }}</small>
+          <small *ngIf="b.categoryName">{{ b.categoryName | loc }}<ng-container *ngIf="b.categoryIsActive === false"> · {{ 'categories.inactive' | t }}</ng-container></small>
           <small class="sx-pb-desc" *ngIf="tiles && description(b)">{{ description(b) }}</small>
+          <small *ngIf="tiles && b.originalPrice != null">{{ 'benefit.originalPrice' | t }}: {{ b.originalPrice | money }}</small>
+          <small *ngIf="tiles && b.specialPrice != null">{{ 'benefit.specialPrice' | t }}: {{ b.specialPrice | money }}</small>
+          <small *ngIf="tiles && schedule(b)">{{ schedule(b) }}</small>
+          <small *ngIf="tiles">{{ 'benefit.branches' | t }}: {{ branchesLabel(b.eligibleBranchIds) }}</small>
+          <small *ngFor="let rule of tiles ? b.sharedUsageRules || [] : []">{{ 'benefit.shared' | t }}: {{ ruleText(rule) }}</small>
         </span>
-        <span class="sx-pb-value" [ngClass]="'type-' + b.type">{{ value(b) }}</span>
+        <span class="sx-pb-value" [ngClass]="'type-' + b.type">
+          <span class="sx-was" *ngIf="b.originalPrice != null">{{ b.originalPrice | money }}</span>
+          {{ value(b) }}
+        </span>
         <sx-badge *ngIf="!b.active" kind="plan" value="inactive"></sx-badge>
+        <small class="sx-tag" *ngIf="tiles && b.active">{{ 'benefit.active' | t }}</small>
       </li>
       <li *ngIf="hidden > 0" class="sx-pb-more">{{ 'benefit.more' | t: { n: hidden } }}</li>
-      <li *ngIf="!visible.length" class="sx-pb-none">{{ 'benefit.none' | t }}</li>
+      <li *ngIf="!visible.length" class="sx-pb-none">{{ (activeOnly ? 'benefit.none' : 'benefit.noneConfigured') | t }}</li>
     </ul>
   `,
 })
@@ -107,11 +134,24 @@ export class PlanBenefitsComponent {
   @Input() tiles = false;
   /** Sales screens list only what a new subscriber gets. */
   @Input() activeOnly = false;
+  @Input() branches: { id: string; name: Loc }[] = [];
 
   constructor(private readonly i18n: I18nService) {}
 
   description(b: PlanBenefit): string {
     return b.description?.ar || b.description?.en ? this.i18n.loc(b.description) : '';
+  }
+
+  schedule(b: PlanBenefit): string {
+    return scheduleText(this.i18n, b.availableFrom, b.availableUntil, b.daysOfWeek, b.startTime, b.endTime);
+  }
+
+  branchesLabel(ids: string[] | undefined): string {
+    return branchText(this.i18n, ids, this.branches);
+  }
+
+  ruleText(rule: SharedUsageRule): string {
+    return sharedRuleText(this.i18n, rule);
   }
 
   get visible(): PlanBenefit[] {
@@ -167,6 +207,7 @@ export class PlanBenefitsComponent {
           <button *ngIf="!b.id" type="button" class="btn btn-icon tone-danger" [attr.aria-label]="'common.remove' | t" [attr.title]="'common.remove' | t" (click)="remove(i)" [disabled]="disabled"><sx-icon name="trash"></sx-icon></button>
         </header>
 
+        <h4 class="sx-section-title">{{ 'forms.basic' | t }}</h4>
         <div class="sx-form-grid">
           <div class="sx-field">
             <label [for]="'b' + i + '-name-ar'">{{ 'benefit.nameAr' | t }} *</label>
@@ -186,6 +227,27 @@ export class PlanBenefitsComponent {
             <label [for]="'b' + i + '-desc-en'">{{ 'benefit.descEn' | t }}</label>
             <input [id]="'b' + i + '-desc-en'" class="sx-input" dir="ltr" [name]="'b' + i + '-descEn'" [(ngModel)]="b.description.en" [disabled]="disabled" />
           </div>
+        </div>
+        <h4 class="sx-section-title">{{ 'forms.marketing' | t }}</h4>
+        <div class="sx-form-grid">
+          <div class="sx-field">
+            <label>{{ 'nav.categories' | t }}</label>
+            <app-pick [options]="categories" [name]="'b' + i + '-category'" [ngModel]="b.categoryId || ''" (ngModelChange)="onCategory(b, $event)" [disabled]="disabled"></app-pick>
+            <button *ngIf="b.categoryId || b.clearCategory" type="button" class="btn btn-ghost" (click)="clearCategory(b)" [disabled]="disabled">{{ 'marketing.clearCategory' | t }}</button>
+            <small class="sx-error" *ngIf="err(i, 'categoryId') as e">{{ e }}</small>
+            <p class="sx-hint" *ngIf="categoryInactive(b)">{{ 'benefit.categoryInactive' | t }}</p>
+          </div>
+          <div class="sx-field">
+            <label [for]="'b' + i + '-image'">{{ 'marketing.imageUrl' | t }}</label>
+            <input [id]="'b' + i + '-image'" class="sx-input" dir="ltr" [name]="'b' + i + '-image'" [ngModel]="b.imageUrl || ''" (ngModelChange)="onImage(b, $event)" [disabled]="disabled" />
+            <p class="sx-hint">{{ 'marketing.imageHint' | t }}</p>
+            <button *ngIf="b.imageUrl || b.clearImageUrl" type="button" class="btn btn-ghost" (click)="clearImage(b)" [disabled]="disabled">{{ 'marketing.clearImage' | t }}</button>
+            <small class="sx-error" *ngIf="err(i, 'imageUrl') as e">{{ e }}</small>
+          </div>
+          <sx-image-preview [url]="b.clearImageUrl ? '' : b.imageUrl"></sx-image-preview>
+        </div>
+        <h4 class="sx-section-title">{{ 'forms.pricing' | t }}</h4>
+        <div class="sx-form-grid">
           <div class="sx-field">
             <label>{{ 'benefit.type' | t }} *</label>
             <app-pick [options]="typeOptions" [name]="'b' + i + '-type'" [(ngModel)]="b.type" [disabled]="disabled"></app-pick>
@@ -204,11 +266,24 @@ export class PlanBenefitsComponent {
             <label [for]="'b' + i + '-special'">{{ 'benefit.specialPrice' | t }} ({{ 'common.currency' | t }}) *</label>
             <input [id]="'b' + i + '-special'" class="sx-input" type="number" min="0.01" step="0.01" [name]="'b' + i + '-special'" [(ngModel)]="b.specialPrice" [disabled]="disabled" />
             <small class="sx-error" *ngIf="err(i, 'specialPrice') as e">{{ e }}</small>
+            <p class="sx-hint" *ngIf="b.originalPrice != null && b.specialPrice != null">
+              <span class="sx-was">{{ b.originalPrice | money }}</span>{{ b.specialPrice | money }}
+            </p>
           </div>
           <div class="sx-field" *ngIf="b.type === 'freeQuantity'">
             <label>{{ 'benefit.value' | t }}</label>
             <p class="sx-hint">{{ 'benefit.freeHint' | t }}</p>
           </div>
+          <div class="sx-field">
+            <label [for]="'b' + i + '-original'">{{ 'marketing.originalPrice' | t }}</label>
+            <input [id]="'b' + i + '-original'" class="sx-input" type="number" min="0.01" step="0.01" [name]="'b' + i + '-original'" [ngModel]="b.originalPrice" (ngModelChange)="onOriginal(b, $event)" [disabled]="disabled" />
+            <p class="sx-hint">{{ 'marketing.originalHint' | t }}</p>
+            <button *ngIf="b.originalPrice != null || b.clearOriginalPrice" type="button" class="btn btn-ghost" (click)="clearOriginal(b)" [disabled]="disabled">{{ 'marketing.clearOriginal' | t }}</button>
+            <small class="sx-error" *ngIf="err(i, 'originalPrice') as e">{{ e }}</small>
+          </div>
+        </div>
+        <h4 class="sx-section-title">{{ 'forms.limits' | t }}</h4>
+        <div class="sx-form-grid">
           <div class="sx-field">
             <label>{{ 'benefit.limitType' | t }} *</label>
             <app-pick [options]="limitOptions" [name]="'b' + i + '-limitType'" [(ngModel)]="b.usageLimitType" (ngModelChange)="onLimitType(b)" [disabled]="disabled"></app-pick>
@@ -218,6 +293,9 @@ export class PlanBenefitsComponent {
             <input [id]="'b' + i + '-limit'" class="sx-input" type="number" min="1" step="1" [name]="'b' + i + '-limit'" [(ngModel)]="b.usageLimit" [disabled]="disabled" />
             <small class="sx-error" *ngIf="err(i, 'usageLimit') as e">{{ e }}</small>
           </div>
+        </div>
+        <h4 class="sx-section-title">{{ 'forms.availability' | t }}</h4>
+        <div class="sx-form-grid">
           <div class="sx-field">
             <label [for]="'b' + i + '-from'">{{ 'benefit.availableFrom' | t }}</label>
             <input [id]="'b' + i + '-from'" class="sx-input" type="date" [name]="'b' + i + '-from'" [(ngModel)]="b.availableFrom" [disabled]="disabled" />
@@ -243,15 +321,16 @@ export class PlanBenefitsComponent {
               </label>
             </div>
           </div>
-          <div class="sx-field" *ngIf="branches.length">
-            <label>{{ 'benefit.branches' | t }}</label>
-            <p class="sx-hint">{{ 'benefit.branchesHint' | t }}</p>
-            <div class="sx-checks">
-              <label class="sx-check" *ngFor="let branch of branches">
-                <input type="checkbox" [checked]="hasBranch(b, branch.id)" (change)="flipBranch(b, branch.id)" [disabled]="disabled" />
-                <span>{{ branch.label }}</span>
-              </label>
-            </div>
+        </div>
+        <h4 class="sx-section-title" *ngIf="branches.length">{{ 'forms.audience' | t }}</h4>
+        <div class="sx-field" *ngIf="branches.length">
+          <label>{{ 'benefit.branches' | t }}</label>
+          <p class="sx-hint">{{ 'benefit.branchesHint' | t }}</p>
+          <div class="sx-checks">
+            <label class="sx-check" *ngFor="let branch of branches">
+              <input type="checkbox" [checked]="hasBranch(b, branch.id)" (change)="flipBranch(b, branch.id)" [disabled]="disabled" />
+              <span>{{ branch.label }}</span>
+            </label>
           </div>
         </div>
         <p class="sx-beditor-preview" *ngIf="b.name.ar || b.name.en"><sx-icon name="eye"></sx-icon>{{ preview(b) }}</p>
@@ -267,6 +346,7 @@ export class BenefitsEditorComponent implements OnInit {
   @Input() listError = '';
   @Input() disabled = false;
   @Input() branches: { id: string; label: string }[] = [];
+  @Input() categories: PickOption[] = [];
 
   typeOptions: PickOption[] = [];
   limitOptions: PickOption[] = [];
@@ -325,6 +405,55 @@ export class BenefitsEditorComponent implements OnInit {
     } else if (!b.usageLimit) {
       b.usageLimit = 1;
     }
+  }
+
+  onCategory(b: PlanBenefitInput, value: string): void {
+    if (!value) {
+      this.clearCategory(b);
+      return;
+    }
+    b.categoryId = value;
+    b.clearCategory = false;
+  }
+
+  clearCategory(b: PlanBenefitInput): void {
+    b.categoryId = null;
+    b.clearCategory = !!b.id;
+  }
+
+  onOriginal(b: PlanBenefitInput, value: number | string | null): void {
+    if (value === null || value === undefined || value === '') {
+      this.clearOriginal(b);
+      return;
+    }
+    b.originalPrice = Number(value);
+    b.clearOriginalPrice = false;
+  }
+
+  clearOriginal(b: PlanBenefitInput): void {
+    b.originalPrice = null;
+    b.clearOriginalPrice = !!b.id;
+  }
+
+  onImage(b: PlanBenefitInput, value: string): void {
+    const url = (value ?? '').trim();
+    if (!url) {
+      this.clearImage(b);
+      return;
+    }
+    b.imageUrl = url;
+    b.clearImageUrl = false;
+  }
+
+  clearImage(b: PlanBenefitInput): void {
+    b.imageUrl = null;
+    b.clearImageUrl = !!b.id;
+  }
+
+  categoryInactive(b: PlanBenefitInput): boolean {
+    if (!b.categoryId) return false;
+    const option = this.categories.find((item) => item.value === b.categoryId);
+    return !!option && option.label.includes(this.i18n.t('categories.inactive'));
   }
 
   err(index: number, key: string): string {

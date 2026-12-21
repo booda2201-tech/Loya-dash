@@ -42,7 +42,7 @@ const TONES: Record<string, Record<string, Tone>> = {
   benefit: { available: 'ok', usedToday: 'info', limitReached: 'warn', unavailable: 'mute', suspended: 'warn', expired: 'mute' },
   benefitType: { percentageDiscount: 'brand', fixedDiscount: 'info', freeQuantity: 'ok', specialPrice: 'brand' },
   outcome: { redeemed: 'ok', selectionRequired: 'info', notAllowed: 'warn', info: 'mute' },
-  account: { enabled: 'ok', disabled: 'mute' },
+  account: { enabled: 'ok', disabled: 'mute', unknown: 'warn' },
   assignment: { assigned: 'ok', unassigned: 'warn' },
   period: { current: 'ok', future: 'info', previous: 'mute' },
   issue: { conflicting: 'bad', invalid: 'warn', review: 'info' },

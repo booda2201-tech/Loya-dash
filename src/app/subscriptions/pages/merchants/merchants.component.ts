@@ -89,6 +89,7 @@ type Row = Record<string, unknown>;
             </header>
             <p class="sx-store-desc" *ngIf="store.description">{{ store.description }}</p>
             <nav class="sx-pair">
+              <a [routerLink]="['/subscriptions/merchants', store.id]">{{ 'merchants.details' | t }}</a>
               <a *ngFor="let link of links" (click)="openScope(store.id, link.path)">{{ link.label | t }}</a>
             </nav>
             <div class="sx-store-tiles">

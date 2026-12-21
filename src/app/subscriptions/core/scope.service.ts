@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
+import { AuthService } from '../../core/services/auth.service';
 import { cairoDate, addDays } from './dates';
 import { ScopeQuery } from './api';
 import { SessionProfile } from './models';
@@ -25,6 +26,18 @@ export class SubScopeService {
 
   /** Cashiers are pinned to their own merchant and to the branches assigned to them. */
   private lockedMerchant: string | null = null;
+  /** When set, a branch id outside this list is never sent. */
+  private allowedBranchIds: string[] = [];
+  private ownerId = '';
+
+  constructor(private readonly auth: AuthService) {
+    this.auth.user$.subscribe((user) => {
+      const next = user?.id ?? '';
+      if (this.ownerId && this.ownerId !== next) {
+        this.clear();
+      }
+    });
+  }
 
   get merchantLocked(): boolean {
     return this.lockedMerchant !== null;
@@ -35,24 +48,43 @@ export class SubScopeService {
   }
 
   init(profile: SessionProfile): void {
-    if (profile.role === 'cashier' && profile.merchantId) {
-      this.lockedMerchant = profile.merchantId;
-      this.merchantId = profile.merchantId;
-      const saved = localStorage.getItem(BRANCH_KEY);
-      this.branchId = profile.branches.some((branch) => branch.id === saved)
-        ? (saved as string)
-        : (profile.branches[0]?.id ?? 'all');
+    this.ownerId = profile.id;
+    if (profile.role === 'cashier') {
+      this.lockedMerchant = profile.merchantId ?? '';
+      this.merchantId = profile.merchantId || 'all';
+      this.allowedBranchIds = profile.branches.map((branch) => branch.id);
+      const saved = this.readBranch(profile.id);
+      if (this.allowedBranchIds.length === 1) {
+        this.branchId = this.allowedBranchIds[0];
+        this.writeBranch(profile.id, this.branchId);
+      } else if (saved && this.allowedBranchIds.includes(saved)) {
+        this.branchId = saved;
+      } else {
+        this.branchId = 'all';
+        this.dropBranch(profile.id);
+      }
     } else if (profile.role === 'merchant' && profile.merchantId) {
       // A merchant sees all of its own branches; it can narrow down to one but never leave its merchant.
       this.lockedMerchant = profile.merchantId;
       this.merchantId = profile.merchantId;
+      this.allowedBranchIds = [];
       this.branchId = 'all';
     } else {
       this.lockedMerchant = null;
+      this.allowedBranchIds = [];
       this.merchantId = 'all';
       this.branchId = 'all';
     }
     this.setPreset('30d', false);
+  }
+
+  clear(): void {
+    this.lockedMerchant = null;
+    this.allowedBranchIds = [];
+    this.ownerId = '';
+    this.merchantId = 'all';
+    this.branchId = 'all';
+    this.dropStoredBranches();
   }
 
   setMerchant(id: string): void {
@@ -65,12 +97,16 @@ export class SubScopeService {
   }
 
   setBranch(id: string): void {
+    if (this.allowedBranchIds.length && id !== 'all' && !this.allowedBranchIds.includes(id)) {
+      return;
+    }
     if (id === this.branchId) {
       return;
     }
     this.branchId = id;
-    if (this.lockedMerchant) {
-      localStorage.setItem(BRANCH_KEY, id);
+    if (this.ownerId && this.allowedBranchIds.length) {
+      if (id === 'all') this.dropBranch(this.ownerId);
+      else this.writeBranch(this.ownerId, id);
     }
     this.subject.next();
   }
@@ -106,9 +142,38 @@ export class SubScopeService {
   query(): ScopeQuery {
     return {
       merchantId: this.merchantId === 'all' ? undefined : this.merchantId,
-      branchId: this.branchId === 'all' ? undefined : this.branchId,
+      branchId: this.resolvedBranch(),
       from: this.from,
       to: this.to,
     };
+  }
+
+  private resolvedBranch(): string | undefined {
+    if (this.allowedBranchIds.length) {
+      return this.allowedBranchIds.includes(this.branchId) ? this.branchId : undefined;
+    }
+    return this.branchId === 'all' ? undefined : this.branchId;
+  }
+
+  private readBranch(userId: string): string | null {
+    const saved = localStorage.getItem(`${BRANCH_KEY}:${userId}`);
+    return saved && saved !== 'all' ? saved : null;
+  }
+
+  private writeBranch(userId: string, branchId: string): void {
+    localStorage.setItem(`${BRANCH_KEY}:${userId}`, branchId);
+  }
+
+  private dropBranch(userId: string): void {
+    localStorage.removeItem(`${BRANCH_KEY}:${userId}`);
+  }
+
+  private dropStoredBranches(): void {
+    const keys: string[] = [];
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (key === BRANCH_KEY || key?.startsWith(`${BRANCH_KEY}:`)) keys.push(key);
+    }
+    keys.forEach((key) => localStorage.removeItem(key));
   }
 }

@@ -2,6 +2,6 @@ export const environment = {
   production: false,
   apiUrl: '/api',
   apiHost: 'https://alhendalcompany-001-site8.jtempurl.com',
-  /** Subscription Module runs on an in-memory mock until the final API contracts arrive. See src/app/subscriptions/core/api.ts. */
+  /** Live HTTP API. The in-memory mock stays off. */
   subscriptionMock: false,
 };

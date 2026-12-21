@@ -57,10 +57,25 @@ export function unwrapOne<T>(payload: unknown): T {
 
 export function apiMessage(error: unknown, fallback: string): string {
   const err = error as { error?: unknown; message?: string; status?: number };
+  const status = err?.status ?? 0;
+  if (status === 0 || status === 502 || status === 503 || status === 504) {
+    return fallback;
+  }
   const body = err?.error;
   if (typeof body === 'string' && body.trim()) {
-    const text = body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    if (/cannot (get|post|put|delete)/i.test(text) || text.startsWith('DOCTYPE') || err.status === 404) {
+    const raw = body.trim();
+    if (raw.startsWith('<') || /<!DOCTYPE/i.test(raw) || /<html[\s>]/i.test(raw)) {
+      return err.status === 404 ? 'السيرفر ماعرفش المسار ده.' : fallback;
+    }
+    const text = raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (
+      !text ||
+      text.length > 280 ||
+      /cannot (get|post|put|delete)/i.test(text) ||
+      text.startsWith('DOCTYPE') ||
+      /ANCM|ASP\.NET Core|Out-Of-Process|HTTP Error 50[234]/i.test(text) ||
+      err.status === 404
+    ) {
       return err.status === 404
         ? 'السيرفر ماعرفش المسار ده.'
         : fallback;

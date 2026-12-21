@@ -7,11 +7,13 @@ import { TOKEN_KEY, decodeJwt } from '../../core/api/loya';
 import { AuthService } from '../../core/services/auth.service';
 import { ApiError, ApiErrorCode, ScopeQuery, SubscriptionsApi } from './api';
 import { cairoDate } from './dates';
+import { ListResponse, headerInt, toPage } from './list-page';
 import {
   ActivationInput,
   ActivationQuote,
   ActivationResult,
   AdminOverview,
+  AssignmentMode,
   AuditEntry,
   BENEFIT_TYPES,
   BatchExport,
@@ -31,8 +33,13 @@ import {
   CashierTransaction,
   Customer,
   CustomerDetail,
+  CustomerHistoryQuery,
   CustomerLookup,
+  CustomerPaymentHistory,
+  CustomerPeriodHistory,
+  CustomerRedemptionHistory,
   Eligibility,
+  InventoryCard,
   InventoryPlan,
   ListQuery,
   Loc,
@@ -40,6 +47,8 @@ import {
   MemberCard,
   MemberSubscription,
   MemberUsage,
+  MerchantProfile,
+  MerchantProfileInput,
   Offer,
   OfferInput,
   OfferStatusName,
@@ -62,11 +71,15 @@ import {
   RenewalQuote,
   RenewalResult,
   ReportResult,
+  ReportSection,
   ReportType,
   ScanResult,
   ScanState,
   SessionProfile,
   SharedUsage,
+  SharedUsageRule,
+  SubscriptionCategory,
+  SubscriptionCategoryInput,
   UsageGroup,
   UsageGroupInput,
   SubRole,
@@ -131,9 +144,45 @@ const SUBSCRIPTION_STATUS_CODE: Record<number, string> = { 1: 'pendingPayment', 
 const REPORT_SORTS: Partial<Record<ReportType, string[]>> = {
   subscriptions: ['id', 'startsAt', 'endsAt'],
   payments: ['paidat', 'amount', 'id'],
-  redemptions: ['redeemedat', 'id'],
+  redemptions: ['redeemedat', 'redeemedon', 'id', 'offerid', 'offerversionid'],
   benefitUsage: ['total', 'active', 'periodbenefitid'],
   cardAllocation: ['id', 'createdAt', 'status', 'cardNumber'],
+  offerVersionUsage: ['offerid', 'successful', 'cancelled', 'quantity'],
+};
+
+/** Query keys each report route accepts. Unknown keys return 400. */
+const REPORT_FILTERS: Partial<Record<ReportType, {
+  branch?: boolean;
+  dates?: boolean;
+  paging?: boolean;
+  plan?: boolean;
+  cashier?: boolean;
+  status?: boolean;
+  customer?: boolean;
+  benefitType?: boolean;
+  usageLimitType?: boolean;
+  cancelled?: boolean;
+  sourceType?: boolean;
+  offer?: boolean;
+  offerVersion?: boolean;
+  sourcePlanBenefit?: boolean;
+  periodBenefit?: boolean;
+  category?: boolean;
+  batch?: boolean;
+  cardStatus?: boolean;
+  expiring?: boolean;
+}>> = {
+  subscriptions: { branch: true, dates: true, paging: true, plan: true, cashier: true, status: true, customer: true, expiring: true },
+  payments: { branch: true, dates: true, paging: true, plan: true, customer: true },
+  redemptions: { branch: true, dates: true, paging: true, plan: true, customer: true, cancelled: true, sourceType: true, offer: true, offerVersion: true, sourcePlanBenefit: true, periodBenefit: true, category: true },
+  benefitUsage: { branch: true, dates: true, paging: true, plan: true, customer: true, status: true, benefitType: true, usageLimitType: true, sourcePlanBenefit: true, periodBenefit: true, category: true },
+  sharedUsage: { branch: true, dates: true, paging: true, plan: true, customer: true, status: true, benefitType: true, usageLimitType: true, sourcePlanBenefit: true, periodBenefit: true, category: true },
+  offerVersionUsage: { branch: true, dates: true, paging: true, plan: true, customer: true, cancelled: true, offer: true, offerVersion: true, category: true },
+  cardAllocation: { dates: true, paging: true, plan: true, batch: true, cardStatus: true },
+  operations: { branch: true, dates: true, paging: true, cashier: true },
+  branchPerformance: { branch: true, dates: true, paging: true, cashier: true },
+  cashierPerformance: { branch: true, dates: true, paging: true, cashier: true },
+  integrations: { dates: true, plan: true },
 };
 const CARD_STATUS_CODE: Record<number, string> = { 1: 'unassigned', 2: 'active', 3: 'expired', 4: 'disabled', 5: 'blocked', 6: 'replaced', 7: 'revoked' };
 
@@ -143,8 +192,8 @@ const SELECTION_REQUIRED = 13;
 const PHONE_QUERY = /^\+?\d{7,15}$/;
 
 /**
- * Live gateway. Paths and bodies follow docs/loya-backend.openapi.json and docs/FRONTEND_API_CONTRACTS.md.
- * Shared-usage pool management is not called. A missing endpoint is not invented.
+ * Live gateway. Paths and bodies follow the current backend controllers, DTOs, and docs/FRONTEND_API_CONTRACTS.md.
+ * OpenAPI alone is partial. A missing endpoint is not invented.
  */
 @Injectable()
 export class SubscriptionsHttpApi extends SubscriptionsApi {
@@ -175,7 +224,10 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
           merchantId:
             role === 'customer'
               ? null
-              : id(row, 'merchantId', 'merchantProfileId') || id(merchantRow, 'id', 'merchantId') || text(jwt, 'merchantId', 'MerchantId', 'merchantProfileId') || this.auth.merchantId || null,
+              : id(row, 'merchantId', 'merchantProfileId') ||
+                id(merchantRow, 'id', 'merchantId') ||
+                text(jwt, 'merchantId', 'MerchantId', 'merchantProfileId') ||
+                (role === 'cashier' ? null : this.auth.merchantId || null),
           branches: role === 'cashier' ? assignedBranches(row, jwt) : [],
         };
       }),
@@ -342,31 +394,33 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
           .slice(0, 10);
         const cardStatuses = (['unassigned', 'active', 'expired', 'blocked', 'disabled', 'replaced', 'revoked'] as CardStatus[]).map((status) => ({
           status,
-          count: number(population, `${status}Cards`),
+          count: numberOrNull(population, `${status}Cards`),
         }));
         return {
-          totalRevenue: number(metrics, 'totalRecordedPayments'),
+          totalRevenue: numberOrNull(metrics, 'totalRecordedPayments'),
           todayRevenue: todayPay ? numberOrNull(one(todayPay), 'totalRecordedAmount') : null,
-          activeSubscriptions: number(metrics, 'activeSubscriptions'),
-          newSubscriptions: ops ? number(ops, 'newSubscriptions') : null,
-          renewedSubscriptions: ops ? number(ops, 'renewals') : null,
-          expiredSubscriptions: number(metrics, 'expiredSubscriptions'),
-          suspendedSubscriptions: number(metrics, 'suspendedSubscriptions'),
-          expiringSoon: number(dash, 'expiringSoon'),
-          totalCards: number(population, 'totalCards'),
-          availableCards: number(population, 'unassignedCards'),
-          soldCards: number(population, 'activeCards'),
-          todayRedemptions: number(dash, 'todayRedemptions'),
-          totalRedemptions: number(metrics, 'totalBenefitRedemptions'),
-          pendingRequests: number(metrics, 'pendingPaymentSubscriptions'),
-          lowStockPlans: number(metrics, 'lowStockPlans'),
+          activeSubscriptions: numberOrNull(metrics, 'activeSubscriptions'),
+          newSubscriptions: ops ? numberOrNull(ops, 'newSubscriptions') : null,
+          renewedSubscriptions: ops ? numberOrNull(ops, 'renewals') : null,
+          periodRedemptions: ops ? numberOrNull(ops, 'redemptions') : null,
+          expiredSubscriptions: numberOrNull(metrics, 'expiredSubscriptions'),
+          suspendedSubscriptions: numberOrNull(metrics, 'suspendedSubscriptions'),
+          expiringSoon: numberOrNull(dash, 'expiringSoon'),
+          totalCards: numberOrNull(population, 'totalCards'),
+          availableCards: numberOrNull(population, 'unassignedCards'),
+          soldCards: numberOrNull(population, 'activeCards'),
+          assignedCards: numberOrNull(population, 'activeCards'),
+          todayRedemptions: numberOrNull(dash, 'todayRedemptions'),
+          totalRedemptions: numberOrNull(metrics, 'totalBenefitRedemptions'),
+          pendingRequests: numberOrNull(metrics, 'pendingPaymentSubscriptions'),
+          lowStockPlans: numberOrNull(metrics, 'lowStockPlans'),
           totalMerchants: merchants === null ? null : list(merchants).length,
           series: [],
           merchants: [],
           branches: ops
             ? groupOps(ops, 'byBranch', directory).map((row) => ({
                 name: { ar: row.name, en: row.name },
-                revenue: 0,
+                revenue: null,
                 subscriptions: row.activations,
                 redemptions: row.redemptions,
               }))
@@ -384,19 +438,50 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     );
   }
 
-  cashierOverview(branchId: string): Observable<CashierOverview> {
+  cashierOverview(scope: ScopeQuery): Observable<CashierOverview> {
     let params = new HttpParams();
-    if (branchId && branchId !== 'all') params = params.set('branchId', branchId);
-    return this.get<unknown>('/cashier/summary', params).pipe(
-      map((body) => {
-        const row = one(body);
+    if (scope.branchId && scope.branchId !== 'all') params = params.set('branchId', scope.branchId);
+    if (scope.from) params = params.set('dateFrom', `${scope.from.slice(0, 10)}T00:00:00`);
+    if (scope.to) params = params.set('dateTo', `${scope.to.slice(0, 10)}T23:59:59`);
+    const summary$ = this.get<unknown>('/cashier/summary', params);
+    const recent$ = this.myTransactions({
+      page: 1,
+      pageSize: 8,
+      branchId: scope.branchId,
+      from: scope.from,
+      to: scope.to,
+    }).pipe(
+      map((page) => ({ ok: true, items: page.items })),
+      catchError(() => of({ ok: false, items: [] as CashierTransaction[] })),
+    );
+    const plans$ = this.plans({ page: 1, pageSize: 50 }).pipe(
+      map((page) => ({ ok: true, items: page.items })),
+      catchError(() => of({ ok: false, items: [] as Plan[] })),
+    );
+    const inventory$ = this.inventory({ page: 1, pageSize: 1 }).pipe(
+      map((items) => ({ ok: true, items })),
+      catchError(() => of({ ok: false, items: [] as InventoryPlan[] })),
+    );
+    return forkJoin({ summary: summary$, recent: recent$, plans: plans$, inventory: inventory$ }).pipe(
+      map(({ summary, recent, plans, inventory }) => {
+        const row = one(summary);
+        const dates = obj(row['dates']);
         return {
-          activations: number(row, 'cardActivations'),
-          renewals: number(row, 'renewals'),
-          confirmedPayments: number(row, 'digitalSubscriptionConfirmations'),
-          redemptions: number(row, 'redemptions'),
+          activations: numberOrNull(row, 'cardActivations'),
+          confirmations: numberOrNull(row, 'digitalSubscriptionConfirmations'),
+          newSubscriptions: numberOrNull(row, 'newSubscriptions'),
+          renewals: numberOrNull(row, 'renewals'),
+          redemptions: numberOrNull(row, 'redemptions'),
+          recordedPayments: null,
           merchant: { ar: '', en: '' },
           branches: namedBranches(row),
+          dateNote: dates ? text(dates, 'appliesTo') : '',
+          plans: plans.items,
+          plansOk: plans.ok,
+          inventory: inventory.items,
+          inventoryOk: inventory.ok,
+          recent: recent.items,
+          recentOk: recent.ok,
         };
       }),
     );
@@ -405,42 +490,44 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   // ───────────────────────────── plans & benefits ─────────────────────────────
 
   private planListPath(): string {
-    if (this.auth.isAdmin) return '/subscription-plans/manage';
-    if (this.auth.isMerchant) return '/subscription-plans/me';
+    if (this.auth.isAdmin || this.auth.isMerchant) return '/subscription-plans/manage';
     return '/cashier/plans';
   }
 
-  /** Benefits come inline when the Backend includes them, otherwise from the plan's benefits endpoint. */
+  /** Benefits and offers come inline when the Backend includes them, otherwise from the plan details. */
   private withBenefits(row: Rec): Observable<Plan> {
     const mapped = plan(row);
-    if (hasBenefits(row) || !mapped.id) {
+    if ((hasBenefits(row) && Array.isArray(row['offers'])) || !mapped.id) {
       return of(mapped);
     }
-    return this.get<unknown>(`/subscription-plans/${mapped.id}/benefits`).pipe(
-      map((body) => ({ ...mapped, benefits: sortBenefits(list(body).map(planBenefit)) })),
-      catchError(() => of(mapped)),
+    return this.get<unknown>(`/subscription-plans/${mapped.id}`).pipe(
+      map((body) => plan(one(body))),
+      catchError(() =>
+        this.get<unknown>(`/subscription-plans/${mapped.id}/benefits`).pipe(
+          map((body) => ({ ...mapped, benefits: sortBenefits(list(body).map(planBenefit)) })),
+          catchError(() => of(mapped)),
+        ),
+      ),
     );
   }
 
   plans(query: ListQuery): Observable<Page<Plan>> {
-    const params = this.auth.isAdmin ? this.merchantParams(query.merchantId) : new HttpParams();
-    return this.get<unknown>(this.planListPath(), params).pipe(
-      map((body) => {
-        let rows = list(body);
-        const wanted = query['status'];
-        if (wanted === 'active' || wanted === 'inactive') {
-          rows = rows.filter((row) => (bool(row, 'isActive', 'active', true) ? 'active' : 'inactive') === wanted);
-        }
-        const term = (query.search ?? '').trim().toLowerCase();
-        if (term) {
-          rows = rows.filter((row) => `${text(row, 'nameAr', 'name')} ${text(row, 'nameEn')}`.toLowerCase().includes(term));
-        }
-        const start = Math.max(0, (query.page - 1) * query.pageSize);
-        return { rows: rows.slice(start, start + query.pageSize), total: rows.length };
+    if (!this.auth.isAdmin && !this.auth.isMerchant) {
+      return this.get<unknown>(this.planListPath()).pipe(
+        map((body) => clientPage(list(body).map(plan), query, (row) => `${row.name.ar} ${row.name.en}`)),
+      );
+    }
+    let params = this.merchantParams(query.merchantId).set('page', query.page).set('pageSize', Math.min(query.pageSize, 100));
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    if (query['status'] === 'active') params = params.set('isActive', true);
+    if (query['status'] === 'inactive') params = params.set('isActive', false);
+    return this.getPage('/subscription-plans/manage', params).pipe(
+      switchMap((result) => {
+        const rows = list(result.body);
+        return (rows.length ? forkJoin(rows.map((row) => this.withBenefits(row))) : of([] as Plan[])).pipe(
+          map((items) => toPage(result, items, query.page, query.pageSize)),
+        );
       }),
-      switchMap(({ rows, total }) =>
-        (rows.length ? forkJoin(rows.map((row) => this.withBenefits(row))) : of([] as Plan[])).pipe(map((items) => ({ items, total }))),
-      ),
     );
   }
 
@@ -454,7 +541,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
    */
   savePlan(planId: string | null, input: PlanInput): Observable<OpResult> {
     const merchantId = input.merchantId ? num(input.merchantId) : undefined;
-    const body = {
+    const fields = {
       nameAr: input.name.ar,
       nameEn: input.name.en,
       descriptionAr: input.description.ar,
@@ -466,7 +553,23 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
       lowStockThreshold: input.lowStockThreshold,
       ...(merchantId !== undefined ? { merchantId } : this.merchantBody()),
     };
-    const save = planId ? this.put(`/subscription-plans/${planId}`, body).pipe(map(() => planId)) : this.post('/subscription-plans', body).pipe(map((res) => id(one(res))));
+    const save = planId
+      ? this.get<unknown>(`/subscription-plans/${planId}`).pipe(
+          switchMap((current) => {
+            const row = one(current);
+            return this.put(`/subscription-plans/${planId}`, {
+              ...fields,
+              cardCoverImageUrl: input.cardCoverImageUrl !== undefined ? input.cardCoverImageUrl : text(row, 'cardCoverImageUrl') || null,
+              primaryColor: input.primaryColor !== undefined ? input.primaryColor : text(row, 'primaryColor') || null,
+            });
+          }),
+          map(() => planId),
+        )
+      : this.post('/subscription-plans', {
+          ...fields,
+          ...(input.cardCoverImageUrl !== undefined ? { cardCoverImageUrl: input.cardCoverImageUrl } : {}),
+          ...(input.primaryColor !== undefined ? { primaryColor: input.primaryColor } : {}),
+        }).pipe(map((res) => id(one(res))));
     return save.pipe(
       switchMap((savedId) => {
         if (!savedId) {
@@ -524,6 +627,16 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     );
   }
 
+  override deletePlan(planId: string): Observable<OpResult> {
+    if (!this.auth.isMerchant) {
+      return throwError(() => new ApiError('FORBIDDEN', 'حذف الباقة يتم من حساب التاجر نفسه.', 403));
+    }
+    return this.http.delete(`${environment.apiUrl}/subscription-plans/${planId}`).pipe(
+      map(() => ({})),
+      catchError((error) => throwError(() => asError(error))),
+    );
+  }
+
   setPlanActive(planId: string, active: boolean): Observable<OpResult> {
     return this.get<unknown>(`/subscription-plans/${planId}`).pipe(
       switchMap((body) => {
@@ -540,6 +653,8 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
           isActive: active,
           assignmentMode: ASSIGNMENT_MODE_CODE[current.assignmentMode],
           lowStockThreshold: current.lowStockThreshold,
+          cardCoverImageUrl: text(row, 'cardCoverImageUrl') || null,
+          primaryColor: text(row, 'primaryColor') || null,
           ...(merchantId !== undefined ? { merchantId } : this.merchantBody()),
         });
       }),
@@ -550,7 +665,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   // ───────────────────────────── cards & batches ─────────────────────────────
 
   cards(query: ListQuery): Observable<Page<PhysicalCard>> {
-    let params = this.merchantParams(query.merchantId);
+    let params = this.merchantParams(query.merchantId).set('page', query.page).set('pageSize', Math.min(query.pageSize, 100));
     const planId = query['planId'];
     if (typeof planId === 'string' && planId && planId !== 'all') {
       const parsed = num(planId);
@@ -558,20 +673,14 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     }
     const statusCode = cardStatusCode(query['status']);
     if (statusCode !== undefined) params = params.set('status', statusCode);
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    const customerId = query['customerId'];
+    if (typeof customerId === 'string' && customerId.trim()) params = params.set('customerId', customerId.trim());
     return forkJoin({
-      cards: this.get<unknown>('/subscription-cards', params),
+      cards: this.getPage('/subscription-cards', params),
       merchants: this.merchantNames(),
     }).pipe(
-      map(({ cards, merchants }) => {
-        let rows = list(cards).map((row) => withMerchant(card(row), merchants));
-        const search = (query.search ?? '').trim().toLowerCase();
-        if (search) rows = rows.filter((row) => row.cardNumber.toLowerCase().includes(search));
-        const assignment = query['assignment'];
-        if (typeof assignment === 'string' && assignment && assignment !== 'all') {
-          rows = rows.filter((row) => row.assignment === assignment);
-        }
-        return clientPage(rows, { ...query, search: '' }, (row) => `${row.cardNumber} ${row.customerName ?? ''} ${row.plan?.ar ?? ''} ${row.plan?.en ?? ''}`);
-      }),
+      map(({ cards, merchants }) => toPage(cards, list(cards.body).map((row) => withMerchant(card(row), merchants)), query.page, query.pageSize)),
     );
   }
 
@@ -593,6 +702,61 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     return this.exportFile(`/subscription-cards/${cardId}/export`, format, `card-${cardId}`);
   }
 
+  override inventoryCards(query: ListQuery): Observable<Page<InventoryCard>> {
+    let params = this.merchantParams(query.merchantId).set('page', query.page).set('pageSize', Math.min(query.pageSize, 100));
+    const planId = query['planId'];
+    if (typeof planId === 'string' && planId && planId !== 'all') {
+      const parsed = num(planId);
+      if (parsed !== undefined) params = params.set('planId', parsed);
+    }
+    const statusCode = cardStatusCode(query['status']);
+    if (statusCode !== undefined) params = params.set('status', statusCode);
+    const assignment = assignmentTypeCode(query['assignmentType']);
+    if (assignment !== undefined) params = params.set('assignmentType', assignment);
+    return this.getPage('/subscription-cards/inventory/cards', params).pipe(
+      map((result) => toPage(result, list(result.body).map(inventoryCard), query.page, query.pageSize)),
+    );
+  }
+
+  override exportCards(cardIds: string[], format = 'pdf'): Observable<BatchExport> {
+    const ids = cardIds.map(num).filter((value): value is number => value !== undefined);
+    if (!ids.length) {
+      return throwError(() => new ApiError('VALIDATION', 'اختر كارتًا واحدًا على الأقل.', 400));
+    }
+    if (ids.length > 200) {
+      return throwError(() => new ApiError('VALIDATION', 'الحد الأقصى للتصدير 200 كارت.', 400));
+    }
+    const safe = ['pdf', 'png', 'zip', 'csv', 'xlsx'].includes(format) ? format : 'csv';
+    if (safe === 'png' && ids.length !== 1) {
+      return throwError(() => new ApiError('VALIDATION', 'صيغة PNG متاحة لكارت واحد فقط.', 400));
+    }
+    return this.http
+      .post(`${environment.apiUrl}/subscription-cards/export`, { cardIds: ids, format: safe }, { responseType: 'blob', observe: 'response' })
+      .pipe(
+        map((response) => {
+          const blob = response.body ?? new Blob();
+          const named = /filename=\"?([^\";]+)\"?/i.exec(response.headers.get('content-disposition') ?? '');
+          return { fileName: named?.[1] || `cards.${safe}`, content: '', rows: ids.length, blob };
+        }),
+        catchError((error: unknown) => {
+          if (error instanceof HttpErrorResponse && error.error instanceof Blob) {
+            return from((error.error as Blob).text()).pipe(
+              switchMap((raw) => {
+                let parsed: unknown = raw;
+                try {
+                  parsed = JSON.parse(raw);
+                } catch {
+                  parsed = raw;
+                }
+                return throwError(() => asError(new HttpErrorResponse({ error: parsed, status: error.status, statusText: error.statusText, url: error.url ?? undefined })));
+              }),
+            );
+          }
+          return throwError(() => asError(error));
+        }),
+      );
+  }
+
   override offers(query: ListQuery): Observable<Page<Offer>> {
     let params = this.merchantParams(query.merchantId).set('page', query.page).set('pageSize', query.pageSize);
     const planId = query['planId'];
@@ -602,10 +766,20 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     }
     const statusName = offerStatusParam(query['status']);
     if (statusName) params = params.set('offerStatus', statusName);
-    return this.get<unknown>('/subscription-offers', params).pipe(map((body) => page(body, offer)));
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    const categoryId = query['categoryId'];
+    if (typeof categoryId === 'string' && categoryId && categoryId !== 'all') {
+      const parsed = num(categoryId);
+      if (parsed !== undefined) params = params.set('categoryId', parsed);
+    }
+    return this.getPage('/subscription-offers', params).pipe(map((result) => toPage(result, list(result.body).map(offer), query.page, query.pageSize)));
   }
 
-  override saveOffer(offerId: string | null, input: OfferInput, status: OfferStatusName | null): Observable<OpResult> {
+  override offerDetails(offerId: string): Observable<Offer> {
+    return this.get<unknown>(`/subscription-offers/${offerId}`).pipe(map((body) => offer(one(body))));
+  }
+
+  override saveOffer(offerId: string | null, input: OfferInput, status: OfferStatusName | null, options?: { terms?: boolean }): Observable<OpResult> {
     const terms = offerTerms(input);
     const merchantId = num(input.merchantId);
     if (!offerId) {
@@ -617,7 +791,14 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
         planIds: input.planIds.map(num).filter((value) => value !== undefined),
       }).pipe(map(() => ({})));
     }
-    const termsCall = status === 'draft' || !status ? this.put(`/subscription-offers/${offerId}`, terms) : this.post(`/subscription-offers/${offerId}/versions`, terms);
+    const writeTerms = options?.terms !== false;
+    const termsCall = !writeTerms
+      ? input.clearCategory || input.categoryId
+        ? this.setOfferCategory(offerId, input.categoryId ?? null, !!input.clearCategory)
+        : of({})
+      : status === 'draft' || !status
+        ? this.put(`/subscription-offers/${offerId}`, terms)
+        : this.post(`/subscription-offers/${offerId}/versions`, terms);
     return termsCall.pipe(
       switchMap(() => this.put(`/subscription-offers/${offerId}/audience`, { audience: AUDIENCE_NAME[input.audience] })),
       switchMap(() => this.put(`/subscription-offers/${offerId}/plans`, {
@@ -634,12 +815,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
 
   override offerHistory(offerId: string): Observable<OfferVersionView[]> {
     return this.get<unknown>(`/subscription-offers/${offerId}/versions`).pipe(
-      map((body) => list(body).map((row) => ({
-        versionNumber: number(row, 'versionNumber'),
-        current: bool(row, 'isCurrent', 'current', false),
-        publishedAt: text(row, 'publishedAt') || null,
-        name: loc(row, 'name'),
-      }))),
+      map((body) => list(body).map(offerVersionView)),
     );
   }
 
@@ -647,7 +823,20 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     let params = this.merchantParams(query.merchantId).set('page', query.page).set('pageSize', query.pageSize);
     const active = query['active'];
     if (active === 'true' || active === 'false') params = params.set('active', active);
-    return this.get<unknown>('/subscription-usage-pools', params).pipe(map((body) => page(body, usageGroup)));
+    const planId = query['planId'];
+    if (typeof planId === 'string' && planId && planId !== 'all') {
+      const parsed = num(planId);
+      if (parsed !== undefined) params = params.set('planId', parsed);
+    }
+    const limit = query['usageLimitType'];
+    if (typeof limit === 'string' && limit && limit !== 'all' && limit in USAGE_LIMIT_NAME) {
+      params = params.set('usageLimitType', USAGE_LIMIT_NAME[limit as UsageLimitType]);
+    }
+    return this.getPage('/subscription-usage-pools', params).pipe(map((result) => toPage(result, list(result.body).map(usageGroup), query.page, query.pageSize)));
+  }
+
+  override usageGroup(groupId: string): Observable<UsageGroup> {
+    return this.get<unknown>(`/subscription-usage-pools/${groupId}`).pipe(map((body) => usageGroup(one(body))));
   }
 
   override saveUsageGroup(groupId: string | null, input: UsageGroupInput): Observable<OpResult> {
@@ -695,7 +884,14 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   batches(query: ListQuery): Observable<Page<CardBatch>> {
-    return this.get<unknown>('/subscription-card-batches/catalog', this.pageParams(query)).pipe(map((body) => page(body, batch)));
+    let params = this.merchantParams(query.merchantId).set('page', query.page).set('pageSize', Math.min(query.pageSize, 100));
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    const planId = query['planId'];
+    if (typeof planId === 'string' && planId && planId !== 'all') {
+      const parsed = num(planId);
+      if (parsed !== undefined) params = params.set('planId', parsed);
+    }
+    return this.getPage('/subscription-card-batches', params).pipe(map((result) => toPage(result, list(result.body).map(batch), query.page, query.pageSize)));
   }
 
   generateBatch(input: { merchantId: string; planId: string; quantity: number; idempotencyKey: string }): Observable<CardBatch> {
@@ -712,51 +908,94 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     return this.exportFile(`/subscription-card-batches/${batchId}/export`, format, `batch-${batchId}`);
   }
 
+  override batch(batchId: string): Observable<CardBatch> {
+    return this.get<unknown>(`/subscription-card-batches/${batchId}`).pipe(map((body) => batch(one(body))));
+  }
+
+  override batchCards(batchId: string): Observable<PhysicalCard[]> {
+    return forkJoin({
+      cards: this.get<unknown>(`/subscription-card-batches/${batchId}/cards`),
+      merchants: this.merchantNames(),
+    }).pipe(map(({ cards, merchants }) => list(cards).map((row) => withMerchant(card(row), merchants))));
+  }
+
+  override merchantById(merchantId: string): Observable<MerchantProfile> {
+    return this.get<unknown>(`/Merchants/${merchantId}`).pipe(map((body) => merchantProfile(one(body))));
+  }
+
+  override myMerchantProfile(): Observable<MerchantProfile> {
+    return this.get<unknown>('/Merchants/me').pipe(map((body) => merchantProfile(one(body))));
+  }
+
+  override saveMerchantProfile(input: MerchantProfileInput, create: boolean): Observable<OpResult> {
+    if (!this.auth.isMerchant) {
+      return throwError(() => new ApiError('FORBIDDEN', 'تعديل ملف التاجر يتم من حساب التاجر نفسه.', 403));
+    }
+    const body = {
+      businessNameAr: input.businessName.ar,
+      businessNameEn: input.businessName.en,
+      category: input.category,
+      logoUrl: input.logoUrl,
+      coverImageUrl: input.coverImageUrl,
+      descriptionAr: input.description.ar,
+      descriptionEn: input.description.en,
+      phone: input.phone,
+      businessEmail: input.businessEmail,
+      website: input.website,
+      application: input.application,
+      instagram: input.instagram,
+      facebook: input.facebook,
+      cityId: input.cityId ? num(input.cityId) ?? null : null,
+    };
+    const call = create ? this.post('/Merchants/profile', body) : this.put('/Merchants/profile', body);
+    return call.pipe(map(() => ({})));
+  }
+
   // ───────────────────────────── subscriptions ─────────────────────────────
 
   subscriptions(query: ListQuery): Observable<Page<SubscriptionRow>> {
-    const path = this.isManager ? '/admin/subscriptions' : '/user-subscriptions/me';
-    const params = this.merchantParams(query.merchantId);
-    const related = this.isManager
-      ? forkJoin({
-          plans: this.get<unknown>(this.planListPath()).pipe(catchError(() => of([]))),
-          merchants: this.merchantNames(),
-          cards: this.get<unknown>('/subscription-cards', params).pipe(catchError(() => of(null))),
-          payments: this.get<unknown>('/admin/subscriptions/payments', params).pipe(catchError(() => of(null))),
-        })
-      : of({ plans: [] as unknown, merchants: new Map<string, Loc>(), cards: null as unknown, payments: null as unknown });
-    return forkJoin({ body: this.get<unknown>(path, params), related }).pipe(
-      map(({ body, related: links }) => {
-        const plans = planNames(list(links.plans));
-        const cards = links.cards === null ? null : cardsBySubscription(list(links.cards).map(card));
-        const payments = links.payments === null ? null : paymentsBySubscription(list(links.payments));
-        let rows = list(body).map((row) => linkSubscription(subscription(row), plans, links.merchants, cards, payments));
-        const wanted = query['status'];
-        const planId = query['planId'];
-        if (typeof wanted === 'string' && wanted && wanted !== 'all') rows = rows.filter((row) => row.status === wanted);
-        if (typeof planId === 'string' && planId && planId !== 'all') rows = rows.filter((row) => row.planId === planId);
-        return clientPage(rows, query, (row) => `${row.customerName} ${row.cardNumber} ${row.phone}`);
-      }),
-    );
+    if (!this.isManager) {
+      return this.get<unknown>('/user-subscriptions/me').pipe(map((body) => clientPage(list(body).map(subscription), query, (row) => `${row.customerName} ${row.cardNumber} ${row.phone}`)));
+    }
+    let params = this.adminListParams(query, 200);
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    const planId = query['planId'];
+    if (typeof planId === 'string' && planId && planId !== 'all') {
+      const parsed = num(planId);
+      if (parsed !== undefined) params = params.set('planId', parsed);
+    }
+    const statusCode = subscriptionStatusCode(query['status']);
+    if (statusCode !== undefined) params = params.set('status', statusCode);
+    return this.getPage('/admin/subscriptions', params).pipe(map((result) => toPage(result, list(result.body).map(subscription), query.page, query.pageSize)));
   }
 
   subscription(subId: string): Observable<SubscriptionDetail> {
-    const details = this.get<unknown>(`/user-subscriptions/${subId}/details`).pipe(
-      catchError(() => this.get<unknown>(this.isManager ? `/admin/subscriptions/${subId}` : `/user-subscriptions/me/${subId}`)),
-    );
-    const cards = this.isManager ? this.get<unknown>('/subscription-cards', this.merchantParams()).pipe(catchError(() => of(null))) : of(null);
-    return forkJoin({ body: details, benefits: this.periodBenefits(subId), cards, merchants: this.merchantNames() }).pipe(
-      map(({ body, benefits, cards: cardBody, merchants }) => {
-        const row = one(body);
-        const result = detail(row);
-        const linked = cardBody === null ? null : cardsBySubscription(list(cardBody).map(card)).get(result.id) ?? null;
+    const details = this.get<unknown>(`/user-subscriptions/${subId}/details`).pipe(catchError(() => of(null)));
+    const admin = this.isManager ? this.get<unknown>(`/admin/subscriptions/${subId}`).pipe(catchError(() => of(null))) : of(null);
+    const mine = this.isManager ? of(null) : this.get<unknown>(`/user-subscriptions/me/${subId}`).pipe(catchError(() => of(null)));
+    return forkJoin({ details, admin, mine, benefits: this.periodBenefits(subId), merchants: this.merchantNames() }).pipe(
+      map(({ details, admin, mine, benefits, merchants }) => {
+        const adminRow = admin ? one(admin) : null;
+        const adminSub = adminRow ? obj(adminRow['subscription']) ?? adminRow : null;
+        const source = details ? one(details) : adminSub ?? (mine ? one(mine) : null);
+        if (!source) {
+          throw new ApiError('NOT_FOUND', 'الاشتراك غير موجود.', 404);
+        }
+        const merged: Rec = { ...(adminSub ?? {}), ...source };
+        if (adminRow && Array.isArray(adminRow['periods'])) merged['periods'] = adminRow['periods'];
+        const guaranteed = list(source['guaranteedBenefits']);
+        const offers = list(source['dynamicOffers']);
+        if (Array.isArray(source['guaranteedBenefits']) || Array.isArray(source['dynamicOffers'])) {
+          merged['benefits'] = [...guaranteed, ...offers];
+        } else if (!Array.isArray(merged['benefits']) && (guaranteed.length || offers.length)) {
+          merged['benefits'] = [...guaranteed, ...offers];
+        }
+        const result = detail(merged);
         const merchant = hasLoc(result.merchant) ? result.merchant : merchants.get(result.merchantId) ?? result.merchant;
         return {
           ...result,
           merchant,
-          cardNumber: result.cardNumber || (linked?.length === 1 ? linked[0].cardNumber : ''),
-          cardStatus: result.cardStatus ?? (linked?.length === 1 ? linked[0].status : null),
-          card: linked?.length === 1 ? { ...linked[0], merchant } : { ...result.card, merchant },
+          card: { ...result.card, merchant },
           benefits: result.benefits ?? benefits,
         };
       }),
@@ -831,10 +1070,19 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
       }
       return this.get<unknown>('/cashier/customers', new HttpParams().set('phone', phone)).pipe(
         map((body) =>
-          list(body).flatMap((person) => {
-            const cards = list(person['cards'] ?? person['subscriptionCards'] ?? person['subscriptions']);
+          list(body).map((person) => {
             const who = customer(person);
-            return cards.map((row) => ({ ...scanResult(row, text(row, 'cardNumber', 'code'), true), customer: who }));
+            return {
+              ...scanResult({}, phone, true),
+              query: phone,
+              customer: who,
+              card: null,
+              subscription: null,
+              benefits: [],
+              guaranteedBenefits: [],
+              dynamicOffers: [],
+              message: '',
+            };
           }),
         ),
       );
@@ -892,11 +1140,14 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
           map((chosen) => ({
             subscription: row,
             plan: chosen ?? plan({}),
-            price: chosen?.price ?? 0,
-            durationDays: chosen?.durationDays ?? 0,
+            price: chosen ? chosen.price : null,
+            durationDays: chosen ? chosen.durationDays : row.recordedDurationDays ?? null,
             newStart: '',
             newEnd: '',
-            reasons: row.reasons,
+            reasons: [
+              ...row.reasons,
+              ...(row.renewalUnavailableReason ? [{ code: 'RENEWAL', message: row.renewalUnavailableReason }] : []),
+            ],
             canRenew: row.flags.canRenew,
           })),
         ),
@@ -926,13 +1177,13 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
         const item = card(row);
         const planRow = obj(row['plan']) ?? obj(row['subscriptionPlan']);
         const planId = planRow ? id(planRow) : id(row, 'subscriptionPlanId', 'planId');
-        const chosen$ = planRow && hasBenefits(planRow) ? of(plan(planRow)) : planId ? this.plan(planId).pipe(catchError(() => of(plan(planRow ?? {})))) : of(plan(planRow ?? {}));
+        const chosen$ = planId ? this.plan(planId).pipe(catchError(() => of(plan(planRow ?? {})))) : of(plan(planRow ?? {}));
         return chosen$.pipe(
           map((chosen) => ({
             card: item,
             plan: chosen,
-            price: number(row, 'price') || chosen.price,
-            durationDays: number(row, 'durationDays') || chosen.durationDays,
+            price: numberOrNull(row, 'price', 'recordedPrice') ?? chosen.price,
+            durationDays: numberOrNull(row, 'durationDays', 'recordedDurationDays') ?? chosen.durationDays,
             startDate: text(row, 'startDate'),
             endDate: text(row, 'endDate'),
           })),
@@ -971,74 +1222,29 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
 
   customers(query: ListQuery): Observable<Page<Customer>> {
     if (!this.isManager) {
-      return this.get<unknown>('/cashier/customers').pipe(map((body) => clientPage(list(body).map(customer), query, (row) => `${row.name} ${row.phone}`)));
+      const phone = query.search?.trim();
+      if (!phone) {
+        return of({ items: [], total: 0 });
+      }
+      return this.get<unknown>('/cashier/customers', new HttpParams().set('phone', phone)).pipe(
+        map((body) => clientPage(list(body).map(customer), query, (row) => `${row.name} ${row.phone}`)),
+      );
     }
-    const params = this.merchantParams(query.merchantId);
-    return forkJoin({
-      people: this.get<unknown>('/admin/subscriptions/customers', params),
-      subscriptions: this.get<unknown>('/admin/subscriptions', params).pipe(catchError(() => of(null))),
-      cards: this.get<unknown>('/subscription-cards', params).pipe(catchError(() => of(null))),
-      merchants: this.merchantNames(),
-    }).pipe(
-      map(({ people, subscriptions, cards, merchants }) => {
-        const subscriptionCounts = subscriptions === null ? null : countKeyed(list(subscriptions), (row) => `${id(row, 'merchantId')}:${id(row, 'userId')}`);
-        const cardCounts = cards === null ? null : countKeyed(list(cards), (row) => `${id(row, 'merchantId')}:${id(row, 'userId')}`);
-        const rows = list(people).map((row) => {
-          const person = customer(row);
-          const merchantId = id(row, 'merchantId');
-          const merchant = merchants.get(merchantId);
-          const key = merchantId && person.id ? `${merchantId}:${person.id}` : '';
-          return {
-            ...person,
-            merchants: merchant && hasLoc(merchant) ? [merchant] : person.merchants,
-            subscriptionsCount: subscriptionCounts === null ? null : key ? subscriptionCounts.get(key) ?? 0 : null,
-            cardsCount: cardCounts === null ? null : key ? cardCounts.get(key) ?? 0 : null,
-          };
-        });
-        return clientPage(rows, query, (row) => `${row.name} ${row.phone}`);
-      }),
+    let params = this.adminListParams(query, 200);
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    return this.getPage('/admin/subscriptions/customers', params).pipe(
+      map((result) => toPage(result, list(result.body).map(customer), query.page, query.pageSize)),
     );
   }
 
   customer(customerId: string): Observable<CustomerDetail> {
-    const params = this.merchantParams();
-    return forkJoin({
-      people: this.get<unknown>('/admin/subscriptions/customers', params),
-      subscriptions: this.get<unknown>('/admin/subscriptions', params),
-      cards: this.get<unknown>('/subscription-cards', params),
-      payments: this.get<unknown>('/admin/subscriptions/payments', params),
-      redemptions: this.get<unknown>('/admin/subscriptions/redemptions', params),
-      plans: this.get<unknown>(this.planListPath()).pipe(catchError(() => of([]))),
-      merchants: this.merchantNames(),
-    }).pipe(
-      map(({ people, subscriptions, cards, payments, redemptions, plans, merchants }) => {
-        const person = list(people).map(customer).find((row) => row.id === customerId);
+    return this.customers({ page: 1, pageSize: 12, customerId }).pipe(
+      map((page) => {
+        const person = page.items.find((row) => row.id === customerId);
         if (!person) {
           throw new ApiError('NOT_FOUND', 'العميل غير موجود.', 404);
         }
-        const merchant = list(people)
-          .filter((row) => id(row, 'userId') === customerId)
-          .map((row) => merchants.get(id(row, 'merchantId')))
-          .filter((name): name is Loc => !!name && hasLoc(name));
-        const planLookup = planNames(list(plans));
-        const cardRows = list(cards).map(card).filter((row) => row.customerId === customerId);
-        const paymentRows = list(payments).filter((row) => id(row, 'customerId') === customerId);
-        const subscriptionRows = list(subscriptions)
-          .filter((row) => id(row, 'userId') === customerId)
-          .map((row) => linkSubscription(subscription(row), planLookup, merchants, cardsBySubscription(cardRows), paymentsBySubscription(paymentRows)));
-        return {
-          ...person,
-          merchants: merchant.length ? merchant : person.merchants,
-          subscriptionsCount: subscriptionRows.length,
-          cardsCount: cardRows.length,
-          subscriptions: subscriptionRows,
-          cards: cardRows,
-          payments: paymentRows.map((row) => {
-            const mapped = payment(row);
-            return { ...mapped, customerName: mapped.customerName || person.name };
-          }),
-          redemptions: list(redemptions).filter((row) => id(row, 'userId') === customerId).map(redemption),
-        };
+        return { ...person, subscriptions: [], cards: [], payments: [], redemptions: [] };
       }),
     );
   }
@@ -1070,30 +1276,72 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   // ───────────────────────────── payments & redemptions ─────────────────────────────
 
   payments(query: ListQuery): Observable<Page<Payment>> {
-    return this.get<unknown>('/admin/subscriptions/payments', this.merchantParams(query.merchantId)).pipe(
-      map((body) => {
-        const rows = list(body)
-          .filter((row) => matchesScope(row, query, ['paidAt', 'createdAt']))
-          .map(payment)
-          .filter((row) => query['status'] !== 'confirmed' && query['status'] !== 'pending' ? true : row.status === query['status'])
-          .filter((row) => query['operation'] !== 'activation' && query['operation'] !== 'renewal' ? true : row.operation === query['operation']);
-        return clientPage(rows, query, (row) => `${row.reference} ${row.customerName} ${row.cardNumber}`);
-      }),
-    );
+    let params = this.adminListParams(query, 200);
+    if (query.branchId && query.branchId !== 'all') {
+      const branchId = num(query.branchId);
+      if (branchId !== undefined) params = params.set('branchId', branchId);
+    }
+    if (query.from) params = params.set('dateFrom', `${query.from.slice(0, 10)}T00:00:00`);
+    if (query.to) params = params.set('dateTo', `${query.to.slice(0, 10)}T23:59:59`);
+    const planId = query['planId'];
+    if (typeof planId === 'string' && planId && planId !== 'all') {
+      const parsed = num(planId);
+      if (parsed !== undefined) params = params.set('planId', parsed);
+    }
+    const subscriptionId = query['subscriptionId'];
+    if (typeof subscriptionId === 'string' && subscriptionId.trim()) {
+      const parsed = num(subscriptionId);
+      if (parsed !== undefined) params = params.set('subscriptionId', parsed);
+    }
+    const sort = typeof query['sort'] === 'string' ? query['sort'] : '';
+    if (sort === 'paidat' || sort === 'amount' || sort === 'id') {
+      params = params.set('sort', sort);
+      if (query['sortDirection'] === 'asc' || query['sortDirection'] === 'desc') params = params.set('sortDirection', String(query['sortDirection']));
+    }
+    return this.getPage('/admin/subscriptions/payments', params).pipe(map((result) => toPage(result, list(result.body).map(payment), query.page, query.pageSize)));
   }
 
   pendingPayments(query: ListQuery): Observable<Page<Payment>> {
-    let params = this.merchantParams();
-    if (query.search) params = params.set('phone', query.search);
-    return this.get<unknown>('/user-subscriptions/merchant/pending', params).pipe(
-      map((body) => clientPage(list(body).map(pendingSubscription), query, (row) => `${row.reference} ${row.customerName} ${row.plan.ar} ${row.plan.en}`)),
+    let params = this.merchantParams(query.merchantId);
+    if (query.search?.trim()) params = params.set('phone', query.search.trim());
+    const planId = query['planId'];
+    if (typeof planId === 'string' && planId && planId !== 'all') {
+      const parsed = num(planId);
+      if (parsed !== undefined) params = params.set('planId', parsed);
+    }
+    if (query.from) params = params.set('requestedFrom', `${query.from.slice(0, 10)}T00:00:00`);
+    if (query.to) params = params.set('requestedTo', `${query.to.slice(0, 10)}T23:59:59`);
+    const status = subscriptionStatusCode(query['status']);
+    if (status !== undefined) params = params.set('status', String(status));
+    params = params.set('page', query.page || 1).set('pageSize', Math.min(query.pageSize || 12, 100));
+    return this.getPage('/user-subscriptions/merchant/pending', params).pipe(
+      map((result) => toPage(result, list(result.body).map(pendingSubscription), query.page, query.pageSize)),
     );
   }
 
-  /** One status of this merchant's subscriptions. 1 pending, 2 active, 3 expired. */
+  /** One status of this merchant's subscriptions. 1 pending, 2 active, 3 expired. Always paged. */
   merchantSubscriptions(status: number): Observable<SubscriptionRow[]> {
-    const params = this.merchantParams().set('status', String(status));
-    return this.get<unknown>('/user-subscriptions/merchant/pending', params).pipe(map((body) => list(body).map(subscription)));
+    return this.operatorSubscriptions({ page: 1, pageSize: 12, status: status === 2 ? 'active' : status === 3 ? 'expired' : 'pendingPayment' }).pipe(
+      map((page) => page.items),
+    );
+  }
+
+  override operatorSubscriptions(query: ListQuery): Observable<Page<SubscriptionRow>> {
+    let params = this.merchantParams(query.merchantId);
+    if (query.search?.trim()) params = params.set('phone', query.search.trim());
+    const planId = query['planId'];
+    if (typeof planId === 'string' && planId && planId !== 'all') {
+      const parsed = num(planId);
+      if (parsed !== undefined) params = params.set('planId', parsed);
+    }
+    const status = subscriptionStatusCode(query['status']) ?? 1;
+    params = params.set('status', String(status));
+    if (query.from) params = params.set('requestedFrom', `${query.from.slice(0, 10)}T00:00:00`);
+    if (query.to) params = params.set('requestedTo', `${query.to.slice(0, 10)}T23:59:59`);
+    params = params.set('page', query.page || 1).set('pageSize', Math.min(query.pageSize || 12, 100));
+    return this.getPage('/user-subscriptions/merchant/pending', params).pipe(
+      map((result) => toPage(result, list(result.body).map(subscription), query.page, query.pageSize)),
+    );
   }
 
   confirmPayment(paymentId: string, input?: { idempotencyKey?: string; assignment?: string; cardCode?: string; branchId?: string }): Observable<OpResult> {
@@ -1108,15 +1356,29 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   redemptions(query: ListQuery): Observable<Page<Redemption>> {
-    return this.get<unknown>('/admin/subscriptions/redemptions', this.merchantParams(query.merchantId)).pipe(
-      map((body) => {
-        const rows = list(body)
-          .filter((row) => matchesScope(row, query, ['redeemedOn', 'redeemedAt', 'createdAt']))
-          .map(redemption)
-          .filter((row) => query['status'] !== 'completed' && query['status'] !== 'cancelled' ? true : row.status === query['status']);
-        return clientPage(rows, query, (row) => `${row.customerName} ${row.cardNumber} ${row.benefit?.ar ?? ''} ${row.benefit?.en ?? ''}`);
-      }),
-    );
+    let params = this.adminListParams(query, 200);
+    if (query.branchId && query.branchId !== 'all') {
+      const branchId = num(query.branchId);
+      if (branchId !== undefined) params = params.set('branchId', branchId);
+    }
+    if (query.from) params = params.set('dateFrom', `${query.from.slice(0, 10)}T00:00:00`);
+    if (query.to) params = params.set('dateTo', `${query.to.slice(0, 10)}T23:59:59`);
+    const planId = query['planId'];
+    if (typeof planId === 'string' && planId && planId !== 'all') {
+      const parsed = num(planId);
+      if (parsed !== undefined) params = params.set('planId', parsed);
+    }
+    const subscriptionId = query['subscriptionId'];
+    if (typeof subscriptionId === 'string' && subscriptionId.trim()) {
+      const parsed = num(subscriptionId);
+      if (parsed !== undefined) params = params.set('subscriptionId', parsed);
+    }
+    const sort = typeof query['sort'] === 'string' ? query['sort'] : '';
+    if (sort === 'redeemedat' || sort === 'id') {
+      params = params.set('sort', sort);
+      if (query['sortDirection'] === 'asc' || query['sortDirection'] === 'desc') params = params.set('sortDirection', String(query['sortDirection']));
+    }
+    return this.getPage('/admin/subscriptions/redemptions', params).pipe(map((result) => toPage(result, list(result.body).map(redemption), query.page, query.pageSize)));
   }
 
   cancelRedemption(redemptionId: string, reason: string): Observable<OpResult> {
@@ -1127,7 +1389,12 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
 
   cashiers(query: ListQuery): Observable<Page<CashierAccount>> {
     return this.get<unknown>('/cashiers', this.merchantParams(query.merchantId)).pipe(
-      map((body) => clientPage(list(body).map(cashier), query, (row) => `${row.name} ${row.login}`)),
+      map((body) => {
+        let rows = list(body).map(cashier);
+        const wanted = query['status'];
+        if (wanted === 'enabled' || wanted === 'disabled') rows = rows.filter((row) => row.accountStatus === wanted);
+        return clientPage(rows, query, (row) => `${row.name} ${row.login}`);
+      }),
     );
   }
 
@@ -1258,7 +1525,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
       map(({ details, mine, cards, merchant }) => {
         const row = one(details);
         const merchantRow = merchant ? one(merchant) : {};
-        const cardId = id(mine, 'subscriptionCardId');
+        const cardId = id(row, 'cardId') || id(mine, 'subscriptionCardId');
         const ownedCards = cards === undefined ? null : list(cards);
         const linked = ownedCards?.find((item) => (cardId && id(item) === cardId) || id(item, 'userSubscriptionId', 'subscriptionId') === subId) ?? null;
         const base = memberCard(linked ?? {}, mine);
@@ -1289,20 +1556,26 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
           merchant: hasLoc(base.merchant) ? base.merchant : loc(merchantRow, 'businessName', 'name'),
           merchantLogo: logo || null,
           plan: hasLoc(base.plan) ? base.plan : loc(row, 'planName', 'name'),
-          cardNumber: linked ? text(linked, 'cardNumber') : '',
+          cardNumber: linked ? text(linked, 'cardNumber') : cardId ? text(row, 'cardNumber') || text(mine, 'cardNumber') : '',
           qrCode: linked ? customerQr(linked) : null,
-          qrImage: linked ? imageUrl(text(linked, 'qrImageUrl', 'qrImage', 'qrCodeImage', 'qrCodeUrl')) : null,
+          qrImage: linked && customerQrVisible(linked) ? imageUrl(text(linked, 'qrImageUrl', 'qrImage', 'qrCodeImage', 'qrCodeUrl')) : null,
           cardStatus: (linked ? explicitCardStatus(linked) ?? base.cardStatus : stated ?? base.cardStatus) ?? 'unassigned',
-          cardLinked: !!linked || stated !== null,
+          cardLinked: !!linked || !!cardId || stated !== null,
           cardsUnavailable: cards === undefined,
           subscriptionStatus: subscriptionStatusOf(mine),
           startDate: text(row, 'startDate') || text(mine, 'startsAt') || null,
           endDate: text(row, 'endDate') || text(mine, 'endsAt') || null,
-          remainingDays: numberOrNull(row, 'remainingDays'),
+          remainingDays: numberOrNull(row, 'remainingDays') ?? numberOrNull(mine, 'remainingDays'),
           canRenew: flagAt([mine, row], ['canRenew']),
+          recordedPrice: numberOrNull(row, 'recordedPrice') ?? numberOrNull(mine, 'recordedPrice'),
+          recordedDurationDays: numberOrNull(mine, 'recordedDurationDays'),
+          agreementStatus: text(row, 'agreementStatusName') || text(mine, 'agreementStatusName') || null,
+          renewedFromSubscriptionId: id(row, 'renewedFromSubscriptionId') || id(mine, 'renewedFromSubscriptionId') || null,
+          nextSubscriptionId: id(row, 'nextSubscriptionId') || id(mine, 'nextSubscriptionId') || null,
+          renewalUnavailableReason: text(row, 'renewalUnavailableReason') || text(mine, 'renewalUnavailableReason') || null,
           coverUrl: imageUrl(text(mine, 'cardCoverImageUrl')) ,
           accent: /^#[0-9a-f]{3,8}$/i.test(accent) ? accent : null,
-          totalDays: number(row, 'durationDays', 'totalDays') || null,
+          totalDays: numberOrNull(mine, 'recordedDurationDays') ?? numberOrNull(row, 'durationDays', 'totalDays'),
           benefits,
           periods: customerPeriods(row),
           history: Array.isArray(historyRaw) ? list(historyRaw).map(memberUsage) : null,
@@ -1316,6 +1589,95 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
         };
       }),
     );
+  }
+
+  override mySubscriptions(): Observable<MemberCard[]> {
+    return this.get<unknown>('/user-subscriptions/me').pipe(map((body) => list(body).map((row) => memberCard({}, row))));
+  }
+
+  override mySubscriptionDetails(subId: string): Observable<MemberSubscription> {
+    return this.mySubscription(subId);
+  }
+
+  override myRedemptions(query: CustomerHistoryQuery): Observable<Page<CustomerRedemptionHistory>> {
+    return this.getPage('/user-subscriptions/me/redemptions', this.historyParams(query, true)).pipe(
+      map((result) => toPage(result, list(result.body).map(customerRedemptionHistory), query.page, query.pageSize)),
+    );
+  }
+
+  override myPayments(query: CustomerHistoryQuery): Observable<Page<CustomerPaymentHistory>> {
+    return this.getPage('/user-subscriptions/me/payments', this.historyParams(query, false)).pipe(
+      map((result) => toPage(result, list(result.body).map(customerPaymentHistory), query.page, query.pageSize)),
+    );
+  }
+
+  override myPeriods(query: CustomerHistoryQuery): Observable<Page<CustomerPeriodHistory>> {
+    return this.getPage('/user-subscriptions/me/periods', this.historyParams(query, false)).pipe(
+      map((result) => toPage(result, list(result.body).map(customerPeriodHistory), query.page, query.pageSize)),
+    );
+  }
+
+  override categories(query: ListQuery): Observable<Page<SubscriptionCategory>> {
+    let params = this.merchantParams(query.merchantId).set('page', query.page).set('pageSize', Math.min(Math.max(query.pageSize, 1), 100));
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    if (query['isActive'] === 'true' || query['isActive'] === 'false') params = params.set('isActive', query['isActive']);
+    if (typeof query['sortBy'] === 'string' && query['sortBy']) params = params.set('sortBy', query['sortBy']);
+    if (typeof query['sortDir'] === 'string' && query['sortDir']) params = params.set('sortDir', query['sortDir']);
+    return this.getPage('/subscription-categories', params).pipe(
+      map((result) => toPage(result, list(result.body).map(category), query.page, query.pageSize)),
+    );
+  }
+
+  override category(categoryId: string): Observable<SubscriptionCategory> {
+    return this.get<unknown>(`/subscription-categories/${categoryId}`).pipe(map((body) => category(one(body))));
+  }
+
+  override saveCategory(categoryId: string | null, input: SubscriptionCategoryInput): Observable<OpResult> {
+    const merchantId = num(input.merchantId);
+    const body = {
+      ...(merchantId !== undefined ? { merchantId } : this.merchantBody()),
+      nameAr: input.name.ar,
+      nameEn: input.name.en,
+      descriptionAr: input.description.ar || null,
+      descriptionEn: input.description.en || null,
+      sortOrder: input.sortOrder,
+      isActive: input.isActive,
+      ...(input.clearImageUrl ? { clearImageUrl: true } : input.imageUrl !== undefined ? { imageUrl: input.imageUrl } : {}),
+    };
+    const call = categoryId ? this.put(`/subscription-categories/${categoryId}`, body) : this.post('/subscription-categories', body);
+    return call.pipe(map(() => ({})));
+  }
+
+  override setCategoryActive(categoryId: string, active: boolean): Observable<OpResult> {
+    return this.post(`/subscription-categories/${categoryId}/${active ? 'activate' : 'deactivate'}`, {}).pipe(map(() => ({})));
+  }
+
+  override setOfferCategory(offerId: string, categoryId: string | null, clearCategory: boolean): Observable<OpResult> {
+    return this.put(`/subscription-offers/${offerId}/category`, {
+      categoryId: categoryId ? num(categoryId) ?? null : null,
+      clearCategory,
+    }).pipe(map(() => ({})));
+  }
+
+  private historyParams(query: CustomerHistoryQuery, redemptions: boolean): HttpParams {
+    let params = new HttpParams().set('page', query.page).set('pageSize', Math.min(query.pageSize, 100));
+    if (query.merchantId) {
+      const merchantId = num(query.merchantId);
+      if (merchantId !== undefined) params = params.set('merchantId', merchantId);
+    }
+    if (query.cardId) {
+      const cardId = num(query.cardId);
+      if (cardId !== undefined) params = params.set('cardId', cardId);
+    }
+    if (query.subscriptionId) {
+      const subscriptionId = num(query.subscriptionId);
+      if (subscriptionId !== undefined) params = params.set('subscriptionId', subscriptionId);
+    }
+    if (query.dateFrom) params = params.set('dateFrom', query.dateFrom);
+    if (query.dateTo) params = params.set('dateTo', query.dateTo);
+    if (redemptions && query.sourceType) params = params.set('sourceType', query.sourceType);
+    if (redemptions && typeof query.isCancelled === 'boolean') params = params.set('isCancelled', query.isCancelled);
+    return params;
   }
 
   override myRequests(): Observable<MemberCard[]> {
@@ -1355,6 +1717,39 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     );
   }
 
+  override planAssignmentMode(planId: string): Observable<AssignmentMode | null> {
+    return this.get<unknown>(`/subscription-plans/${planId}`).pipe(map((body) => statedAssignmentMode(one(body))));
+  }
+
+  override catalogMerchant(merchantId: string): Observable<CatalogMerchant> {
+    return this.get<unknown>(`/Merchants/${merchantId}`).pipe(
+      map((body) => {
+        const row = one(body);
+        return {
+          id: id(row) || merchantId,
+          name: loc(row, 'businessName', 'name'),
+          category: text(row, 'categoryNameAr', 'categoryName', 'category'),
+          city: text(row, 'cityNameAr', 'cityName'),
+          logoUrl: text(row, 'logoUrl') || null,
+          coverUrl: imageUrl(text(row, 'coverImageUrl')),
+          description: loc(row, 'description'),
+          phone: text(row, 'phone'),
+          branches: list(row['branches']).map((branch) => ({ id: id(branch, 'id', 'branchId'), name: loc(branch, 'branchName', 'name') })),
+        };
+      }),
+    );
+  }
+
+  override catalogPlan(planId: string): Observable<CatalogPlan> {
+    return this.get<unknown>(`/subscription-plans/${planId}`).pipe(switchMap((body) => this.publicPlan(one(body))));
+  }
+
+  override merchantBranches(merchantId: string): Observable<{ id: string; name: { ar: string; en: string } }[]> {
+    return this.get<unknown>(`/Branches/merchant/${merchantId}`).pipe(
+      map((body) => list(body).map((row) => ({ id: id(row, 'id', 'branchId'), name: loc(row, 'branchName', 'name') }))),
+    );
+  }
+
   override catalogPlans(merchantId: string): Observable<CatalogPlan[]> {
     return this.get<unknown>(`/subscription-plans/merchant/${merchantId}`).pipe(
       switchMap((body) => {
@@ -1391,16 +1786,16 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   private publicPlan(row: Rec): Observable<CatalogPlan> {
-    const offers = catalogOffers(row);
-    if (hasBenefits(row)) return of({ ...plan(row), offers });
+    const mapped = asCatalogPlan(plan(row));
+    if (hasBenefits(row) && Array.isArray(row['offers'])) return of(mapped);
     const planId = id(row);
-    if (!planId) return of({ ...plan(row), offers });
+    if (!planId) return of(mapped);
     return this.get<unknown>(`/subscription-plans/${planId}`).pipe(
       map((body) => {
-        const detail = one(body);
-        return { ...plan(detail), offers: catalogOffers(detail).length ? catalogOffers(detail) : offers };
+        const detail = asCatalogPlan(plan(one(body)));
+        return { ...detail, offers: detail.offers.length ? detail.offers : mapped.offers };
       }),
-      catchError(() => of({ ...plan(row), offers })),
+      catchError(() => of(mapped)),
     );
   }
 
@@ -1408,7 +1803,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
 
   /** Reads the published report routes. Types with no route stay unavailable. */
   report(type: ReportType, query: ListQuery): Observable<ReportResult> {
-    const kind: ReportType = type === 'sales' || type === 'revenue' ? 'payments' : type === 'renewals' ? 'branchPerformance' : type;
+    const kind: ReportType = type === 'sales' || type === 'revenue' ? 'payments' : type === 'renewals' || type === 'branchPerformance' || type === 'cashierPerformance' ? 'operations' : type;
     if (kind === 'cardInventory') {
       return this.inventory(query).pipe(map((rows) => inventoryReport(rows)));
     }
@@ -1425,11 +1820,20 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     if (kind === 'benefitUsage') {
       return this.get<unknown>('/admin/reports/benefit-usage', params).pipe(map((body) => benefitUsageReport(one(body))));
     }
+    if (kind === 'sharedUsage') {
+      return this.get<unknown>('/admin/reports/benefit-usage', params).pipe(map((body) => sharedUsageReport(one(body))));
+    }
+    if (kind === 'offerVersionUsage') {
+      return this.get<unknown>('/admin/reports/offer-version-usage', params).pipe(map((body) => offerVersionUsageReport(one(body))));
+    }
     if (kind === 'cardAllocation') {
       return this.get<unknown>('/admin/reports/cards', params).pipe(map((body) => cardAllocationReport(one(body))));
     }
-    if (kind === 'branchPerformance' || kind === 'cashierPerformance') {
-      return this.get<unknown>('/admin/reports/operations', params).pipe(map((body) => operationsReport(one(body), kind)));
+    if (kind === 'operations') {
+      return this.get<unknown>('/admin/reports/operations', params).pipe(map((body) => operationsReport(one(body))));
+    }
+    if (kind === 'integrations') {
+      return this.get<unknown>('/admin/reports/integrations', params).pipe(map((body) => integrationsReport(one(body))));
     }
     return throwError(() => new ApiError('UNKNOWN', 'التقرير ده لسه مش موجود في عقد الـ API.', 404));
   }
@@ -1442,7 +1846,7 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
       to: query.to,
     }).set('Page', query.page).set('PageSize', query.pageSize);
     const customerId = query['customerId'];
-    if (typeof customerId === 'string' && customerId.trim()) {
+    if (typeof customerId === 'string' && customerId.trim() && customerId !== 'all') {
       params = params.set('CustomerId', customerId.trim());
     }
     return forkJoin({
@@ -1475,30 +1879,12 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     return merchantId === undefined ? {} : { merchantId };
   }
 
-  /**
-   * The cashier operations endpoint accepts one operation type. Redemption is stored as two types,
-   * so that filter is applied after reading every page. The manager endpoint has no type parameter,
-   * so any selected type is applied the same way and is not sent as a query value.
-   */
-  private operationPage(path: string, query: ListQuery, serverFiltersType: boolean): Observable<Page<CashierTransaction>> {
-    const type = query['type'];
-    const selected = typeof type === 'string' ? type : '';
-    const serverCanFilter = serverFiltersType && selected !== 'redemption';
-    if (!selected || selected === 'all' || serverCanFilter) {
-      const sent = serverCanFilter ? query : { ...query, type: 'all' };
-      return this.get<unknown>(path, this.operationParams(sent)).pipe(map((body) => page(body, transaction)));
-    }
-    const size = 50;
-    const load = (pageNo: number, carried: CashierTransaction[]): Observable<CashierTransaction[]> =>
-      this.get<unknown>(path, this.operationParams({ ...query, type: 'all', page: pageNo, pageSize: size })).pipe(
-        switchMap((body) => {
-          const result = page(body, transaction);
-          const next = carried.concat(result.items.filter((item) => item.type === selected));
-          if (!result.items.length || pageNo * size >= result.total) return of(next);
-          return load(pageNo + 1, next);
-        }),
-      );
-    return load(1, []).pipe(map((items) => clientPage(items, query, (row) => `${row.customerName} ${row.cardNumber} ${row.reference}`)));
+  /** Both cashier operation lists accept operationTypes, including both redemption kinds. */
+  private operationPage(path: string, query: ListQuery, _serverFiltersType: boolean): Observable<Page<CashierTransaction>> {
+    let params = this.operationParams({ ...query, type: undefined });
+    const types = operationTypesParam(query['type']);
+    if (types) params = params.set('operationTypes', types);
+    return this.getPage(path, params).pipe(map((result) => toPage(result, list(result.body).map(transaction), query.page, query.pageSize)));
   }
 
   private merchantNames(): Observable<Map<string, Loc>> {
@@ -1563,37 +1949,51 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     return params;
   }
 
-  /** Report filters use the names published on `GET /api/admin/reports/*`. */
+  /** Report filters use the names published on `GET /api/admin/reports/*`. Unsupported keys are omitted. */
   private reportQuery(query: ListQuery, type: ReportType): HttpParams {
-    let params = this.reportParams({
-      merchantId: query.merchantId,
-      branchId: query.branchId,
-      from: query.from,
-      to: query.to,
-    }).set('Page', query.page).set('PageSize', query.pageSize);
-    const planId = typeof query['planId'] === 'string' ? query['planId'] : '';
-    if (planId && planId !== 'all') {
-      const parsed = num(planId);
-      if (parsed !== undefined) params = params.set('SubscriptionPlanId', parsed);
+    const allow = REPORT_FILTERS[type] ?? {};
+    let params = new HttpParams();
+    if (this.auth.isAdmin && query.merchantId && query.merchantId !== 'all') {
+      const merchantId = num(query.merchantId);
+      if (merchantId !== undefined) params = params.set('MerchantId', merchantId);
     }
-    const status = query['subscriptionStatus'];
-    if ((type === 'subscriptions' || type === 'benefitUsage' || type === 'redemptions') && typeof status === 'string' && status) {
-      params = params.set('SubscriptionStatus', status);
+    if (allow.branch && query.branchId && query.branchId !== 'all') {
+      const branchId = num(query.branchId);
+      if (branchId !== undefined) params = params.set('BranchId', branchId);
     }
-    const benefitType = query['benefitType'];
-    if ((type === 'benefitUsage' || type === 'redemptions') && typeof benefitType === 'string' && benefitType) {
-      params = params.set('BenefitType', benefitType);
+    if (allow.dates) {
+      if (query.from) params = params.set('DateFrom', `${query.from}T00:00:00`);
+      if (query.to) params = params.set('DateTo', `${query.to}T23:59:59`);
     }
-    if (type === 'redemptions' && (query['cancelled'] === 'true' || query['cancelled'] === 'false')) {
+    if (allow.paging) {
+      params = params.set('Page', query.page).set('PageSize', query.pageSize);
+    }
+    if (allow.plan) params = setPositive(params, 'SubscriptionPlanId', query['planId']);
+    if (allow.cashier) params = setPositive(params, 'CashierId', query['cashierId']);
+    if (allow.batch) params = setPositive(params, 'BatchId', query['batchId']);
+    if (allow.cardStatus) params = setPositive(params, 'CardStatus', query['cardStatus']);
+    if (allow.status) params = setPositive(params, 'SubscriptionStatus', query['subscriptionStatus']);
+    if (allow.benefitType) params = setPositive(params, 'BenefitType', query['benefitType']);
+    if (allow.usageLimitType) params = setPositive(params, 'UsageLimitType', query['usageLimitType']);
+    if (allow.offer) params = setPositive(params, 'OfferId', query['offerId']);
+    if (allow.offerVersion) params = setPositive(params, 'OfferVersionId', query['offerVersionId']);
+    if (allow.sourcePlanBenefit) params = setPositive(params, 'SourcePlanBenefitId', query['sourcePlanBenefitId']);
+    if (allow.periodBenefit) params = setPositive(params, 'PeriodBenefitId', query['periodBenefitId']);
+    if (allow.category) params = setPositive(params, 'CategoryId', query['categoryId']);
+    if (allow.expiring) params = setPositive(params, 'ExpiringWithinDays', query['expiringWithinDays']);
+    if (allow.cancelled && (query['cancelled'] === 'true' || query['cancelled'] === 'false')) {
       params = params.set('IsCancelled', String(query['cancelled']));
     }
+    if (allow.sourceType && typeof query['sourceType'] === 'string' && query['sourceType'] && query['sourceType'] !== 'all') {
+      params = params.set('SourceType', query['sourceType']);
+    }
     const customerId = query['customerId'];
-    if (type === 'subscriptions' && typeof customerId === 'string' && customerId.trim()) {
+    if (allow.customer && typeof customerId === 'string' && customerId.trim()) {
       params = params.set('CustomerId', customerId.trim());
     }
     const sort = typeof query['sort'] === 'string' ? query['sort'] : '';
     const allowed = REPORT_SORTS[type];
-    if (sort && allowed?.includes(sort)) {
+    if (allow.paging && sort && allowed?.includes(sort)) {
       params = params.set('Sort', sort);
       if (query['sortDirection'] === 'asc' || query['sortDirection'] === 'desc') {
         params = params.set('SortDirection', query['sortDirection']);
@@ -1614,6 +2014,14 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     }
     if (scope.from) params = params.set('DateFrom', `${scope.from}T00:00:00`);
     if (scope.to) params = params.set('DateTo', `${scope.to}T23:59:59`);
+    return params;
+  }
+
+  private adminListParams(query: ListQuery, maxPageSize: number): HttpParams {
+    let params = this.merchantParams(query.merchantId);
+    params = params.set('page', query.page).set('pageSize', Math.min(query.pageSize, maxPageSize));
+    const customerId = query['customerId'];
+    if (typeof customerId === 'string' && customerId.trim()) params = params.set('customerId', customerId.trim());
     return params;
   }
 
@@ -1641,9 +2049,32 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     if (query.from) params = params.set('from', query.from);
     if (query.to) params = params.set('to', query.to);
     if (query.branchId && query.branchId !== 'all') params = params.set('branchId', query.branchId);
-    const operationType = operationTypeParam(query['type']);
-    if (operationType) params = params.set('operationType', operationType);
     return params;
+  }
+
+  private getPage(path: string, params?: HttpParams): Observable<ListResponse> {
+    return this.http.get(`${environment.apiUrl}${path}`, { params, observe: 'response' }).pipe(
+      map((response) => ({
+        body: response.body,
+        total: headerInt(response.headers, 'X-Total-Count'),
+        page: headerInt(response.headers, 'X-Page'),
+        pageSize: headerInt(response.headers, 'X-Page-Size'),
+      })),
+      catchError((error) => throwError(() => asError(error))),
+    );
+  }
+
+  private collectAll<T>(path: string, params: HttpParams, mapRow: (row: Rec) => T, pageSize: number): Observable<T[]> {
+    const load = (pageNo: number, carried: T[]): Observable<T[]> =>
+      this.getPage(path, params.set('page', pageNo).set('pageSize', pageSize)).pipe(
+        switchMap((result) => {
+          const page = toPage(result, list(result.body).map(mapRow), pageNo, pageSize);
+          const next = carried.concat(page.items);
+          if (!page.items.length || next.length >= page.total) return of(next);
+          return load(pageNo + 1, next);
+        }),
+      );
+    return load(1, []);
   }
 
   private exportFile(path: string, format: string, fallbackName: string): Observable<BatchExport> {
@@ -1772,32 +2203,32 @@ function reportItems(body: unknown): Rec[] {
   return [];
 }
 
-function reportPage(body: unknown, key = 'rows'): { items: Rec[]; total: number; page: number; pageSize: number } {
+function reportPage(body: unknown, key = 'rows'): { items: Rec[]; total: number | null; page: number; pageSize: number | null } {
   const row = obj(body);
   const nested = row ? obj(row[key]) : null;
-  if (!nested) return { items: [], total: 0, page: 1, pageSize: 0 };
+  if (!nested) return { items: [], total: null, page: 1, pageSize: null };
   const items = list(nested);
-  const total = numberOrNull(nested, 'total', 'totalCount');
   return {
     items,
-    total: total ?? items.length,
-    page: number(nested, 'page') || 1,
-    pageSize: number(nested, 'pageSize') || items.length,
+    total: numberOrNull(nested, 'total', 'totalCount'),
+    page: numberOrNull(nested, 'page') ?? 1,
+    pageSize: numberOrNull(nested, 'pageSize'),
   };
 }
 
-function groupOps(body: Rec, key: string, directory: NameDirectory): { name: string; activations: number; renewals: number; redemptions: number }[] {
+function groupOps(body: Rec, key: string, directory: NameDirectory): { name: string; activations: number | null; renewals: number | null; redemptions: number | null }[] {
   const rows = Array.isArray(body[key]) ? (body[key] as unknown[]) : [];
   return rows.map((item) => {
     const row = obj(item) ?? {};
+    const branchName = text(row, 'branchNameAr') || text(row, 'branchNameEn') || directory.branches.get(id(row, 'branchId')) || '';
     const label = key === 'byCashier'
       ? namedPerson(text(row, 'cashierName', 'fullName'), directory.people, text(row, 'cashierUserId'))
-      : directory.branches.get(id(row, 'branchId')) || (row['unspecifiedBranch'] === true ? '—' : '—');
+      : row['unspecifiedBranch'] === true ? '—' : branchName || '—';
     return {
       name: label,
-      activations: number(row, 'cardActivations', 'newSubscriptions'),
-      renewals: number(row, 'renewals'),
-      redemptions: number(row, 'redemptions'),
+      activations: numberOrNull(row, 'cardActivations'),
+      renewals: numberOrNull(row, 'renewals'),
+      redemptions: numberOrNull(row, 'redemptions'),
     };
   });
 }
@@ -1842,7 +2273,7 @@ function namedLoc(ar: string, en: string, branches: Map<string, string>, branchI
 }
 
 /** One bar per period-benefit or offer id. Rows that share a name stay separate. */
-function usageBars(body: unknown, branches: Map<string, string>): { name: Loc; type: null; count: number }[] {
+function usageBars(body: unknown, branches: Map<string, string>): { name: Loc; type: null; count: number | null }[] {
   const benefits = reportPage(body, 'rows').items;
   const offers = reportPage(body, 'offerRows').items;
   const benefitNames = benefits.map((row) => text(row, 'nameAr') || text(row, 'nameEn'));
@@ -1852,13 +2283,13 @@ function usageBars(body: unknown, branches: Map<string, string>): { name: Loc; t
     const key = text(row, 'nameAr') || text(row, 'nameEn');
     const mark = [id(row, 'periodBenefitId') ? `#${id(row, 'periodBenefitId')}` : '', branches.get(id(row, 'branchId')) ?? ''].filter(Boolean).join(' · ');
     const label = repeated.has(key) && mark ? { ar: `${name.ar || name.en} · ${mark}`, en: `${name.en || name.ar} · ${mark}` } : name;
-    return { name: label, type: null, count: number(row, 'activeRedemptions') };
+    return { name: label, type: null, count: numberOrNull(row, 'activeRedemptions') };
   });
   const offerBars = offers.map((row) => {
     const name = loc(row, 'name');
     const mark = id(row, 'offerId') ? `#${id(row, 'offerId')}` : '';
     const label = mark ? { ar: `${name.ar || name.en} · ${mark}`, en: `${name.en || name.ar} · ${mark}` } : name;
-    return { name: label, type: null, count: number(row, 'activeRedemptions') };
+    return { name: label, type: null, count: numberOrNull(row, 'activeRedemptions') };
   });
   return [...benefitBars, ...offerBars];
 }
@@ -1908,8 +2339,8 @@ function list(body: unknown): Rec[] {
 function page<T>(body: unknown, mapRow: (row: Rec) => T): Page<T> {
   const row = obj(body);
   const items = list(body).map(mapRow);
-  const total = row ? number(row, 'totalCount', 'total', 'count') : 0;
-  return { items, total: total || items.length };
+  const total = row ? numberOrNull(row, 'totalCount', 'total', 'count') : null;
+  return { items, total: total ?? items.length };
 }
 
 function matchesScope(row: Rec, query: ListQuery, dateKeys: string[]): boolean {
@@ -2077,7 +2508,7 @@ function customerPeriods(row: Rec): PaidPeriod[] {
     kind: current && item === current ? 'current' : 'future',
     startDate: text(item, 'startDate'),
     endDate: text(item, 'endDate'),
-    amount: number(item, 'paidPrice', 'amount'),
+    amount: numberOrNull(item, 'paidPrice', 'recordedPrice', 'amount'),
   }));
 }
 
@@ -2135,34 +2566,88 @@ function reportColumn(key: string, ar: string, en: string, kind: ReportResult['c
   return { key, label: { ar, en }, kind };
 }
 
+function setPositive(params: HttpParams, key: string, value: unknown): HttpParams {
+  if (typeof value !== 'string' || !value || value === 'all') return params;
+  const parsed = num(value);
+  return parsed === undefined ? params : params.set(key, parsed);
+}
+
+function shown(value: number | null): number | string {
+  return value === null ? '—' : value;
+}
+
+function pairLoc(ar: string, en: string): Loc | string {
+  if (!ar && !en) return '';
+  return { ar: ar || en, en: en || ar };
+}
+
+function sourceLoc(value: string): Loc {
+  const labels: Record<string, Loc> = {
+    Guaranteed: { ar: 'ميزة مضمونة', en: 'Guaranteed benefit' },
+    DynamicOffer: { ar: 'عرض ديناميكي', en: 'Dynamic offer' },
+    Legacy: { ar: 'سجل قديم غير منسوب', en: 'Legacy unassigned record' },
+  };
+  if (!value) return { ar: '—', en: '—' };
+  return labels[value] ?? { ar: value, en: value };
+}
+
+function yesNo(value: unknown): Loc {
+  if (value === true) return { ar: 'نعم', en: 'Yes' };
+  if (value === false) return { ar: 'لا', en: 'No' };
+  return { ar: '—', en: '—' };
+}
+
+function pageMeta(paged: { page: number; pageSize: number | null; total: number | null }): Pick<ReportResult, 'page' | 'pageSize' | 'total'> {
+  return {
+    page: paged.page,
+    pageSize: paged.pageSize ?? undefined,
+    total: paged.total,
+  };
+}
+
 function recordedPaymentsReport(row: Rec): ReportResult {
   const paged = reportPage(row);
   return {
+    noteKey: 'reports.note.payments',
     note: text(row, 'amountSource') || undefined,
     columns: [
-      reportColumn('at', 'تاريخ التسجيل', 'Recorded at', 'date'),
-      reportColumn('customer', 'العميل', 'Customer', 'text'),
+      reportColumn('paymentId', 'رقم الدفعة', 'Payment id', 'text'),
+      reportColumn('at', 'تاريخ الدفع', 'Payment date', 'date'),
+      reportColumn('operation', 'نوع العملية', 'Operation type', 'text'),
       reportColumn('kind', 'نوع الدفعة', 'Payment kind', 'loc'),
-      reportColumn('branch', 'الفرع', 'Branch', 'text'),
+      reportColumn('customer', 'العميل', 'Customer', 'text'),
+      reportColumn('merchant', 'التاجر', 'Merchant', 'loc'),
+      reportColumn('plan', 'اسم الباقة التاريخي', 'Historical plan name', 'loc'),
+      reportColumn('currentPlan', 'اسم الباقة الحالي', 'Current plan name', 'loc'),
+      reportColumn('branch', 'الفرع', 'Branch', 'loc'),
       reportColumn('by', 'سجّلها', 'Recorded by', 'text'),
+      reportColumn('card', 'مرجع الكارت التاريخي', 'Historical card reference', 'text'),
       reportColumn('amount', 'المبلغ المسجل', 'Recorded amount', 'money'),
+      reportColumn('status', 'حالة الدفع', 'Payment status', 'text'),
     ],
     rows: paged.items.map((item) => ({
+      paymentId: id(item, 'paymentId'),
       at: text(item, 'paidAt', 'paidOn'),
-      customer: text(item, 'customerName', 'customerId'),
+      operation: text(item, 'operationType'),
       kind: paymentKindLabel(text(item, 'kind')),
-      branch: text(item, 'branchNameAr') || id(item, 'branchId'),
+      customer: text(item, 'customerName') || text(item, 'customerId'),
+      merchant: pairLoc(text(item, 'merchantNameAr'), text(item, 'merchantNameEn')),
+      merchantId: id(item, 'merchantId'),
+      plan: pairLoc(text(item, 'planNameAr'), text(item, 'planNameEn')),
+      currentPlan: pairLoc(text(item, 'currentPlanNameAr'), text(item, 'currentPlanNameEn')),
+      planId: id(item, 'planId'),
+      branch: pairLoc(text(item, 'branchNameAr'), text(item, 'branchNameEn')),
       branchId: id(item, 'branchId'),
-      by: text(item, 'recordedByName', 'recordedByUserId'),
-      amount: number(item, 'paidAmount'),
+      by: text(item, 'recordedByName'),
+      card: text(item, 'cardNumber'),
+      amount: numberOrNull(item, 'paidAmount'),
+      status: text(item, 'paymentStatus'),
     })),
     summary: [
-      { label: { ar: 'المبلغ المسجل', en: 'Recorded amount' }, value: number(row, 'totalRecordedAmount'), kind: 'money' },
-      { label: { ar: 'عدد الدفعات المسجلة', en: 'Recorded payments' }, value: number(row, 'paymentCount'), kind: 'number' },
+      { label: { ar: 'المبلغ المسجل', en: 'Recorded amount' }, value: shown(numberOrNull(row, 'totalRecordedAmount')), kind: 'money' },
+      { label: { ar: 'عدد الدفعات المسجلة', en: 'Recorded payments' }, value: shown(numberOrNull(row, 'paymentCount')), kind: 'number' },
     ],
-    page: paged.page,
-    pageSize: paged.pageSize,
-    total: paged.total,
+    ...pageMeta(paged),
   };
 }
 
@@ -2175,45 +2660,66 @@ function subscriptionsReport(row: Rec): ReportResult {
   const expiringRows = reportPage(expiring, 'rows');
   const rate = numberOrNull(renewal, 'rate');
   const summary: ReportResult['summary'] = [
-    { label: { ar: 'فترات نشطة', en: 'Active periods' }, value: number(current, 'activePeriods'), kind: 'number' },
-    { label: { ar: 'طلبات بانتظار الدفع', en: 'Pending payment requests' }, value: number(current, 'pendingPeriods'), kind: 'number' },
-    { label: { ar: 'فترات منتهية', en: 'Expired periods' }, value: number(current, 'expiredPeriods'), kind: 'number' },
-    { label: { ar: 'فترات ملغاة', en: 'Cancelled periods' }, value: number(current, 'cancelledPeriods'), kind: 'number' },
-    { label: { ar: 'اتفاقات موقوفة', en: 'Suspended agreements' }, value: number(current, 'suspendedAgreements'), kind: 'number' },
-    { label: { ar: 'مشتركون فريدون', en: 'Unique subscribers' }, value: number(current, 'totalUniqueSubscribers'), kind: 'number' },
-    { label: { ar: 'اشتراكات جديدة في الفترة', en: 'New subscriptions in period' }, value: number(activity, 'newSubscriptions'), kind: 'number' },
-    { label: { ar: 'تجديدات في الفترة', en: 'Renewals in period' }, value: number(activity, 'renewals'), kind: 'number' },
+    { label: { ar: 'فترات نشطة', en: 'Active periods' }, value: shown(numberOrNull(current, 'activePeriods')), kind: 'number' },
+    { label: { ar: 'طلبات بانتظار الدفع', en: 'Pending payment requests' }, value: shown(numberOrNull(current, 'pendingPeriods')), kind: 'number' },
+    { label: { ar: 'فترات منتهية', en: 'Expired periods' }, value: shown(numberOrNull(current, 'expiredPeriods')), kind: 'number' },
+    { label: { ar: 'فترات ملغاة', en: 'Cancelled periods' }, value: shown(numberOrNull(current, 'cancelledPeriods')), kind: 'number' },
+    { label: { ar: 'اتفاقات موقوفة', en: 'Suspended agreements' }, value: shown(numberOrNull(current, 'suspendedAgreements')), kind: 'number' },
+    { label: { ar: 'اتفاقات منتهية', en: 'Terminated agreements' }, value: shown(numberOrNull(current, 'terminatedAgreements')), kind: 'number' },
+    { label: { ar: 'مشتركون فريدون', en: 'Unique subscribers' }, value: shown(numberOrNull(current, 'totalUniqueSubscribers')), kind: 'number' },
+    { label: { ar: 'اشتراكات جديدة في الفترة', en: 'New subscriptions in period' }, value: shown(numberOrNull(activity, 'newSubscriptions')), kind: 'number' },
+    { label: { ar: 'تجديدات في الفترة', en: 'Renewals in period' }, value: shown(numberOrNull(activity, 'renewals')), kind: 'number' },
   ];
   if (rate !== null) {
     summary.push({ label: { ar: 'معدل التجديد', en: 'Renewal rate' }, value: rate, kind: 'number' });
   }
   summary.push(
-    { label: { ar: 'فترات مؤهلة للتجديد', en: 'Eligible periods' }, value: number(renewal, 'totalEligiblePeriods'), kind: 'number' },
-    { label: { ar: 'فترات جددت', en: 'Renewed eligible periods' }, value: number(renewal, 'renewedEligiblePeriods'), kind: 'number' },
-    { label: { ar: 'فترات تنتهي قريبًا', en: 'Periods ending soon' }, value: number(expiring, 'periods'), kind: 'number' },
-    { label: { ar: 'عملاء تنتهي فتراتهم', en: 'Customers ending soon' }, value: number(expiring, 'customers'), kind: 'number' },
+    { label: { ar: 'فترات مؤهلة للتجديد', en: 'Eligible periods' }, value: shown(numberOrNull(renewal, 'totalEligiblePeriods')), kind: 'number' },
+    { label: { ar: 'فترات جددت', en: 'Renewed eligible periods' }, value: shown(numberOrNull(renewal, 'renewedEligiblePeriods')), kind: 'number' },
+    { label: { ar: 'فترات تنتهي قريبًا', en: 'Periods ending soon' }, value: shown(numberOrNull(expiring, 'periods')), kind: 'number' },
+    { label: { ar: 'عملاء تنتهي فتراتهم', en: 'Customers ending soon' }, value: shown(numberOrNull(expiring, 'customers')), kind: 'number' },
   );
   const notes = [text(obj(row['dates']) ?? {}, 'appliesTo'), text(renewal, 'policy')].filter((item) => item);
   return {
+    noteKey: 'reports.note.subscriptions',
     note: notes.join(' ') || undefined,
     columns: [
       reportColumn('id', 'الفترة', 'Period', 'text'),
+      reportColumn('merchantId', 'التاجر', 'Merchant', 'text'),
       reportColumn('customer', 'العميل', 'Customer', 'text'),
-      reportColumn('plan', 'الباقة', 'Plan', 'text'),
-      reportColumn('stored', 'حالة الاشتراك المخزنة', 'Stored subscription status', 'loc'),
-      reportColumn('effective', 'الحالة الفعلية للاشتراك', 'Effective subscription state', 'loc'),
+      reportColumn('planId', 'الباقة', 'Plan', 'text'),
+      reportColumn('historicalPlan', 'اسم الباقة التاريخي', 'Historical plan name', 'text'),
+      reportColumn('currentPlan', 'اسم الباقة الحالي', 'Current plan name', 'text'),
+      reportColumn('stored', 'حالة الاشتراك', 'Subscription status', 'loc'),
+      reportColumn('effective', 'الحالة الفعلية', 'Effective state', 'loc'),
+      reportColumn('agreement', 'حالة الاتفاق', 'Agreement status', 'text'),
+      reportColumn('recordedPrice', 'السعر المسجل', 'Recorded price', 'money'),
+      reportColumn('recordedDuration', 'المدة المسجلة', 'Recorded duration', 'text'),
       reportColumn('starts', 'البداية', 'Starts', 'date'),
       reportColumn('ends', 'النهاية', 'Ends', 'date'),
+      reportColumn('card', 'مرجع الكارت التاريخي', 'Historical card reference', 'text'),
+      reportColumn('payments', 'المدفوعات المسجلة', 'Recorded payments', 'money'),
+      reportColumn('renewedFrom', 'مجددة من', 'Renewed from', 'text'),
+      reportColumn('next', 'الفترة التالية', 'Next period', 'text'),
     ],
     rows: paged.items.map((item) => ({
       id: id(item, 'subscriptionId'),
-      customer: text(item, 'customerName', 'userId'),
-      plan: text(item, 'planNameAr') || id(item, 'subscriptionPlanId'),
+      merchantId: id(item, 'merchantId'),
+      customer: text(item, 'userId'),
       planId: id(item, 'subscriptionPlanId'),
+      historicalPlan: '',
+      currentPlan: '',
       stored: statusLoc(text(item, 'storedStatus')),
       effective: statusLoc(text(item, 'effectiveState')),
+      agreement: '',
+      recordedPrice: null,
+      recordedDuration: '',
       starts: text(item, 'startsAt'),
       ends: text(item, 'endsAt'),
+      card: '',
+      payments: null,
+      renewedFrom: id(item, 'renewedFromSubscriptionId'),
+      next: id(item, 'nextSubscriptionId'),
     })),
     summary,
     sections: expiringRows.items.length
@@ -2223,69 +2729,80 @@ function subscriptionsReport(row: Rec): ReportResult {
             columns: [
               reportColumn('id', 'الفترة', 'Period', 'text'),
               reportColumn('customer', 'العميل', 'Customer', 'text'),
-              reportColumn('plan', 'الباقة', 'Plan', 'text'),
+              reportColumn('planId', 'الباقة', 'Plan', 'text'),
               reportColumn('ends', 'النهاية', 'Ends', 'date'),
             ],
             rows: expiringRows.items.map((item) => ({
               id: id(item, 'subscriptionId'),
               customer: text(item, 'userId', 'customerId'),
-              plan: text(item, 'planNameAr') || id(item, 'subscriptionPlanId'),
               planId: id(item, 'subscriptionPlanId'),
               ends: text(item, 'endsAt'),
             })),
           },
         ]
       : undefined,
-    page: paged.page,
-    pageSize: paged.pageSize,
-    total: paged.total,
+    ...pageMeta(paged),
   };
 }
 
 function redemptionHistoryReport(row: Rec): ReportResult {
   const paged = reportPage(row);
   return {
+    noteKey: 'reports.note.redemptions',
     note: text(row, 'legacyNote') || undefined,
     columns: [
-      reportColumn('at', 'التاريخ', 'Date', 'date'),
+      reportColumn('redemptionId', 'رقم الاستفادة', 'Redemption id', 'text'),
+      reportColumn('at', 'تاريخ الاستفادة', 'Redemption date', 'date'),
       reportColumn('customer', 'العميل', 'Customer', 'text'),
-      reportColumn('plan', 'الباقة', 'Plan', 'text'),
-      reportColumn('benefit', 'الميزة المضمونة', 'Guaranteed benefit', 'loc'),
-      reportColumn('offer', 'العرض الديناميكي', 'Dynamic offer', 'text'),
+      reportColumn('merchant', 'التاجر', 'Merchant', 'loc'),
+      reportColumn('historicalPlan', 'اسم الباقة التاريخي', 'Historical plan name', 'loc'),
+      reportColumn('currentPlan', 'اسم الباقة الحالي', 'Current plan name', 'loc'),
+      reportColumn('benefit', 'الاسم التاريخي للميزة أو العرض', 'Historical benefit or offer name', 'loc'),
+      reportColumn('source', 'نوع المصدر', 'Source type', 'loc'),
+      reportColumn('version', 'نسخة العرض', 'Offer version', 'text'),
+      reportColumn('category', 'التصنيف', 'Category', 'loc'),
       reportColumn('qty', 'الكمية', 'Quantity', 'number'),
-      reportColumn('branch', 'الفرع', 'Branch', 'text'),
-      reportColumn('by', 'نفّذها', 'Performed by', 'text'),
+      reportColumn('branch', 'الفرع', 'Branch', 'loc'),
+      reportColumn('by', 'نفّذها', 'Redeemed by', 'text'),
+      reportColumn('card', 'مرجع الكارت التاريخي', 'Historical card reference', 'text'),
       reportColumn('cancelled', 'الإلغاء', 'Cancellation', 'loc'),
+      reportColumn('cancelledAt', 'وقت الإلغاء', 'Cancelled at', 'date'),
+      reportColumn('cancelledBy', 'ألغاها', 'Cancelled by', 'text'),
       reportColumn('reason', 'سبب الإلغاء', 'Cancellation reason', 'text'),
+      reportColumn('legacy', 'سجل قديم', 'Legacy record', 'loc'),
     ],
     rows: paged.items.map((item) => {
-      const legacy = item['legacyUnassigned'] === true;
-      const benefitAr = text(item, 'benefitNameAr');
-      const benefitEn = text(item, 'benefitNameEn');
-      const benefit: Loc = benefitAr || benefitEn
-        ? { ar: benefitAr || benefitEn, en: benefitEn || benefitAr }
-        : legacy
-          ? { ar: 'استفادة قديمة غير منسوبة', en: 'Legacy redemption with no benefit' }
-          : { ar: '—', en: '—' };
+      const legacy = item['legacyUnassigned'] === true || text(item, 'sourceType') === 'Legacy';
+      const historical = pairLoc(text(item, 'benefitNameAr', 'offerNameAr'), text(item, 'benefitNameEn', 'offerNameEn'));
+      const benefit = historical || (legacy ? { ar: 'استفادة قديمة غير منسوبة', en: 'Legacy redemption with no benefit' } : '');
+      const versionNumber = numberOrNull(item, 'versionNumber');
+      const versionId = id(item, 'offerVersionId');
       return {
+        redemptionId: id(item, 'redemptionId'),
         at: text(item, 'redeemedAt', 'redeemedOn'),
-        customer: text(item, 'customerName', 'customerId'),
-        plan: text(item, 'planNameAr', 'planNameEn') || id(item, 'subscriptionPlanId'),
+        customer: text(item, 'customerName') || text(item, 'customerId'),
+        merchant: pairLoc(text(item, 'merchantNameAr'), text(item, 'merchantNameEn')),
+        historicalPlan: pairLoc(text(item, 'planNameAr'), text(item, 'planNameEn')),
+        currentPlan: pairLoc(text(item, 'currentPlanNameAr'), text(item, 'currentPlanNameEn')),
         planId: id(item, 'subscriptionPlanId'),
         benefit,
-        offer: text(item, 'offerNameAr'),
-        qty: number(item, 'quantity'),
-        branch: text(item, 'branchNameAr') || id(item, 'branchId'),
+        source: sourceLoc(text(item, 'sourceType') || (legacy ? 'Legacy' : '')),
+        version: versionNumber !== null ? String(versionNumber) : versionId,
+        category: pairLoc(text(item, 'categoryNameAr'), text(item, 'categoryNameEn')),
+        qty: numberOrNull(item, 'quantity'),
+        branch: pairLoc(text(item, 'branchNameAr'), text(item, 'branchNameEn')),
         branchId: id(item, 'branchId'),
-        by: text(item, 'performedByName', 'performedByUserId'),
+        by: text(item, 'performedByName', 'cashierName'),
+        card: text(item, 'cardNumber'),
         cancelled: cancelledLoc(item['isCancelled']),
+        cancelledAt: text(item, 'cancelledAt'),
+        cancelledBy: text(item, 'cancelledByName'),
         reason: text(item, 'cancellationReason'),
+        legacy: yesNo(legacy),
       };
     }),
-    summary: [{ label: { ar: 'سجلات الاستبدال', en: 'Redemption records' }, value: paged.total, kind: 'number' }],
-    page: paged.page,
-    pageSize: paged.pageSize,
-    total: paged.total,
+    summary: [{ label: { ar: 'سجلات الاستفادة', en: 'Redemption records' }, value: shown(paged.total), kind: 'number' }],
+    ...pageMeta(paged),
   };
 }
 
@@ -2293,85 +2810,240 @@ function benefitUsageReport(row: Rec): ReportResult {
   const guaranteed = reportPage(row);
   const offers = reportPage(row, 'offerRows');
   const shared = Array.isArray(row['sharedGroups']) ? (row['sharedGroups'] as unknown[]) : [];
+  const sources = Array.isArray(row['sourceGroups']) ? (row['sourceGroups'] as unknown[]) : [];
   return {
+    noteKey: 'reports.note.benefitUsage',
     note: text(row, 'grouping') || undefined,
     title: { ar: 'المزايا المضمونة', en: 'Guaranteed benefits' },
     columns: [
-      reportColumn('name', 'الميزة', 'Benefit', 'text'),
-      reportColumn('plan', 'الباقة', 'Plan', 'text'),
+      reportColumn('name', 'الميزة', 'Benefit', 'loc'),
+      reportColumn('source', 'نوع المصدر', 'Source type', 'loc'),
+      reportColumn('category', 'التصنيف', 'Category', 'loc'),
+      reportColumn('plan', 'اسم الباقة التاريخي', 'Historical plan name', 'text'),
+      reportColumn('currentPlan', 'اسم الباقة الحالي', 'Current plan name', 'text'),
+      reportColumn('merchantId', 'التاجر', 'Merchant', 'text'),
+      reportColumn('branchId', 'الفرع', 'Branch', 'text'),
       reportColumn('type', 'النوع', 'Type', 'loc'),
-      reportColumn('active', 'استبدالات سارية', 'Active redemptions', 'number'),
-      reportColumn('cancelled', 'استبدالات ملغاة', 'Cancelled redemptions', 'number'),
+      reportColumn('active', 'استفادات ناجحة', 'Successful redemptions', 'number'),
+      reportColumn('cancelled', 'استفادات ملغاة', 'Cancelled redemptions', 'number'),
       reportColumn('customers', 'عملاء فريدون', 'Unique customers', 'number'),
-      reportColumn('usage', 'كمية الاستخدام', 'Usage quantity', 'number'),
-      reportColumn('days', 'أيام استخدام', 'Usage days', 'number'),
+      reportColumn('usage', 'الكمية المستخدمة', 'Used quantity', 'number'),
+      reportColumn('periodBenefitId', 'ميزة الفترة', 'Period benefit', 'text'),
+      reportColumn('sourcePlanBenefitId', 'ميزة الباقة المصدر', 'Source plan benefit', 'text'),
     ],
     rows: guaranteed.items.map((item) => ({
-      name: text(item, 'nameAr', 'nameEn'),
-      plan: text(item, 'planNameAr') || id(item, 'subscriptionPlanId'),
+      name: pairLoc(text(item, 'nameAr'), text(item, 'nameEn')),
+      source: sourceLoc('Guaranteed'),
+      category: pairLoc(text(item, 'categoryNameAr'), text(item, 'categoryNameEn')),
+      plan: text(item, 'planNameAr'),
+      currentPlan: text(item, 'currentPlanNameAr'),
       planId: id(item, 'subscriptionPlanId'),
+      merchantId: id(item, 'merchantId'),
       branchId: id(item, 'branchId'),
       type: benefitLabel(text(item, 'benefitType')),
-      active: number(item, 'activeRedemptions'),
-      cancelled: number(item, 'cancelledRedemptions'),
-      customers: number(item, 'uniqueCustomers'),
-      usage: number(item, 'usageCount'),
-      days: number(item, 'distinctUsageDays'),
+      active: numberOrNull(item, 'activeRedemptions'),
+      cancelled: numberOrNull(item, 'cancelledRedemptions'),
+      customers: numberOrNull(item, 'uniqueCustomers'),
+      usage: numberOrNull(item, 'usageCount'),
+      periodBenefitId: id(item, 'periodBenefitId'),
+      sourcePlanBenefitId: id(item, 'sourcePlanBenefitId'),
     })),
     summary: [
-      { label: { ar: 'استبدالات سارية', en: 'Active redemptions' }, value: number(row, 'activeRedemptions'), kind: 'number' },
-      { label: { ar: 'استبدالات ملغاة', en: 'Cancelled redemptions' }, value: number(row, 'cancelledRedemptions'), kind: 'number' },
-      { label: { ar: 'عملاء فريدون', en: 'Unique customers' }, value: number(row, 'uniqueCustomers'), kind: 'number' },
-      { label: { ar: 'كمية الاستخدام', en: 'Usage quantity' }, value: number(row, 'usageCount'), kind: 'number' },
-      { label: { ar: 'أيام استخدام مختلفة', en: 'Distinct usage days' }, value: number(row, 'distinctUsageDays'), kind: 'number' },
+      { label: { ar: 'استفادات ناجحة', en: 'Successful redemptions' }, value: shown(numberOrNull(row, 'activeRedemptions')), kind: 'number' },
+      { label: { ar: 'استفادات ملغاة', en: 'Cancelled redemptions' }, value: shown(numberOrNull(row, 'cancelledRedemptions')), kind: 'number' },
+      { label: { ar: 'عملاء فريدون', en: 'Unique customers' }, value: shown(numberOrNull(row, 'uniqueCustomers')), kind: 'number' },
+      { label: { ar: 'الكمية المستخدمة', en: 'Used quantity' }, value: shown(numberOrNull(row, 'usageCount')), kind: 'number' },
     ],
     sections: [
       {
         title: { ar: 'العروض الديناميكية', en: 'Dynamic offers' },
+        note: { ar: 'عملاء العرض الفريدون من الخادم ولا يُجمعون من الصفوف.', en: 'Offer unique customers come from the server and are not summed from rows.' },
         columns: [
-          reportColumn('name', 'العرض', 'Offer', 'text'),
-          reportColumn('active', 'استبدالات سارية', 'Active redemptions', 'number'),
-          reportColumn('cancelled', 'استبدالات ملغاة', 'Cancelled redemptions', 'number'),
+          reportColumn('name', 'العرض', 'Offer', 'loc'),
+          reportColumn('source', 'نوع المصدر', 'Source type', 'loc'),
+          reportColumn('offerId', 'رقم العرض', 'Offer id', 'text'),
+          reportColumn('merchantId', 'التاجر', 'Merchant', 'text'),
+          reportColumn('branchId', 'الفرع', 'Branch', 'text'),
+          reportColumn('active', 'استفادات ناجحة', 'Successful redemptions', 'number'),
+          reportColumn('cancelled', 'استفادات ملغاة', 'Cancelled redemptions', 'number'),
           reportColumn('customers', 'عملاء فريدون', 'Unique customers', 'number'),
-          reportColumn('usage', 'كمية الاستخدام', 'Usage quantity', 'number'),
+          reportColumn('usage', 'الكمية المستخدمة', 'Used quantity', 'number'),
         ],
         rows: offers.items.map((item) => ({
-          name: text(item, 'nameAr', 'nameEn'),
+          name: pairLoc(text(item, 'nameAr'), text(item, 'nameEn')),
+          source: sourceLoc('DynamicOffer'),
+          offerId: id(item, 'offerId'),
+          merchantId: id(item, 'merchantId'),
           branchId: id(item, 'branchId'),
-          active: number(item, 'activeRedemptions'),
-          cancelled: number(item, 'cancelledRedemptions'),
-          customers: number(item, 'uniqueCustomers'),
-          usage: number(item, 'usageCount'),
+          active: numberOrNull(item, 'activeRedemptions'),
+          cancelled: numberOrNull(item, 'cancelledRedemptions'),
+          customers: numberOrNull(item, 'uniqueCustomers'),
+          usage: numberOrNull(item, 'usageCount'),
         })),
       },
       {
-        title: { ar: 'حد المجموعة المشتركة', en: 'Shared group allowance' },
-        note: {
-          ar: 'حد واحد لكل مجموعة. الاستهلاك لا يُجمع مع عدد الاستبدالات.',
-          en: 'One allowance per group. Consumed usage is not added to redemption counts.',
-        },
+        title: { ar: 'تجميع المصدر', en: 'Source grouping' },
+        note: { ar: 'عملاء المصدر الفريدون من الخادم. لا تُجمع أعداد الصفوف كعملاء مختلفين.', en: 'Source unique customers come from the server. Row counts are not added as distinct customers.' },
         columns: [
-          reportColumn('name', 'المجموعة', 'Group', 'text'),
-          reportColumn('limitType', 'نوع الحد', 'Limit type', 'loc'),
-          reportColumn('allowance', 'الحد', 'Allowance', 'number'),
-          reportColumn('consumed', 'المستهلك', 'Consumed', 'number'),
+          reportColumn('sourcePlanBenefitId', 'ميزة الباقة المصدر', 'Source plan benefit', 'text'),
+          reportColumn('snapshots', 'عدد اللقطات', 'Snapshots', 'number'),
+          reportColumn('active', 'استفادات ناجحة', 'Successful redemptions', 'number'),
+          reportColumn('cancelled', 'استفادات ملغاة', 'Cancelled redemptions', 'number'),
+          reportColumn('customers', 'عملاء فريدون', 'Unique customers', 'number'),
+          reportColumn('usage', 'الكمية المستخدمة', 'Used quantity', 'number'),
         ],
-        rows: shared.map((entry) => {
+        rows: sources.map((entry) => {
           const item = obj(entry) ?? {};
-          const allowance = numberOrNull(item, 'usageLimit');
-          const record: Record<string, string | number | Loc> = {
-            name: text(item, 'nameAr') || id(item, 'groupId', 'periodGroupId'),
-            limitType: limitLabel(text(item, 'usageLimitType')),
-            consumed: number(item, 'consumed'),
+          return {
+            sourcePlanBenefitId: id(item, 'sourcePlanBenefitId'),
+            snapshots: numberOrNull(item, 'snapshotCount'),
+            active: numberOrNull(item, 'activeRedemptions'),
+            cancelled: numberOrNull(item, 'cancelledRedemptions'),
+            customers: numberOrNull(item, 'uniqueCustomers'),
+            usage: numberOrNull(item, 'usageCount'),
           };
-          if (allowance !== null) record['allowance'] = allowance;
-          return record;
         }),
       },
+      sharedGroupSection(shared),
     ],
-    page: guaranteed.page,
-    pageSize: guaranteed.pageSize,
-    total: Math.max(guaranteed.total, offers.total),
+    ...pageMeta({
+      page: guaranteed.page,
+      pageSize: guaranteed.pageSize,
+      total: guaranteed.total === null && offers.total === null ? null : Math.max(guaranteed.total ?? 0, offers.total ?? 0),
+    }),
+  };
+}
+
+function sharedUsageReport(row: Rec): ReportResult {
+  const shared = Array.isArray(row['sharedGroups']) ? (row['sharedGroups'] as unknown[]) : [];
+  return {
+    noteKey: 'reports.note.sharedUsage',
+    note: text(row, 'grouping') || undefined,
+    title: { ar: 'الاستخدام المشترك', en: 'Shared usage' },
+    columns: sharedGroupSection(shared).columns,
+    rows: sharedGroupSection(shared).rows,
+    summary: [
+      { label: { ar: 'مجموعات مشتركة', en: 'Shared groups' }, value: shared.length, kind: 'number' },
+    ],
+  };
+}
+
+function sharedGroupSection(shared: unknown[]): ReportSection {
+  return {
+    title: { ar: 'حد المجموعة المشتركة', en: 'Shared group allowance' },
+    note: {
+      ar: 'الحد والاستهلاك من الخادم. لا يُعاد حساب الحد من سجلات ناقصة. المزايا والعروض المرتبطة غير موجودة في صف المجموعة.',
+      en: 'Allowance and consumption come from the server. The limit is not recomputed from incomplete records. Related benefits and offers are not on the group row.',
+    },
+    columns: [
+      reportColumn('name', 'المجموعة', 'Group', 'text'),
+      reportColumn('groupId', 'مرجع المجموعة', 'Group reference', 'text'),
+      reportColumn('periodGroupId', 'مرجع مجموعة الفترة', 'Period group reference', 'text'),
+      reportColumn('limitType', 'نوع الحد', 'Usage limit type', 'loc'),
+      reportColumn('allowance', 'الحد', 'Usage limit', 'number'),
+      reportColumn('consumed', 'المستهلك', 'Consumed', 'number'),
+    ],
+    rows: shared.map((entry) => {
+      const item = obj(entry) ?? {};
+      return {
+        name: text(item, 'nameAr'),
+        groupId: id(item, 'groupId'),
+        periodGroupId: id(item, 'periodGroupId'),
+        limitType: limitLabel(text(item, 'usageLimitType')),
+        allowance: numberOrNull(item, 'usageLimit'),
+        consumed: numberOrNull(item, 'consumed'),
+      };
+    }),
+  };
+}
+
+function offerVersionUsageReport(row: Rec): ReportResult {
+  const paged = reportPage(row);
+  const versions = paged.items.flatMap((offer) => {
+    const nested = Array.isArray(offer['versions']) ? (offer['versions'] as unknown[]) : [];
+    return nested.map((entry) => {
+      const item = obj(entry) ?? {};
+      return {
+        offerId: id(offer, 'offerId'),
+        offerVersionId: id(item, 'offerVersionId'),
+        versionNumber: numberOrNull(item, 'versionNumber'),
+        historicalName: pairLoc(text(item, 'nameAr'), text(item, 'nameEn')),
+        publishedAt: text(item, 'publishedAt'),
+        versionStatus: text(item, 'versionStatus'),
+        current: yesNo(item['isCurrent']),
+        category: pairLoc(text(item, 'categoryNameAr'), text(item, 'categoryNameEn')),
+        type: benefitLabel(text(item, 'benefitType')),
+        terms: pairLoc(text(item, 'descriptionAr'), text(item, 'descriptionEn')),
+        originalPrice: numberOrNull(item, 'originalPrice'),
+        specialPrice: numberOrNull(item, 'specialPrice'),
+        successful: numberOrNull(item, 'successfulRedemptions'),
+        cancelled: numberOrNull(item, 'cancelledRedemptions'),
+        quantity: numberOrNull(item, 'redeemedQuantity'),
+        customers: numberOrNull(item, 'uniqueCustomers'),
+      };
+    });
+  });
+  return {
+    noteKey: 'reports.note.offerVersions',
+    note: text(row, 'note') || undefined,
+    title: { ar: 'العروض', en: 'Offers' },
+    summary: [
+      { label: { ar: 'عروض في التقرير', en: 'Offers in report' }, value: shown(paged.total), kind: 'number' },
+    ],
+    columns: [
+      reportColumn('offerId', 'رقم العرض', 'Offer id', 'text'),
+      reportColumn('currentName', 'الاسم الحالي', 'Current name', 'loc'),
+      reportColumn('currentVersionId', 'النسخة الحالية', 'Current version', 'text'),
+      reportColumn('status', 'حالة العرض', 'Offer status', 'text'),
+      reportColumn('merchantId', 'التاجر', 'Merchant', 'text'),
+      reportColumn('successful', 'استفادات ناجحة', 'Successful redemptions', 'number'),
+      reportColumn('cancelled', 'استفادات ملغاة', 'Cancelled redemptions', 'number'),
+      reportColumn('quantity', 'الكمية المستخدمة', 'Used quantity', 'number'),
+      reportColumn('customers', 'عملاء فريدون', 'Unique customers', 'number'),
+      reportColumn('history', 'سجل النسخ', 'Version history', 'text'),
+    ],
+    rows: paged.items.map((item) => ({
+      offerId: id(item, 'offerId'),
+      currentName: pairLoc(text(item, 'currentNameAr'), text(item, 'currentNameEn')),
+      currentVersionId: id(item, 'currentVersionId'),
+      status: text(item, 'status'),
+      merchantId: id(item, 'merchantId'),
+      successful: numberOrNull(item, 'successfulRedemptions'),
+      cancelled: numberOrNull(item, 'cancelledRedemptions'),
+      quantity: numberOrNull(item, 'redeemedQuantity'),
+      customers: numberOrNull(item, 'uniqueCustomers'),
+      history: id(item, 'offerId'),
+    })),
+    sections: [
+      {
+        title: { ar: 'النسخ المنشورة', en: 'Published versions' },
+        note: {
+          ar: 'كل نسخة منشورة صف مستقل، بما فيها النسخ التي لم تُستخدم. المسودات مستبعدة. عملاء النسخة لا يُجمعون ليصبحوا عملاء العرض.',
+          en: 'Each published version is its own row, including unused versions. Drafts are excluded. Version unique customers are not added into the offer total.',
+        },
+        columns: [
+          reportColumn('offerId', 'رقم العرض', 'Offer id', 'text'),
+          reportColumn('offerVersionId', 'رقم النسخة', 'Offer version id', 'text'),
+          reportColumn('versionNumber', 'رقم الإصدار', 'Version number', 'number'),
+          reportColumn('historicalName', 'الاسم التاريخي', 'Historical name', 'loc'),
+          reportColumn('publishedAt', 'تاريخ النشر', 'Publication date', 'date'),
+          reportColumn('versionStatus', 'حالة النسخة', 'Version status', 'text'),
+          reportColumn('current', 'النسخة الحالية', 'Current version', 'loc'),
+          reportColumn('category', 'التصنيف', 'Category', 'loc'),
+          reportColumn('type', 'نوع الميزة', 'Benefit type', 'loc'),
+          reportColumn('terms', 'الشروط التاريخية', 'Historical terms', 'loc'),
+          reportColumn('originalPrice', 'السعر الأصلي', 'Original price', 'money'),
+          reportColumn('specialPrice', 'السعر الخاص', 'Special price', 'money'),
+          reportColumn('successful', 'استفادات ناجحة', 'Successful redemptions', 'number'),
+          reportColumn('cancelled', 'استفادات ملغاة', 'Cancelled redemptions', 'number'),
+          reportColumn('quantity', 'الكمية المستخدمة', 'Used quantity', 'number'),
+          reportColumn('customers', 'عملاء فريدون', 'Unique customers', 'number'),
+          reportColumn('history', 'سجل النسخ', 'Version history', 'text'),
+        ],
+        rows: versions.map((item) => ({ ...item, history: item.offerId })),
+      },
+    ],
+    ...pageMeta(paged),
   };
 }
 
@@ -2379,80 +3051,190 @@ function cardAllocationReport(row: Rec): ReportResult {
   const current = obj(row['current']) ?? {};
   const activity = obj(row['activity']) ?? {};
   const paged = reportPage(row);
+  const byPlan = Array.isArray(current['byPlan']) ? (current['byPlan'] as unknown[]) : [];
+  const byBatch = Array.isArray(current['byBatch']) ? (current['byBatch'] as unknown[]) : [];
+  const byMerchant = Array.isArray(current['byMerchant']) ? (current['byMerchant'] as unknown[]) : [];
   return {
     noteKey: 'reports.note.allocation',
     note: text(obj(row['dates']) ?? {}, 'appliesTo') || undefined,
     columns: [
+      reportColumn('cardId', 'رقم الكارت الداخلي', 'Card id', 'text'),
       reportColumn('card', 'رقم الكارت', 'Card number', 'text'),
-      reportColumn('plan', 'الباقة', 'Plan', 'text'),
+      reportColumn('merchantId', 'التاجر', 'Merchant', 'text'),
+      reportColumn('planId', 'الباقة', 'Plan', 'text'),
+      reportColumn('batchId', 'الدفعة', 'Batch', 'text'),
       reportColumn('status', 'حالة الكارت', 'Card status', 'loc'),
-      reportColumn('stored', 'الحالة المخزنة للكارت', 'Stored card status', 'loc'),
-      reportColumn('effective', 'الحالة الفعلية للكارت', 'Effective card status', 'loc'),
+      reportColumn('stored', 'الحالة المخزنة', 'Stored status', 'loc'),
+      reportColumn('effective', 'الحالة الفعلية', 'Effective status', 'loc'),
       reportColumn('created', 'تاريخ الإنشاء', 'Created', 'date'),
+      reportColumn('activated', 'تاريخ التفعيل', 'Activated', 'date'),
+      reportColumn('replacement', 'كارت بديل', 'Replacement card', 'loc'),
+      reportColumn('replacedOriginal', 'الأصل المستبدل', 'Replaced original', 'loc'),
+      reportColumn('sale', 'تفعيل بيع', 'Sale activation', 'loc'),
     ],
     rows: paged.items.map((item) => ({
+      cardId: id(item, 'cardId'),
       card: text(item, 'cardNumber'),
-      plan: text(item, 'planNameAr') || id(item, 'subscriptionPlanId'),
+      merchantId: id(item, 'merchantId'),
       planId: id(item, 'subscriptionPlanId'),
+      batchId: id(item, 'batchId'),
       status: statusLoc(text(item, 'status')),
       stored: statusLoc(text(item, 'storedStatus')),
       effective: statusLoc(text(item, 'effectiveStatus')),
       created: text(item, 'createdAt'),
+      activated: text(item, 'activatedAt'),
+      replacement: yesNo(item['isReplacement']),
+      replacedOriginal: yesNo(item['isReplacedOriginal']),
+      sale: yesNo(item['isSaleActivation']),
     })),
     summary: [
-      { label: { ar: 'إجمالي الكروت', en: 'Total cards' }, value: number(current, 'totalCards'), kind: 'number' },
-      { label: { ar: 'كروت غير مخصصة', en: 'Unassigned cards' }, value: number(current, 'unassignedCards'), kind: 'number' },
-      { label: { ar: 'كروت نشطة', en: 'Active cards' }, value: number(current, 'activeCards'), kind: 'number' },
-      { label: { ar: 'كروت منتهية', en: 'Expired cards' }, value: number(current, 'expiredCards'), kind: 'number' },
-      { label: { ar: 'كروت محظورة', en: 'Blocked cards' }, value: number(current, 'blockedCards'), kind: 'number' },
-      { label: { ar: 'كروت مولدة في الفترة', en: 'Cards generated in period' }, value: number(activity, 'generatedCards'), kind: 'number' },
-      { label: { ar: 'تفعيلات بيع', en: 'Sale activations' }, value: number(activity, 'saleActivations'), kind: 'number' },
+      { label: { ar: 'إجمالي الكروت', en: 'Total cards' }, value: shown(numberOrNull(current, 'totalCards')), kind: 'number' },
+      { label: { ar: 'غير مخصصة', en: 'Unassigned' }, value: shown(numberOrNull(current, 'unassignedCards')), kind: 'number' },
+      { label: { ar: 'نشطة', en: 'Active' }, value: shown(numberOrNull(current, 'activeCards')), kind: 'number' },
+      { label: { ar: 'منتهية', en: 'Expired' }, value: shown(numberOrNull(current, 'expiredCards')), kind: 'number' },
+      { label: { ar: 'محظورة', en: 'Blocked' }, value: shown(numberOrNull(current, 'blockedCards')), kind: 'number' },
+      { label: { ar: 'معطلة', en: 'Disabled' }, value: shown(numberOrNull(current, 'disabledCards')), kind: 'number' },
+      { label: { ar: 'مستبدلة', en: 'Replaced' }, value: shown(numberOrNull(current, 'replacedCards')), kind: 'number' },
+      { label: { ar: 'ملغاة نهائيًا', en: 'Revoked' }, value: shown(numberOrNull(current, 'revokedCards')), kind: 'number' },
+      { label: { ar: 'كروت مولدة في الفترة', en: 'Cards generated in period' }, value: shown(numberOrNull(activity, 'generatedCards')), kind: 'number' },
+      { label: { ar: 'تفعيلات بيع', en: 'Sale activations' }, value: shown(numberOrNull(activity, 'saleActivations')), kind: 'number' },
     ],
-    page: paged.page,
-    pageSize: paged.pageSize,
-    total: paged.total,
+    sections: [
+      cardGroupSection({ ar: 'حسب الباقة', en: 'By plan' }, byPlan, 'plan'),
+      cardGroupSection({ ar: 'حسب الدفعة', en: 'By batch' }, byBatch, 'batch'),
+      cardGroupSection({ ar: 'حسب التاجر', en: 'By merchant' }, byMerchant, 'merchant'),
+    ].filter((section) => section.rows.length),
+    ...pageMeta(paged),
   };
 }
 
-function operationsReport(row: Rec, type: ReportType): ReportResult {
-  const groups = Array.isArray(row[type === 'cashierPerformance' ? 'byCashier' : 'byBranch'])
-    ? (row[type === 'cashierPerformance' ? 'byCashier' : 'byBranch'] as unknown[])
-    : [];
+function cardGroupSection(title: Loc, rows: unknown[], kind: 'plan' | 'batch' | 'merchant'): ReportSection {
   return {
-    note: text(obj(row['dates']) ?? {}, 'appliesTo') || undefined,
+    title,
     columns: [
-      reportColumn('name', type === 'cashierPerformance' ? 'الكاشير' : 'الفرع', type === 'cashierPerformance' ? 'Cashier' : 'Branch', 'text'),
-      reportColumn('activations', 'تفعيلات كروت', 'Card activations', 'number'),
-      reportColumn('digital', 'تأكيدات رقمية', 'Digital confirmations', 'number'),
-      reportColumn('fresh', 'اشتراكات جديدة', 'New subscriptions', 'number'),
-      reportColumn('renewals', 'تجديدات', 'Renewals', 'number'),
-      reportColumn('redemptions', 'استبدالات', 'Redemptions', 'number'),
+      reportColumn('name', kind === 'plan' ? 'الباقة' : kind === 'batch' ? 'الدفعة' : 'التاجر', kind === 'plan' ? 'Plan' : kind === 'batch' ? 'Batch' : 'Merchant', 'text'),
+      reportColumn('total', 'الإجمالي', 'Total', 'number'),
+      reportColumn('unassigned', 'غير مخصصة', 'Unassigned', 'number'),
+      reportColumn('active', 'نشطة', 'Active', 'number'),
+      reportColumn('expired', 'منتهية', 'Expired', 'number'),
+      reportColumn('blocked', 'محظورة', 'Blocked', 'number'),
+      reportColumn('disabled', 'معطلة', 'Disabled', 'number'),
+      reportColumn('replaced', 'مستبدلة', 'Replaced', 'number'),
+      reportColumn('revoked', 'ملغاة نهائيًا', 'Revoked', 'number'),
     ],
-    rows: groups.map((entry) => {
+    rows: rows.map((entry) => {
       const item = obj(entry) ?? {};
-      const branchId = id(item, 'branchId');
-      const cashierUserId = text(item, 'cashierUserId');
-      const cashierId = id(item, 'cashierId');
-      const unspecified = item['unspecifiedBranch'] === true;
+      const name = kind === 'plan'
+        ? text(item, 'planNameAr') || id(item, 'subscriptionPlanId')
+        : kind === 'batch'
+          ? item['unbatched'] === true ? '' : id(item, 'batchId')
+          : id(item, 'merchantId');
       return {
-        name: unspecified ? '' : type === 'cashierPerformance' ? cashierUserId || cashierId : branchId,
-        branchId,
-        cashierUserId,
-        cashierId,
-        unspecified: unspecified ? 1 : 0,
-        activations: number(item, 'cardActivations'),
-        digital: number(item, 'digitalSubscriptionConfirmations'),
-        fresh: number(item, 'newSubscriptions'),
-        renewals: number(item, 'renewals'),
-        redemptions: number(item, 'redemptions'),
+        name,
+        planId: id(item, 'subscriptionPlanId'),
+        merchantId: id(item, 'merchantId'),
+        batchId: id(item, 'batchId'),
+        total: numberOrNull(item, 'totalCards'),
+        unassigned: numberOrNull(item, 'unassignedCards'),
+        active: numberOrNull(item, 'activeCards'),
+        expired: numberOrNull(item, 'expiredCards'),
+        blocked: numberOrNull(item, 'blockedCards'),
+        disabled: numberOrNull(item, 'disabledCards'),
+        replaced: numberOrNull(item, 'replacedCards'),
+        revoked: numberOrNull(item, 'revokedCards'),
       };
     }),
+  };
+}
+
+function operationsReport(row: Rec): ReportResult {
+  const branches = Array.isArray(row['byBranch']) ? (row['byBranch'] as unknown[]) : [];
+  const cashiers = Array.isArray(row['byCashier']) ? (row['byCashier'] as unknown[]) : [];
+  const paged = reportPage(row);
+  const period = text(obj(row['dates']) ?? {}, 'appliesTo');
+  const columns = [
+    reportColumn('name', 'الاسم', 'Name', 'text'),
+    reportColumn('activations', 'تفعيلات كروت', 'Card activations', 'number'),
+    reportColumn('digital', 'تأكيدات رقمية', 'Digital confirmations', 'number'),
+    reportColumn('fresh', 'اشتراكات جديدة', 'New subscriptions', 'number'),
+    reportColumn('renewals', 'تجديدات', 'Renewals', 'number'),
+    reportColumn('redemptions', 'استفادات', 'Redemptions', 'number'),
+  ];
+  const mapGroup = (entry: unknown, kind: 'branch' | 'cashier') => {
+    const item = obj(entry) ?? {};
+    const unspecified = item['unspecifiedBranch'] === true;
+    const name = kind === 'cashier'
+      ? text(item, 'cashierName')
+      : unspecified
+        ? ''
+        : text(item, 'branchNameAr') || text(item, 'branchNameEn');
+    return {
+      name,
+      branchId: id(item, 'branchId'),
+      cashierId: id(item, 'cashierId'),
+      cashierUserId: text(item, 'cashierUserId'),
+      unspecified: unspecified ? 1 : 0,
+      activations: numberOrNull(item, 'cardActivations'),
+      digital: numberOrNull(item, 'digitalSubscriptionConfirmations'),
+      fresh: numberOrNull(item, 'newSubscriptions'),
+      renewals: numberOrNull(item, 'renewals'),
+      redemptions: numberOrNull(item, 'redemptions'),
+    };
+  };
+  return {
+    noteKey: 'reports.note.operations',
+    note: period || undefined,
+    title: { ar: 'عمليات الفروع', en: 'Branch operations' },
+    columns: [
+      reportColumn('name', 'الفرع', 'Branch', 'text'),
+      ...columns.slice(1),
+    ],
+    rows: (paged.items.length ? paged.items : branches).map((entry) => mapGroup(entry, 'branch')),
     summary: [
-      { label: { ar: 'تفعيلات كروت', en: 'Card activations' }, value: number(row, 'cardActivations'), kind: 'number' },
-      { label: { ar: 'تأكيدات رقمية', en: 'Digital confirmations' }, value: number(row, 'digitalSubscriptionConfirmations'), kind: 'number' },
-      { label: { ar: 'اشتراكات جديدة', en: 'New subscriptions' }, value: number(row, 'newSubscriptions'), kind: 'number' },
-      { label: { ar: 'تجديدات', en: 'Renewals' }, value: number(row, 'renewals'), kind: 'number' },
-      { label: { ar: 'استبدالات', en: 'Redemptions' }, value: number(row, 'redemptions'), kind: 'number' },
+      { label: { ar: 'تفعيلات كروت', en: 'Card activations' }, value: shown(numberOrNull(row, 'cardActivations')), kind: 'number' },
+      { label: { ar: 'تأكيدات رقمية', en: 'Digital confirmations' }, value: shown(numberOrNull(row, 'digitalSubscriptionConfirmations')), kind: 'number' },
+      { label: { ar: 'اشتراكات جديدة', en: 'New subscriptions' }, value: shown(numberOrNull(row, 'newSubscriptions')), kind: 'number' },
+      { label: { ar: 'تجديدات', en: 'Renewals' }, value: shown(numberOrNull(row, 'renewals')), kind: 'number' },
+      { label: { ar: 'استفادات', en: 'Redemptions' }, value: shown(numberOrNull(row, 'redemptions')), kind: 'number' },
+    ],
+    sections: [
+      {
+        title: { ar: 'عمليات الكاشير', en: 'Cashier operations' },
+        columns: [
+          reportColumn('name', 'الكاشير', 'Cashier', 'text'),
+          ...columns.slice(1),
+        ],
+        rows: cashiers.map((entry) => mapGroup(entry, 'cashier')),
+      },
+    ],
+    ...pageMeta(paged),
+  };
+}
+
+function integrationsReport(row: Rec): ReportResult {
+  const rate = numberOrNull(row, 'linkingRate');
+  return {
+    noteKey: 'reports.note.integrations',
+    note: text(obj(row['dates']) ?? {}, 'appliesTo') || undefined,
+    columns: [
+      reportColumn('metric', 'المؤشر', 'Metric', 'loc'),
+      reportColumn('value', 'القيمة', 'Value', 'text'),
+    ],
+    rows: [
+      { metric: { ar: 'عملاء مفعّلون', en: 'Activated customers' }, value: shown(numberOrNull(row, 'activatedCustomers')) },
+      { metric: { ar: 'عملاء مرتبطون', en: 'Linked customers' }, value: shown(numberOrNull(row, 'linkedCustomers')) },
+      { metric: { ar: 'عملاء غير مرتبطين', en: 'Unlinked customers' }, value: shown(numberOrNull(row, 'unlinkedCustomers')) },
+      { metric: { ar: 'نسبة الربط', en: 'Linking rate' }, value: rate === null ? '—' : String(rate) },
+      { metric: { ar: 'مشتركون نشطون', en: 'Active subscribers' }, value: shown(numberOrNull(row, 'activeSubscribers')) },
+      { metric: { ar: 'نشطون مرتبطون', en: 'Active linked subscribers' }, value: shown(numberOrNull(row, 'activeLinkedSubscribers')) },
+      { metric: { ar: 'نشطون غير مرتبطين', en: 'Active unlinked subscribers' }, value: shown(numberOrNull(row, 'activeUnlinkedSubscribers')) },
+      { metric: { ar: 'روابط جديدة في الفترة', en: 'New links in period' }, value: shown(numberOrNull(row, 'newLinksWithinPeriod')) },
+      { metric: { ar: 'تاجر التكامل', en: 'Integration merchant' }, value: id(row, 'integrationMerchantId') || '—' },
+    ],
+    summary: [
+      { label: { ar: 'عملاء مرتبطون', en: 'Linked customers' }, value: shown(numberOrNull(row, 'linkedCustomers')), kind: 'number' },
+      { label: { ar: 'عملاء غير مرتبطين', en: 'Unlinked customers' }, value: shown(numberOrNull(row, 'unlinkedCustomers')), kind: 'number' },
+      { label: { ar: 'روابط جديدة في الفترة', en: 'New links in period' }, value: shown(numberOrNull(row, 'newLinksWithinPeriod')), kind: 'number' },
     ],
   };
 }
@@ -2462,7 +3244,7 @@ function inventoryReport(rows: InventoryPlan[]): ReportResult {
     noteKey: 'reports.note.inventory',
     columns: [
       reportColumn('plan', 'الباقة', 'Plan', 'text'),
-      reportColumn('available', 'المتاح', 'Available', 'number'),
+      reportColumn('available', 'المتاح للبيع', 'Available for sale', 'number'),
       reportColumn('digital', 'مخصص رقمي', 'Digital allocation', 'number'),
       reportColumn('physical', 'مخصص فعلي', 'Physical allocation', 'number'),
       reportColumn('stock', 'حالة المخزون', 'Stock status', 'loc'),
@@ -2482,8 +3264,8 @@ function inventoryReport(rows: InventoryPlan[]): ReportResult {
       pending: item.pendingRequests,
     })),
     summary: [
-      { label: { ar: 'كروت متاحة', en: 'Available cards' }, value: rows.reduce((sum, item) => sum + item.availableCards, 0), kind: 'number' },
-      { label: { ar: 'طلبات معلقة', en: 'Pending requests' }, value: rows.reduce((sum, item) => sum + item.pendingRequests, 0), kind: 'number' },
+      { label: { ar: 'كروت متاحة للبيع', en: 'Cards available for sale' }, value: rows.some((item) => item.availableCards === null) ? '—' : rows.reduce((sum, item) => sum + (item.availableCards ?? 0), 0), kind: 'number' },
+      { label: { ar: 'طلبات معلقة', en: 'Pending requests' }, value: rows.some((item) => item.pendingRequests === null) ? '—' : rows.reduce((sum, item) => sum + (item.pendingRequests ?? 0), 0), kind: 'number' },
     ],
   };
 }
@@ -2583,6 +3365,16 @@ function usageGroup(row: Rec): UsageGroup {
       planId: id(member, 'planId') || null,
       nameAr: text(member, 'nameAr', 'name'),
     })),
+    planIds: idList(row['planIds']),
+    paidSnapshots: list(row['paidSnapshots']).map((item) => ({
+      id: id(item),
+      userSubscriptionId: id(item, 'userSubscriptionId'),
+      name: loc(item, 'name'),
+      usageLimitType: knownLimitType(item),
+      usageLimit: numberOrNull(item, 'usageLimit'),
+      memberCount: numberOrNull(item, 'memberCount'),
+      snapshottedAt: text(item, 'snapshottedAt'),
+    })),
   };
 }
 
@@ -2596,14 +3388,20 @@ function clock(value: string): string | null {
   return match ? match[1] : null;
 }
 
-function assignmentModeOf(row: Rec): 'both' | 'digitalOnly' | 'physicalOnly' {
+function statedAssignmentMode(row: Rec): 'both' | 'digitalOnly' | 'physicalOnly' | null {
   const name = text(row, 'assignmentModeName').toLowerCase();
   if (name.includes('digital')) return 'digitalOnly';
   if (name.includes('physical')) return 'physicalOnly';
+  if (name.includes('both')) return 'both';
   const code = numberOrNull(row, 'assignmentMode');
+  if (code === 1) return 'both';
   if (code === 2) return 'digitalOnly';
   if (code === 3) return 'physicalOnly';
-  return 'both';
+  return null;
+}
+
+function assignmentModeOf(row: Rec): 'both' | 'digitalOnly' | 'physicalOnly' {
+  return statedAssignmentMode(row) ?? 'both';
 }
 
 function assignmentOf(row: Rec): 'digital' | 'physical' | 'unassigned' | null {
@@ -2641,13 +3439,56 @@ function inventoryPlan(row: Rec): InventoryPlan {
     planId: id(row, 'subscriptionPlanId', 'planId'),
     merchantId: id(row, 'merchantId'),
     name: loc(row, 'planName', 'name'),
-    availableCards: number(row, 'availableCards'),
-    assignedDigital: number(row, 'assignedDigitalCards'),
-    assignedPhysical: number(row, 'assignedPhysicalCards'),
+    availableCards: numberOrNull(row, 'availableCards'),
+    assignedDigital: numberOrNull(row, 'assignedDigitalCards'),
+    assignedPhysical: numberOrNull(row, 'assignedPhysicalCards'),
     stockStatus: text(row, 'stockStatus'),
-    lowStockThreshold: number(row, 'lowStockThreshold'),
-    pendingRequests: number(row, 'pendingSubscriptionRequests'),
-    pendingWithoutStock: number(row, 'pendingRequestsWithoutAvailableStock'),
+    lowStockThreshold: numberOrNull(row, 'lowStockThreshold'),
+    pendingRequests: numberOrNull(row, 'pendingSubscriptionRequests'),
+    pendingWithoutStock: numberOrNull(row, 'pendingRequestsWithoutAvailableStock'),
+    hasPotentialShortage: typeof row['hasPotentialShortage'] === 'boolean' ? (row['hasPotentialShortage'] as boolean) : null,
+  };
+}
+
+function inventoryCard(row: Rec): InventoryCard {
+  return {
+    id: id(row, 'id', 'cardId'),
+    cardNumber: text(row, 'cardNumber'),
+    merchantId: id(row, 'merchantId'),
+    planId: id(row, 'subscriptionPlanId', 'planId'),
+    batchId: id(row, 'batchId') || null,
+    status: cardStatusName(row) as CardStatus,
+    assignment: assignmentOf(row),
+    assigned: typeof row['assigned'] === 'boolean' ? (row['assigned'] as boolean) : null,
+    createdAt: text(row, 'createdAt'),
+  };
+}
+
+function assignmentTypeCode(value: string | number | undefined): number | undefined {
+  if (value === 'unassigned' || value === 1 || value === '1') return 1;
+  if (value === 'digital' || value === 2 || value === '2') return 2;
+  if (value === 'physical' || value === 3 || value === '3') return 3;
+  return undefined;
+}
+
+function merchantProfile(row: Rec): MerchantProfile {
+  return {
+    id: id(row),
+    businessName: loc(row, 'businessName'),
+    category: numberOrNull(row, 'category'),
+    categoryName: text(row, 'categoryName'),
+    logoUrl: text(row, 'logoUrl') || null,
+    coverImageUrl: text(row, 'coverImageUrl') || null,
+    description: loc(row, 'description'),
+    phone: text(row, 'phone'),
+    businessEmail: text(row, 'businessEmail'),
+    website: text(row, 'website') || null,
+    application: text(row, 'application') || null,
+    instagram: text(row, 'instagram') || null,
+    facebook: text(row, 'facebook') || null,
+    cityId: id(row, 'cityId') || null,
+    cityName: loc(row, 'cityName'),
+    isCompleted: typeof row['isCompleted'] === 'boolean' ? (row['isCompleted'] as boolean) : null,
   };
 }
 
@@ -2671,19 +3512,21 @@ function offerTerms(input: OfferInput): Rec {
     startTime: clock(input.startTime ?? ''),
     endTime: clock(input.endTime ?? ''),
     branchIds: input.branchIds.map(num).filter((value): value is number => value !== undefined),
+    ...marketingWrite(input),
   };
 }
 
 function offer(row: Rec): Offer {
-  const version = obj(row['currentVersion']) ?? obj(row['draftVersion']) ?? row;
+  const statusName = text(row, 'status').toLowerCase();
+  const status: Offer['status'] = statusName.includes('stop') ? 'stopped' : statusName.includes('draft') ? 'draft' : 'published';
+  const version = (status === 'draft' ? obj(row['draftVersion']) : obj(row['currentVersion'])) ?? obj(row['currentVersion']) ?? obj(row['draftVersion']) ?? row;
   const type = benefitType(version);
   const usageLimitType = knownLimitType(version);
-  const statusName = text(row, 'status').toLowerCase();
   const audienceName = text(row, 'audience').toLowerCase();
   return {
     id: id(row),
     merchantId: id(row, 'merchantId'),
-    status: statusName.includes('stop') ? 'stopped' : statusName.includes('draft') ? 'draft' : 'published',
+    status,
     audience: audienceName.includes('future') && !audienceName.includes('current') ? 'futurePeriodsOnly' : 'currentAndFuture',
     appliesToAllPlans: bool(row, 'appliesToAllPlans', 'allPlans', false),
     planIds: idList(row['planIds']),
@@ -2703,6 +3546,45 @@ function offer(row: Rec): Offer {
     endTime: clock(text(version, 'endTime')),
     branchIds: idList(version['branchIds']),
     updatedAt: text(row, 'updatedAt', 'createdAt'),
+    ...catalogMarks(status === 'draft' ? version : row, version),
+    currentVersionNumber: numberOrNull(obj(row['currentVersion']) ?? {}, 'versionNumber'),
+    draftVersionNumber: numberOrNull(obj(row['draftVersion']) ?? {}, 'versionNumber'),
+  };
+}
+
+function offerVersionView(row: Rec): OfferVersionView {
+  const type = benefitType(row);
+  const usageLimitType = knownLimitType(row);
+  const current = bool(row, 'isCurrent', 'current', false);
+  const publishedAt = text(row, 'publishedAt') || null;
+  const supersededAt = text(row, 'supersededAt') || null;
+  return {
+    versionNumber: number(row, 'versionNumber'),
+    current,
+    publishedAt,
+    supersededAt,
+    name: loc(row, 'name'),
+    description: loc(row, 'description'),
+    terms: loc(row, 'terms'),
+    type,
+    percentage: type === 'percentageDiscount' ? numberOrNull(row, 'percentage') : null,
+    fixedAmount: type === 'fixedDiscount' ? numberOrNull(row, 'fixedAmount') : null,
+    specialPrice: type === 'specialPrice' ? numberOrNull(row, 'specialPrice') : null,
+    originalPrice: numberOrNull(row, 'originalPrice'),
+    imageUrl: text(row, 'imageUrl') || null,
+    usageLimitType,
+    usageLimit: usageLimitType === 'unlimited' ? null : numberOrNull(row, 'usageLimit'),
+    availableFrom: dateOnly(text(row, 'availableFrom')),
+    availableUntil: dateOnly(text(row, 'availableUntil')),
+    daysOfWeek: numberOrNull(row, 'daysOfWeek'),
+    startTime: clock(text(row, 'startTime')),
+    endTime: clock(text(row, 'endTime')),
+    branchIds: idList(row['branchIds']),
+    categoryId: id(row, 'categoryId') || null,
+    categoryName: categoryName(row),
+    categoryIsActive: typeof row['categoryIsActive'] === 'boolean' ? (row['categoryIsActive'] as boolean) : null,
+    categoryNameSource: text(row, 'categoryNameSource') || (row['categoryId'] != null || text(row, 'categoryNameAr', 'categoryNameEn') ? 'CurrentCategory' : null),
+    status: current ? 'current' : supersededAt ? 'previous' : publishedAt ? 'published' : 'draft',
   };
 }
 
@@ -2727,6 +3609,9 @@ function planBenefit(row: Rec): PlanBenefit {
     startTime: clock(text(row, 'startTime')),
     endTime: clock(text(row, 'endTime')),
     eligibleBranchIds: idList(row['eligibleBranchIds']),
+    categorySortOrder: numberOrNull(row, 'categorySortOrder'),
+    sharedUsageRules: sharedUsageRules(row['sharedUsageRules']),
+    ...catalogMarks(row),
   };
 }
 
@@ -2735,9 +3620,20 @@ function catalogOffers(row: Rec): CatalogOffer[] {
   if (!Array.isArray(raw)) return [];
   return list(raw).map((item) => {
     const benefit = planBenefit(item);
+    const statusName = text(item, 'status').toLowerCase();
+    const status: CatalogOffer['status'] = statusName.includes('stop') ? 'stopped' : statusName.includes('draft') ? 'draft' : statusName ? 'published' : undefined;
+    const audienceName = text(item, 'audience').toLowerCase();
     return {
+      id: id(item) || undefined,
+      status,
+      audience: audienceName ? (audienceName.includes('future') && !audienceName.includes('current') ? 'futurePeriodsOnly' : 'currentAndFuture') : undefined,
+      audienceEffectiveAt: text(item, 'audienceEffectiveAt') || null,
+      appliesToAllPlans: typeof item['appliesToAllPlans'] === 'boolean' ? (item['appliesToAllPlans'] as boolean) : undefined,
+      offerVersionId: id(item, 'offerVersionId') || null,
+      versionNumber: numberOrNull(item, 'versionNumber'),
       name: benefit.name,
       description: benefit.description,
+      terms: loc(item, 'terms'),
       type: benefit.type,
       usageLimitType: benefit.usageLimitType,
       usageLimit: benefit.usageLimit,
@@ -2746,6 +3642,34 @@ function catalogOffers(row: Rec): CatalogOffer[] {
       daysOfWeek: benefit.daysOfWeek ?? null,
       startTime: benefit.startTime ?? null,
       endTime: benefit.endTime ?? null,
+      eligibleBranchIds: benefit.eligibleBranchIds ?? [],
+      originalPrice: benefit.originalPrice ?? null,
+      specialPrice: benefit.specialPrice ?? null,
+      percentage: benefit.percentage,
+      fixedAmount: benefit.fixedAmount,
+      imageUrl: benefit.imageUrl ?? null,
+      categoryId: benefit.categoryId ?? null,
+      categoryName: benefit.categoryName ?? null,
+      categoryIsActive: benefit.categoryIsActive ?? null,
+      categorySortOrder: benefit.categorySortOrder ?? null,
+      sharedUsageRules: benefit.sharedUsageRules ?? [],
+    };
+  });
+}
+
+function asCatalogPlan(mapped: Plan): CatalogPlan {
+  return { ...mapped, offers: mapped.offers ?? [] };
+}
+
+function sharedUsageRules(value: unknown): SharedUsageRule[] {
+  return list(value).map((row) => {
+    const usageLimitType = knownLimitType(row) ?? limitType(row);
+    return {
+      groupId: id(row, 'groupId', 'id'),
+      name: loc(row, 'name'),
+      usageLimitType,
+      usageLimit: usageLimitType === 'unlimited' ? null : numberOrNull(row, 'usageLimit'),
+      isActive: bool(row, 'isActive', 'active', true),
     };
   });
 }
@@ -2770,6 +3694,7 @@ function benefitBody(item: PlanBenefitInput): Rec {
     eligibleBranchIds: (item.eligibleBranchIds ?? []).map(num).filter((value) => value !== undefined),
     sortOrder: item.sortOrder,
     isActive: item.active,
+    ...marketingWrite(item),
   };
 }
 
@@ -2816,8 +3741,24 @@ function periodBenefit(row: Rec, strict: boolean): PeriodBenefit {
     remaining: usageLimitType === 'unlimited' ? null : numberOrNull(row, 'remaining', 'remainingCount', 'remainingUses', 'remainingQuantity'),
     status: known ?? (canUse ? 'available' : 'unavailable'),
     canUse,
+    canRedeem: typeof row['canRedeem'] === 'boolean' ? (row['canRedeem'] as boolean) : canRedeem,
     windowStart: text(row, 'windowStart', 'currentWindowStart') || null,
     windowEnd: text(row, 'windowEnd', 'currentWindowEnd') || null,
+    originalPrice: numberOrNull(row, 'originalPrice'),
+    imageUrl: text(row, 'imageUrl') || null,
+    categoryId: id(row, 'categoryId') || null,
+    categoryName: categoryName(row),
+    categoryIsActive: typeof row['categoryIsActive'] === 'boolean' ? (row['categoryIsActive'] as boolean) : null,
+    limitRenewsOn: text(row, 'limitRenewsOn') || null,
+    availableFrom: def.availableFrom ?? null,
+    availableUntil: def.availableUntil ?? null,
+    daysOfWeek: def.daysOfWeek ?? null,
+    startTime: def.startTime ?? null,
+    endTime: def.endTime ?? null,
+    eligibleBranchIds: def.eligibleBranchIds ?? [],
+    categorySortOrder: numberOrNull(row, 'categorySortOrder'),
+    terms: loc(row, 'terms'),
+    rejectionReason: text(row, 'rejectionReason') || null,
     nextAvailableAt: text(row, 'nextAvailableAt', 'availableAt') || null,
     lastUsedAt: text(row, 'lastUsedAt', 'lastRedeemedAt') || null,
     message: text(row, 'rejectionMessage', 'message', 'reasonMessage', 'unavailableReason') || text(row, 'rejectionReason'),
@@ -2834,11 +3775,14 @@ function plan(row: Rec): Plan {
     durationDays: number(row, 'durationDays'),
     price: number(row, 'price'),
     benefits: sortBenefits(list(row['benefits'] ?? row['planBenefits'] ?? row['subscriptionPlanBenefits']).map(planBenefit)),
+    offers: catalogOffers(row),
     status: bool(row, 'isActive', 'active', true) ? 'active' : 'inactive',
     assignmentMode: assignmentModeOf(row),
     lowStockThreshold: number(row, 'lowStockThreshold'),
     activeSubscriptions: number(row, 'activeSubscriptions', 'activeSubscriptionsCount'),
     createdAt: text(row, 'createdAt', 'createdOn'),
+    cardCoverImageUrl: text(row, 'cardCoverImageUrl') || null,
+    primaryColor: text(row, 'primaryColor') || null,
   };
 }
 
@@ -2941,28 +3885,8 @@ function countKeyed(rows: Rec[], keyOf: (row: Rec) => string): Map<string, numbe
   return counts;
 }
 
-function linkSubscription(
-  row: SubscriptionRow,
-  plans: Map<string, Loc>,
-  merchants: Map<string, Loc>,
-  cards: Map<string, PhysicalCard[]> | null,
-  payments: Map<string, number> | null,
-): SubscriptionRow {
-  const plan = hasLoc(row.plan) ? row.plan : plans.get(row.planId) ?? row.plan;
-  const merchant = hasLoc(row.merchant) ? row.merchant : merchants.get(row.merchantId) ?? row.merchant;
-  const linked = cards?.get(row.id) ?? null;
-  const only = linked?.length === 1 ? linked[0] : null;
-  return {
-    ...row,
-    plan,
-    merchant,
-    cardNumber: row.cardNumber || only?.cardNumber || '',
-    cardStatus: row.cardStatus ?? only?.status ?? null,
-    paidAmount: row.paidAmount ?? (payments?.has(row.id) ? payments.get(row.id) ?? null : null),
-  };
-}
-
 function subscription(row: Rec): SubscriptionRow {
+  const currentPlan = loc(row, 'currentPlanName');
   return {
     id: id(row, 'id', 'userSubscriptionId', 'subscriptionId'),
     planId: id(row, 'subscriptionPlanId', 'planId'),
@@ -2973,26 +3897,47 @@ function subscription(row: Rec): SubscriptionRow {
     merchant: loc(row, 'merchant', 'merchantName', 'businessName'),
     plan: loc(row, 'planName', 'plan'),
     planStatus: row['planIsActive'] === false || row['planActive'] === false || row['isPlanActive'] === false ? 'inactive' : 'active',
-    cardNumber: text(row, 'cardNumber', 'code'),
+    cardNumber: text(row, 'cardNumber'),
     cardStatus: explicitCardStatus(row),
     startDate: text(row, 'startDate', 'startsAt'),
     endDate: text(row, 'endDate', 'endsAt'),
     remainingDays: numberOrNull(row, 'remainingDays'),
-    paidAmount: numberOrNull(row, 'paidPrice', 'paidAmount', 'amount'),
+    paidAmount: numberOrNull(row, 'totalRecordedPayments', 'paidPrice'),
     status: subscriptionStatusOf(row),
     flags: flagsOf(row),
+    currentPlan: hasLoc(currentPlan) ? currentPlan : null,
+    recordedPrice: numberOrNull(row, 'recordedPrice') ?? (row['totalRecordedPayments'] !== undefined ? numberOrNull(row, 'price') : null),
+    recordedDurationDays: numberOrNull(row, 'recordedDurationDays') ?? (row['totalRecordedPayments'] !== undefined ? numberOrNull(row, 'durationDays') : null),
+    renewalUnavailableReason: text(row, 'renewalUnavailableReason') || null,
+    agreementStatus: text(row, 'agreementStatusName') || agreementStatusName(row),
   };
+}
+
+function agreementStatusName(row: Rec): string | null {
+  const code = numberOrNull(row, 'agreementStatus');
+  if (code === 1) return 'Open';
+  if (code === 2) return 'Suspended';
+  if (code === 3) return 'Terminated';
+  return null;
 }
 
 function periods(row: Rec): PaidPeriod[] {
   return list(row['periods']).map((item) => ({
     id: id(item),
-    kind: (text(item, 'kind') || 'previous') as PaidPeriod['kind'],
-    startDate: text(item, 'startDate'),
-    endDate: text(item, 'endDate'),
-    amount: number(item, 'amount', 'price'),
+    kind: (text(item, 'kind') || periodKindOf(item)) as PaidPeriod['kind'],
+    startDate: text(item, 'startDate', 'startsAt'),
+    endDate: text(item, 'endDate', 'endsAt'),
+    amount: numberOrNull(item, 'totalRecordedPayments', 'recordedPrice', 'paidPrice', 'amount', 'price'),
     ...(Array.isArray(item['benefits']) ? { benefits: list(item['benefits']).map((benefit) => periodBenefit(benefit, false)) } : {}),
   }));
+}
+
+function periodKindOf(item: Rec): PaidPeriod['kind'] {
+  const status = subscriptionStatusName(item);
+  if (status === 'active') return 'current';
+  const start = Date.parse(text(item, 'startsAt', 'startDate'));
+  if (Number.isFinite(start) && start > Date.now()) return 'future';
+  return 'previous';
 }
 
 function detail(row: Rec): SubscriptionDetail {
@@ -3017,11 +3962,15 @@ function sharedUsage(row: Rec): SharedUsage | null {
   const remainingCount = numberOrNull(row, 'remainingCount', 'remaining');
   if (!usageLimitType || usageLimitType === 'unlimited' || usageLimit === null || remainingCount === null) return null;
   return {
+    groupId: id(row, 'groupId') || null,
+    periodGroupId: id(row, 'periodGroupId') || null,
     name: loc(row, 'name'),
     usageLimitType,
     usageLimit,
     usedCount: numberOrNull(row, 'usedCount', 'used'),
     remainingCount,
+    windowStart: text(row, 'windowStart') || null,
+    windowEnd: text(row, 'windowEnd') || null,
   };
 }
 
@@ -3038,22 +3987,34 @@ function pendingSubscription(row: Rec): Payment {
     plan: loc(row, 'planName', 'plan'),
     planId: id(row, 'subscriptionPlanId', 'planId'),
     cardNumber: '',
-    amount: number(row, 'price', 'amount'),
+    amount: numberOrNull(row, 'recordedPrice'),
     operation: 'activation',
     channel: null,
     status: pending ? 'pending' : 'confirmed',
     performedBy: '',
     date: text(row, 'requestedAt', 'createdAt'),
     canConfirm: pending,
+    availableCards: numberOrNull(row, 'availableCards'),
+    stockStatus: text(row, 'stockStatus') || null,
+    assignmentMode: statedAssignmentMode(row),
   };
 }
 
-function operationTypeParam(value: string | number | undefined): string {
+function operationTypesParam(value: string | number | undefined): string {
   if (value === 'activation') return 'CardActivation';
   if (value === 'paymentConfirmation') return 'PaymentConfirmation';
   if (value === 'renewal') return 'SubscriptionRenewal';
-  if (value === 'redemption') return 'BenefitRedemption';
+  if (value === 'redemption') return 'BenefitRedemption,DailyRedemption';
   return '';
+}
+
+function subscriptionStatusCode(value: string | number | undefined): number | undefined {
+  if (value === 'pendingPayment') return 1;
+  if (value === 'active') return 2;
+  if (value === 'expired') return 3;
+  if (value === 'cancelled') return 4;
+  if (value === 'terminated') return 5;
+  return undefined;
 }
 
 function customer(row: Rec): Customer {
@@ -3062,8 +4023,8 @@ function customer(row: Rec): Customer {
     name: text(row, 'fullName', 'name', 'customerName', 'userFullName'),
     phone: text(row, 'phoneNumber', 'phone'),
     merchants: [loc(row, 'businessName', 'merchant', 'merchantName')].filter((item) => item.ar || item.en),
-    subscriptionsCount: numberOrNull(row, 'subscriptionsCount'),
-    cardsCount: numberOrNull(row, 'cardsCount'),
+    subscriptionsCount: numberOrNull(row, 'totalSubscriptionsCount', 'subscriptionsCount'),
+    cardsCount: numberOrNull(row, 'totalCardsCount', 'cardsCount'),
     createdAt: text(row, 'createdAt'),
   };
 }
@@ -3079,12 +4040,14 @@ function payment(row: Rec): Payment {
     branch: loc(row, 'branch', 'branchName'),
     subscriptionId: id(row, 'subscriptionId', 'userSubscriptionId'),
     plan: loc(row, 'plan', 'planName'),
-    cardNumber: text(row, 'cardNumber', 'code'),
-    amount: numberOrNull(row, 'amount', 'paidAmount') ?? number(row, 'price'),
+    planId: id(row, 'subscriptionPlanId', 'planId') || undefined,
+    cardNumber: text(row, 'cardNumber'),
+    amount: numberOrNull(row, 'amount', 'paidAmount'),
+    assignmentMode: statedAssignmentMode(row),
     operation,
     channel: text(row, 'channel', 'channelName').toLowerCase().includes('digital') ? 'digital' : text(row, 'channel', 'channelName').toLowerCase().includes('cash') ? 'cash' : null,
-    status: status(row, 'confirmed') === 'pending' ? 'pending' : 'confirmed',
-    performedBy: text(row, 'performedBy', 'cashierName'),
+    status: text(row, 'paymentStatus').toLowerCase() === 'pending' || status(row, '') === 'pending' ? 'pending' : 'confirmed',
+    performedBy: text(row, 'recordedByName', 'performedBy', 'cashierName'),
     date: text(row, 'date', 'createdAt', 'paidAt'),
     canConfirm: status(row, 'confirmed') === 'pending',
   };
@@ -3099,15 +4062,20 @@ function redemption(row: Rec): Redemption {
     merchant: loc(row, 'merchant', 'merchantName'),
     branch: loc(row, 'branch', 'branchName'),
     plan: loc(row, 'plan', 'planName'),
-    cardNumber: text(row, 'cardNumber', 'code'),
+    cardNumber: text(row, 'cardNumber'),
     subscriptionId: id(row, 'subscriptionId', 'userSubscriptionId'),
     benefit: benefitRow ? loc(benefitRow, 'name', 'benefitName') : hasBenefit ? loc(row, 'benefitName', 'benefit') : null,
     benefitType: benefitRow || row['benefitType'] !== undefined || row['benefitTypeName'] !== undefined ? benefitType(benefitRow ?? row) : null,
     at: text(row, 'redeemedAt', 'redeemedOn', 'createdAt', 'at'),
-    performedBy: text(row, 'performedByName', 'performedBy', 'cashierName'),
+    performedBy: text(row, 'redeemedByName', 'performedByName', 'performedBy', 'cashierName'),
     status: row['isCancelled'] === true || status(row, 'completed') === 'cancelled' ? 'cancelled' : 'completed',
     cancelReason: text(row, 'cancelReason', 'reason') || null,
     canCancel: row['canCancel'] !== undefined || row['isCancellable'] !== undefined ? bool(row, 'canCancel', 'isCancellable', false) : row['isCancelled'] === false,
+    sourceType: text(row, 'sourceType') || null,
+    offerId: id(row, 'offerId') || null,
+    offerVersionId: id(row, 'offerVersionId') || null,
+    cardId: id(row, 'cardId', 'subscriptionCardId') || null,
+    quantity: numberOrNull(row, 'quantity'),
   };
 }
 
@@ -3118,10 +4086,10 @@ function batch(row: Rec): CardBatch {
     merchant: loc(row, 'merchant', 'merchantName'),
     plan: loc(row, 'plan', 'planName'),
     quantity: number(row, 'quantity', 'count'),
-    eligibleForPrint: number(row, 'eligibleForPrint', 'available'),
+    eligibleForPrint: numberOrNull(row, 'unsoldQuantity', 'eligibleForPrint', 'available'),
     createdAt: text(row, 'createdAt'),
-    createdBy: text(row, 'createdBy'),
-    exports: number(row, 'exports', 'exportCount'),
+    createdBy: text(row, 'createdByUserId', 'createdBy'),
+    exports: numberOrNull(row, 'exports', 'exportCount'),
     lastExportedAt: text(row, 'lastExportedAt') || null,
   };
 }
@@ -3135,8 +4103,8 @@ function cashier(row: Rec): CashierAccount {
     merchantId: id(row, 'merchantId'),
     merchant: loc(row, 'merchant', 'merchantName'),
     branches,
-    accountStatus: bool(row, 'isEnabled', 'isActive', true) ? 'enabled' : 'disabled',
-    assignmentStatus: branches.length ? 'assigned' : 'unassigned',
+    accountStatus: row['accountActive'] === true ? 'enabled' : row['accountActive'] === false ? 'disabled' : 'unknown',
+    assignmentStatus: row['assignmentActive'] === true ? 'assigned' : row['assignmentActive'] === false ? 'unassigned' : branches.length ? 'assigned' : 'unassigned',
     createdAt: text(row, 'createdAt'),
   };
 }
@@ -3155,7 +4123,9 @@ function branchRecord(row: Rec, fallbackMerchant: string): BranchRecord {
 
 function audit(row: Rec, directory: NameDirectory = { people: new Map(), branches: new Map() }, merchants: Map<string, Loc> = new Map()): AuditEntry {
   const branch = namedLoc(text(row, 'branchNameAr'), text(row, 'branchNameEn'), directory.branches, id(row, 'branchId'));
-  const merchant = merchants.get(id(row, 'merchantId')) ?? null;
+  const merchantName = loc(row, 'merchantName');
+  const merchant = hasLoc(merchantName) ? merchantName : merchants.get(id(row, 'merchantId')) ?? null;
+  const benefit = loc(row, 'benefitName');
   return {
     id: id(row),
     operation: auditOperation(text(row, 'operation', 'action', 'operationType')),
@@ -3167,8 +4137,21 @@ function audit(row: Rec, directory: NameDirectory = { people: new Map(), branche
     previousStatus: text(row, 'previousStatus') || null,
     newStatus: text(row, 'newStatus', 'status') || null,
     reason: text(row, 'reason') || null,
-    performedBy: namedPerson(text(row, 'performedBy', 'performedByName', 'userName'), directory.people, text(row, 'performedByUserId')),
+    performedBy: namedPerson(text(row, 'performedByName', 'performedBy', 'userName'), directory.people, text(row, 'performedByUserId')),
     at: text(row, 'createdAt', 'at'),
+    paymentId: id(row, 'paymentId') || null,
+    redemptionId: id(row, 'redemptionId') || null,
+    categoryId: id(row, 'categoryId') || null,
+    benefitName: hasLoc(benefit) ? benefit : null,
+    currentPlanName: text(row, 'currentPlanNameAr', 'currentPlanName') || null,
+    planName: hasLoc(loc(row, 'planName')) ? loc(row, 'planName') : null,
+    sourceType: text(row, 'sourceType') || null,
+    offerId: id(row, 'offerId') || null,
+    offerVersionId: id(row, 'offerVersionId') || null,
+    periodBenefitId: id(row, 'periodBenefitId') || null,
+    sourcePlanBenefitId: id(row, 'sourcePlanBenefitId') || null,
+    performedByUserId: text(row, 'performedByUserId') || null,
+    customerId: text(row, 'customerId') || null,
   };
 }
 
@@ -3234,6 +4217,10 @@ const AUDIT_OPERATION: Record<string, string> = {
   createbranch: 'createBranch',
   updatebranch: 'updateBranch',
   blockandsuspend: 'blockAndSuspend',
+  categorycreated: 'createCategory',
+  categoryupdated: 'updateCategory',
+  categoryactivated: 'activateCategory',
+  categorydeactivated: 'deactivateCategory',
 };
 
 function auditOperation(raw: string): string {
@@ -3280,12 +4267,16 @@ function transaction(row: Rec): CashierTransaction {
     subscriptionId: id(row, 'subscriptionId', 'userSubscriptionId') || undefined,
     branch: text(row, 'branchNameAr') ? { ar: text(row, 'branchNameAr'), en: text(row, 'branchNameEn', 'branchNameAr') } : loc(row, 'branch', 'branchName'),
     customerName: text(row, 'customerName', 'userFullName', 'fullName'),
-    cardNumber: text(row, 'cardNumber', 'code'),
+    cardNumber: text(row, 'cardNumber'),
     benefit: hasBenefit ? loc(benefitRow ?? row, benefitRow ? 'name' : 'benefitName', benefitRow ? 'offerName' : 'offerName') : null,
-    amount: numberOrNull(row, 'paidAmount', 'amount'),
+    amount: numberOrNull(row, 'recordedPaymentAmount'),
     at: text(row, 'createdAt', 'at', 'date'),
     status: text(row, 'result', 'statusName', 'status').toLowerCase().includes('cancel') ? 'cancelled' : 'completed',
-    reference: text(row, 'reference', 'referenceNumber', 'redemptionId', 'paymentId', 'id'),
+    reference: text(row, 'redemptionId', 'paymentId', 'reference', 'referenceNumber', 'operationId', 'id'),
+    paymentId: id(row, 'paymentId') || null,
+    redemptionId: id(row, 'redemptionId') || null,
+    plan: hasLoc(loc(row, 'planName', 'plan')) ? loc(row, 'planName', 'plan') : null,
+    operationType: text(row, 'operationType', 'operationTypeName') || undefined,
   };
 }
 
@@ -3294,34 +4285,51 @@ function imageUrl(value: string): string | null {
 }
 
 function customerQr(cardRow: Rec): string | null {
-  const statusName = cardStatusName(cardRow);
-  if (statusName !== 'active' && statusName !== 'expired') return null;
+  if (!customerQrVisible(cardRow)) return null;
   const payload = text(cardRow, 'qrCode');
   return /^[0-9a-f]{16,}$/i.test(payload) ? payload : null;
 }
 
+function customerQrVisible(cardRow: Rec): boolean {
+  const statusName = cardStatusName(cardRow);
+  return statusName === 'active' || statusName === 'expired';
+}
+
 function memberCard(cardRow: Rec, subRow: Rec | null): MemberCard {
   const source = subRow ?? cardRow;
-  const end = text(source, 'endDate') || text(cardRow, 'expirationDate', 'endDate');
+  const end = text(source, 'endDate', 'endsAt') || text(cardRow, 'expirationDate', 'endDate', 'endsAt');
   const benefits = list(source['benefits'] ?? cardRow['benefits']);
   return {
     id: id(cardRow, 'id', 'cardId', 'subscriptionCardId') || id(source),
     subscriptionId: (subRow ? id(subRow, 'id', 'subscriptionId', 'userSubscriptionId') : '') || id(cardRow, 'userSubscriptionId', 'subscriptionId') || null,
     planId: id(source, 'planId', 'subscriptionPlanId') || id(cardRow, 'planId', 'subscriptionPlanId') || null,
     cardNumber: text(cardRow, 'cardNumber', 'code', 'cardCode') || text(source, 'cardNumber', 'code'),
-    qrImage: imageUrl(text(cardRow, 'qrImageUrl', 'qrImage', 'qrCodeImage', 'qrCodeUrl')),
+    qrImage: customerQrVisible(cardRow) ? imageUrl(text(cardRow, 'qrImageUrl', 'qrImage', 'qrCodeImage', 'qrCodeUrl')) : null,
     qrCode: customerQr(cardRow),
     merchant: loc(source, 'merchant', 'merchantName', 'businessName'),
     merchantLogo: text(source, 'merchantLogo', 'merchantLogoUrl', 'logoUrl', 'logo') || null,
     plan: loc(source, 'plan', 'planName'),
     cardStatus: cardStatusName(cardRow) as CardStatus,
     subscriptionStatus: subRow ? subscriptionStatusOf(subRow) : null,
-    startDate: text(source, 'startDate') || null,
+    startDate: text(source, 'startDate', 'startsAt') || text(cardRow, 'startsAt', 'startDate') || null,
     endDate: end || null,
     remainingDays: numberOrNull(source, 'remainingDays'),
     benefitsCount: number(source, 'benefitsCount') || benefits.length,
     canRenew: flagAt([source, cardRow], ['canRenew']),
+    recordedPrice: numberOrNull(source, 'recordedPrice'),
+    recordedDurationDays: numberOrNull(source, 'recordedDurationDays'),
+    renewalUnavailableReason: text(source, 'renewalUnavailableReason') || text(cardRow, 'renewalUnavailableReason') || null,
+    merchantId: id(source, 'merchantId') || id(cardRow, 'merchantId') || null,
+    agreementStatus: text(source, 'agreementStatusName') || text(cardRow, 'agreementStatusName') || null,
+    requestedAt: text(source, 'requestedAt') || null,
+    coverUrl: imageUrl(text(source, 'cardCoverImageUrl') || text(cardRow, 'cardCoverImageUrl')),
+    accent: hexColor(text(source, 'primaryColor') || text(cardRow, 'primaryColor')),
+    listedPrice: numberOrNull(source, 'price'),
   };
+}
+
+function hexColor(value: string): string | null {
+  return /^#[0-9a-f]{3,8}$/i.test(value) ? value : null;
 }
 
 function memberUsage(row: Rec): MemberUsage {
@@ -3331,7 +4339,7 @@ function memberUsage(row: Rec): MemberUsage {
     at: text(row, 'createdAt', 'redeemedAt', 'at'),
     benefit: benefitRow ? loc(benefitRow, 'name') : loc(row, 'benefitName', 'benefit'),
     branch: loc(row, 'branch', 'branchName'),
-    status: status(row, 'completed') === 'cancelled' ? 'cancelled' : 'completed',
+    status: row['isCancelled'] === true || status(row, 'completed') === 'cancelled' ? 'cancelled' : 'completed',
   };
 }
 
@@ -3359,11 +4367,29 @@ function scanResult(row: Rec, query: string, readOnly: boolean): ScanResult {
   const message = text(row, 'message', 'reasonMessage', 'detail');
   const redemptionRow = obj(row['redemption']);
   const redeemedRow = obj(row['redeemedBenefit']) ?? (redemptionRow ? obj(row['benefit']) : null);
-  const benefits = [
-    ...list(row['benefits'] ?? row['availableBenefits'] ?? row['periodBenefits']),
+  const guaranteedSeen = new Set<string>();
+  const guaranteedBenefits = [
     ...list(row['guaranteedBenefits']),
-    ...list(row['dynamicOffers']),
-  ].map((benefit) => periodBenefit(benefit, true));
+    ...list(row['benefits'] ?? row['availableBenefits'] ?? row['periodBenefits']).filter((benefit) => {
+      const source = text(benefit, 'sourceType').replace(/[\s_-]+/g, '').toLowerCase();
+      return source !== 'dynamicoffer';
+    }),
+  ]
+    .map((benefit) => periodBenefit(benefit, true))
+    .filter((benefit) => {
+      const key = benefit.periodBenefitId || `${benefit.name.ar}|${benefit.name.en}`;
+      if (guaranteedSeen.has(key)) return false;
+      guaranteedSeen.add(key);
+      return true;
+    });
+  const dynamicOffers = list(row['dynamicOffers']).map((benefit) => periodBenefit(benefit, true));
+  const seen = new Set<string>();
+  const benefits = [...guaranteedBenefits, ...dynamicOffers].filter((benefit) => {
+    const key = benefit.offerId && benefit.offerId !== '0' ? `offer:${benefit.offerId}:${benefit.offerVersionId}` : `benefit:${benefit.periodBenefitId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const selection =
     reason === SELECTION_REQUIRED ||
     reasonName.replace(/[\s_-]+/g, '').toLowerCase() === 'selectionrequired' ||
@@ -3377,22 +4403,132 @@ function scanResult(row: Rec, query: string, readOnly: boolean): ScanResult {
         ? 'notAllowed'
         : 'info';
   const cardPresent = !!item.cardNumber;
+  const knownStatus = explicitCardStatus(cardSource) ?? explicitCardStatus(row);
+  if (cardPresent && knownStatus) {
+    item.status = knownStatus;
+  }
+  const canRenew = typeof row['canRenew'] === 'boolean' ? (row['canRenew'] as boolean) : sub ? sub.flags.canRenew : null;
   return {
     query: item.cardNumber || query,
     outcome,
     reason,
     reasonName,
     message,
-    states: scanStates(cardPresent ? item : null, sub),
+    states: scanStates(cardPresent ? { ...item, status: knownStatus ?? ('' as CardStatus) } : null, sub),
     flags: flagsOf(row),
     messages: message && !readOnly ? [{ code: reasonName || 'INFO', message }] : [],
     card: cardPresent ? item : null,
     subscription: sub,
-    plan: planSource ? plan(planSource) : text(row, 'planName', 'planNameAr') ? plan({ ...row, id: id(row, 'subscriptionPlanId', 'planId'), name: row['planName'], nameAr: row['planNameAr'], nameEn: row['planNameEn'] }) : null,
+    plan: planSource ? plan(planSource) : id(row, 'subscriptionPlanId', 'planId') || text(row, 'planName', 'planNameAr') ? plan({ ...row, id: id(row, 'subscriptionPlanId', 'planId'), name: row['planName'], nameAr: row['planNameAr'], nameEn: row['planNameEn'] }) : null,
     customer: obj(row['customer']) ? customer(obj(row['customer']) as Rec) : text(row, 'fullName', 'customerName') ? customer(row) : null,
     endsAt: text(row, 'endsAt', 'endDate'),
+    cardStatusKnown: !!knownStatus,
+    canRenew,
+    renewalUnavailableReason: text(row, 'renewalUnavailableReason') || sub?.renewalUnavailableReason || null,
+    remainingDays: numberOrNull(row, 'remainingDays') ?? sub?.remainingDays ?? null,
+    guaranteedBenefits,
+    dynamicOffers,
     benefits,
     redemption: redemptionRow ? redemption(redemptionRow) : null,
     redeemedBenefit: redeemedRow ? periodBenefit(redeemedRow, false) : null,
+  };
+}
+
+function categoryName(row: Rec): Loc | null {
+  const name = loc(row, 'categoryName');
+  return hasLoc(name) ? name : null;
+}
+
+function catalogMarks(row: Rec, version?: Rec): Pick<Offer, 'originalPrice' | 'imageUrl' | 'categoryId' | 'categoryName' | 'categoryIsActive'> {
+  const source = version ?? row;
+  const active = row['categoryIsActive'] ?? source['categoryIsActive'];
+  return {
+    originalPrice: numberOrNull(row, 'originalPrice') ?? numberOrNull(source, 'originalPrice'),
+    imageUrl: text(row, 'imageUrl') || text(source, 'imageUrl') || null,
+    categoryId: id(row, 'categoryId') || id(source, 'categoryId') || null,
+    categoryName: categoryName(row) ?? categoryName(source),
+    categoryIsActive: typeof active === 'boolean' ? active : null,
+  };
+}
+
+function marketingWrite(input: { originalPrice?: number | null; imageUrl?: string | null; categoryId?: string | null; clearOriginalPrice?: boolean; clearImageUrl?: boolean; clearCategory?: boolean }): Rec {
+  const body: Rec = {};
+  if (input.clearOriginalPrice) body['clearOriginalPrice'] = true;
+  else if (typeof input.originalPrice === 'number') body['originalPrice'] = input.originalPrice;
+  if (input.clearImageUrl) body['clearImageUrl'] = true;
+  else if (typeof input.imageUrl === 'string' && input.imageUrl.trim()) body['imageUrl'] = input.imageUrl.trim();
+  if (input.clearCategory) body['clearCategory'] = true;
+  else if (input.categoryId) body['categoryId'] = num(input.categoryId) ?? null;
+  return body;
+}
+
+function category(row: Rec): SubscriptionCategory {
+  return {
+    id: id(row),
+    merchantId: id(row, 'merchantId'),
+    name: loc(row, 'name'),
+    description: loc(row, 'description'),
+    sortOrder: number(row, 'sortOrder'),
+    isActive: row['isActive'] === true,
+    imageUrl: text(row, 'imageUrl') || null,
+    createdAt: text(row, 'createdAt'),
+    updatedAt: text(row, 'updatedAt') || null,
+  };
+}
+
+function customerRedemptionHistory(row: Rec): CustomerRedemptionHistory {
+  return {
+    redemptionId: id(row, 'redemptionId', 'id'),
+    subscriptionId: id(row, 'subscriptionId'),
+    merchant: loc(row, 'merchantName', 'merchant'),
+    branch: loc(row, 'branchName', 'branch'),
+    plan: loc(row, 'planName', 'plan'),
+    benefit: loc(row, 'benefitName', 'benefit'),
+    sourceType: text(row, 'sourceType') || null,
+    offerId: id(row, 'offerId') || null,
+    offerVersionId: id(row, 'offerVersionId') || null,
+    cardId: id(row, 'cardId') || null,
+    cardNumber: text(row, 'cardNumber') || null,
+    originalPrice: numberOrNull(row, 'originalPrice'),
+    specialPrice: numberOrNull(row, 'specialPrice'),
+    quantity: numberOrNull(row, 'quantity'),
+    redeemedAt: text(row, 'redeemedAt', 'redeemedOn'),
+    isCancelled: row['isCancelled'] === true,
+    cancelledAt: text(row, 'cancelledAt') || null,
+  };
+}
+
+function customerPaymentHistory(row: Rec): CustomerPaymentHistory {
+  return {
+    paymentId: id(row, 'paymentId', 'id'),
+    subscriptionId: id(row, 'subscriptionId'),
+    merchant: loc(row, 'merchantName', 'merchant'),
+    plan: loc(row, 'planName', 'plan'),
+    branch: loc(row, 'branchName', 'branch'),
+    cardId: id(row, 'cardId') || null,
+    cardNumber: text(row, 'cardNumber') || null,
+    amount: numberOrNull(row, 'amount'),
+    operationType: text(row, 'operationType'),
+    paidAt: text(row, 'paidAt'),
+  };
+}
+
+function customerPeriodHistory(row: Rec): CustomerPeriodHistory {
+  return {
+    subscriptionId: id(row, 'subscriptionId', 'id'),
+    subscriptionPeriodId: id(row, 'subscriptionPeriodId') || null,
+    merchant: loc(row, 'merchantName', 'merchant'),
+    plan: loc(row, 'planName', 'plan'),
+    cardId: id(row, 'cardId') || null,
+    cardNumber: text(row, 'cardNumber') || null,
+    startsAt: text(row, 'startsAt') || null,
+    endsAt: text(row, 'endsAt') || null,
+    recordedPrice: numberOrNull(row, 'recordedPrice'),
+    recordedDurationDays: numberOrNull(row, 'recordedDurationDays'),
+    status: text(row, 'statusName', 'status'),
+    agreementStatus: text(row, 'agreementStatusName') || null,
+    renewedFromSubscriptionId: id(row, 'renewedFromSubscriptionId') || null,
+    nextSubscriptionId: id(row, 'nextSubscriptionId') || null,
+    payments: list(row['payments']).map(customerPaymentHistory),
   };
 }

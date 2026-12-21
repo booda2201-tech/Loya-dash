@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { Observable, of } from 'rxjs';
 import { map, shareReplay, tap } from 'rxjs/operators';
+import { AuthService } from '../../core/services/auth.service';
 import { SubscriptionsApi } from './api';
 import { SubSessionService } from './session.service';
 import { Branch, Lookups, Merchant, PlanRef, StaffRef } from './models';
@@ -12,12 +13,22 @@ import { I18nService } from './i18n.service';
 export class SubLookupsService {
   data: Lookups = { merchants: [], branches: [], plans: [], staff: [] };
   private stream$: Observable<Lookups> | null = null;
+  private boundUser = '';
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly i18n: I18nService,
     private readonly session: SubSessionService,
-  ) {}
+    auth: AuthService,
+  ) {
+    auth.user$.subscribe((user) => {
+      const next = user?.id ?? '';
+      if (this.boundUser && this.boundUser !== next) {
+        this.reset();
+      }
+      this.boundUser = next;
+    });
+  }
 
   load(): Observable<Lookups> {
     if (!this.stream$) {

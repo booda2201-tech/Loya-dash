@@ -92,8 +92,8 @@ type FormMode = 'create' | 'edit' | 'branches';
         <sx-state *ngIf="txError as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="txFor && openTransactions(txFor)"></sx-state>
         <ng-container *ngIf="!txLoading && !txError">
           <div class="sx-filters">
-            <div class="sx-field is-inline"><app-pick [options]="txTypeOptions" [(ngModel)]="txType" (ngModelChange)="txFor && openTransactions(txFor)"></app-pick></div>
-            <small class="sx-hint" *ngIf="txTotal > txRows.length">{{ 'cashiers.latestOf' | t: { n: txRows.length, total: txTotal } }}</small>
+            <div class="sx-field is-inline"><app-pick [options]="txTypeOptions" [(ngModel)]="txType" (ngModelChange)="txFor && resetTx()"></app-pick></div>
+            <small class="sx-hint">{{ 'pager.showing' | t: { from: i18n.num(txRows.length ? (txPage - 1) * txPageSize + 1 : 0), to: i18n.num((txPage - 1) * txPageSize + txRows.length), total: i18n.num(txTotal) } }}</small>
           </div>
           <div class="sx-scroll">
             <table class="sx-table" *ngIf="txRows.length; else noOps">
@@ -113,6 +113,13 @@ type FormMode = 'create' | 'edit' | 'branches';
             </table>
             <ng-template #noOps><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
           </div>
+          <footer class="sx-pager" *ngIf="txTotal > 0">
+            <nav class="sx-pager-nav">
+              <button type="button" class="btn btn-icon" [disabled]="txPage <= 1 || txLoading" (click)="goTx(txPage - 1)"><sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon></button>
+              <span class="sx-pager-page">{{ 'pager.page' | t: { page: txPage, pages: txPages } }}</span>
+              <button type="button" class="btn btn-icon" [disabled]="txPage >= txPages || txLoading" (click)="goTx(txPage + 1)"><sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></button>
+            </nav>
+          </footer>
         </ng-container>
         <div sx-footer><button type="button" class="btn" (click)="txFor = null">{{ 'common.close' | t }}</button></div>
       </sx-modal>
@@ -138,6 +145,8 @@ export class CashiersPageComponent implements OnInit {
   txError: ApiError | null = null;
   txRows: CashierTransaction[] = [];
   txTotal = 0;
+  txPage = 1;
+  readonly txPageSize = 20;
   txType = 'all';
   txTypeOptions: PickOption[] = [];
 
@@ -147,7 +156,7 @@ export class CashiersPageComponent implements OnInit {
     private readonly toast: ToastService,
     private readonly lookups: SubLookupsService,
     private readonly scope: SubScopeService,
-    private readonly i18n: I18nService,
+    readonly i18n: I18nService,
     destroyRef: DestroyRef,
   ) {
     this.list = new PagedList((query) => this.api.cashiers(query), destroyRef, scope, { merchant: true }, { status: 'all' });
@@ -285,13 +294,16 @@ export class CashiersPageComponent implements OnInit {
 
   actionsFor(row: CashierAccount): MenuAction[] {
     const enabled = row.accountStatus === 'enabled';
-    return [
+    const actions: MenuAction[] = [
       { id: 'edit', label: 'common.edit', icon: 'edit' },
       { id: 'branches', label: 'cashiers.assign', icon: 'store' },
       { id: 'transactions', label: 'cashiers.transactions', icon: 'history' },
       { id: 'reset', label: 'ops.resetPassword.title', icon: 'key' },
-      { id: 'toggle', label: enabled ? 'ops.disableCashier.title' : 'ops.enableCashier.title', icon: enabled ? 'ban' : 'checkCircle', tone: enabled ? 'danger' : 'ok' },
     ];
+    if (row.accountStatus === 'enabled' || row.accountStatus === 'disabled') {
+      actions.push({ id: 'toggle', label: enabled ? 'ops.disableCashier.title' : 'ops.enableCashier.title', icon: enabled ? 'ban' : 'checkCircle', tone: enabled ? 'danger' : 'ok' });
+    }
+    return actions;
   }
 
   onAction(action: MenuAction, row: CashierAccount): void {
@@ -315,6 +327,7 @@ export class CashiersPageComponent implements OnInit {
   }
 
   async toggle(row: CashierAccount): Promise<void> {
+    if (row.accountStatus !== 'enabled' && row.accountStatus !== 'disabled') return;
     if (await this.ops.setCashierEnabled(row.id, row.name, row.accountStatus !== 'enabled')) {
       this.list.reload();
     }
@@ -329,9 +342,10 @@ export class CashiersPageComponent implements OnInit {
     this.txError = null;
     if (this.txFor?.id !== row.id) {
       this.txType = 'all';
+      this.txPage = 1;
     }
     this.txFor = row;
-    const query = { page: 1, pageSize: 30, merchantId: row.merchantId, type: this.txType };
+    const query = { page: this.txPage, pageSize: this.txPageSize, merchantId: row.merchantId, type: this.txType };
     this.api.cashierOperations(row.id, query).subscribe({
       next: (page) => {
         this.txRows = page.items;
@@ -343,5 +357,20 @@ export class CashiersPageComponent implements OnInit {
         this.txError = asApiError(error);
       },
     });
+  }
+
+  get txPages(): number {
+    return Math.max(1, Math.ceil(this.txTotal / this.txPageSize));
+  }
+
+  goTx(page: number): void {
+    if (!this.txFor) return;
+    this.txPage = page;
+    this.openTransactions(this.txFor);
+  }
+
+  resetTx(): void {
+    this.txPage = 1;
+    if (this.txFor) this.openTransactions(this.txFor);
   }
 }

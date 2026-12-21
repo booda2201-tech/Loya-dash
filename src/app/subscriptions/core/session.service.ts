@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, of } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/services/auth.service';
@@ -21,11 +21,18 @@ export class SubSessionService {
   profile: SessionProfile | null = null;
   /** Set when the session could not be loaded. The shell shows it instead of leaving the page blank. */
   bootError: ApiError | null = null;
+  private loadSeq = 0;
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly auth: AuthService,
-  ) {}
+  ) {
+    this.auth.user$.subscribe((user) => {
+      if (this.profile && this.profile.id !== (user?.id ?? '')) {
+        this.clear();
+      }
+    });
+  }
 
   get isPreview(): boolean {
     return environment.subscriptionMock;
@@ -86,20 +93,31 @@ export class SubSessionService {
   }
 
   load(): Observable<SessionProfile> {
+    const seq = ++this.loadSeq;
+    const userId = this.auth.user?.id ?? '';
     return this.api.profile(this.role).pipe(tap((profile) => {
+      if (seq !== this.loadSeq || (this.auth.user?.id ?? '') !== userId) {
+        return;
+      }
       this.profile = profile;
       this.bootError = null;
     }));
   }
 
+  /** Same role is not the same person. A different signed-in user always reloads. */
   ensure(): Observable<boolean> {
-    if (this.profile && this.profile.role === this.role) {
-      return new Observable((observer) => {
-        observer.next(true);
-        observer.complete();
-      });
+    const userId = this.auth.user?.id ?? '';
+    if (this.profile && this.profile.role === this.role && this.profile.id === userId) {
+      return of(true);
     }
+    this.profile = null;
     return this.load().pipe(map(() => true));
+  }
+
+  clear(): void {
+    this.loadSeq++;
+    this.profile = null;
+    this.bootError = null;
   }
 
   preview(role: SubRole): void {

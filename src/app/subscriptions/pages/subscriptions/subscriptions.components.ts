@@ -8,7 +8,8 @@ import { MenuAction } from '../../ui/menu.component';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
 import { Loader } from '../../core/loader';
-import { Payment, SubscriptionDetail, SubscriptionRow } from '../../core/models';
+import { Loc, Payment, PeriodBenefit, Redemption, SubscriptionDetail, SubscriptionRow } from '../../core/models';
+import { groupByCategory } from '../../core/benefits';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -29,13 +30,23 @@ import { TableCol } from '../../ui/table.component';
         <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)" [placeholder]="'subs.status' | t"></app-pick></div>
       </div></div>
 
-      <section class="card sx-panel" *ngIf="pending.length">
-        <div class="sx-panel-head"><h2>{{ 'subs.pending' | t }}</h2><span>{{ pending.length | snum }}</span></div>
-        <article class="sx-rec" *ngFor="let row of pending">
+      <section class="card sx-panel">
+        <div class="sx-panel-head"><h2>{{ 'subs.pending' | t }}</h2><span>{{ pending.total | snum }}</span></div>
+        <div class="sx-filters">
+          <label class="sx-search">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="pending.search" (ngModelChange)="pending.onSearch()" [placeholder]="'pending.search' | t" />
+          </label>
+          <div class="sx-field is-inline"><app-pick [options]="planOptions" [ngModel]="pending.filters['planId']" (ngModelChange)="pending.setFilter('planId', $event)" [placeholder]="'common.plan' | t"></app-pick></div>
+        </div>
+        <sx-state *ngIf="pending.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="pending.reload()"></sx-state>
+        <sx-state *ngIf="pending.empty" [compact]="true" code="EMPTY"></sx-state>
+        <article class="sx-rec" *ngFor="let row of pending.items">
           <div class="sx-rec-top">
-            <div class="sx-rec-title"><b>{{ row.customerName }}</b><small>{{ row.plan | loc }}</small></div>
+            <div class="sx-rec-title"><b>{{ row.customerName }}</b><small>{{ row.plan | loc }}</small><small *ngIf="row.phone" dir="ltr">{{ row.phone }}</small></div>
             <b>{{ row.amount | money }}</b>
           </div>
+          <p class="sx-hint" *ngIf="row.availableCards !== undefined">{{ 'pending.stock' | t }}: {{ row.availableCards | snum }}<ng-container *ngIf="row.stockStatus"> · {{ row.stockStatus }}</ng-container></p>
           <footer class="sx-rec-foot">
             <span>{{ row.date | sdatetime }}</span>
             <span class="sx-row-actions">
@@ -44,17 +55,27 @@ import { TableCol } from '../../ui/table.component';
             </span>
           </footer>
         </article>
+        <footer class="sx-pager" *ngIf="pending.total > 0">
+          <span class="sx-pager-info">{{ 'pager.showing' | t: { from: i18n.num((pending.page - 1) * pending.pageSize + 1), to: i18n.num(pending.page * pending.pageSize < pending.total ? pending.page * pending.pageSize : pending.total), total: i18n.num(pending.total) } }}</span>
+          <nav class="sx-pager-nav">
+            <button type="button" class="btn btn-icon" [disabled]="pending.page <= 1 || pending.loading" (click)="pending.goTo(pending.page - 1)"><sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon></button>
+            <span class="sx-pager-page">{{ 'pager.page' | t: { page: pending.page, pages: pending.pages } }}</span>
+            <button type="button" class="btn btn-icon" [disabled]="pending.page >= pending.pages || pending.loading" (click)="pending.goTo(pending.page + 1)"><sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></button>
+          </nav>
+        </footer>
       </section>
 
-      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)" [note]="'lists.loadedNote' | t">
+      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)">
         <ng-template #cell let-row let-col="col">
           <ng-container [ngSwitch]="col.key">
             <strong *ngSwitchCase="'customer'">{{ row.customerName || '—' }}</strong>
-            <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
+            <span *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</span>
+            <span *ngSwitchCase="'plan'">{{ row.plan | loc }}<small class="sx-sub" *ngIf="row.currentPlan">{{ 'subs.currentPlan' | t }}: {{ row.currentPlan | loc }}</small></span>
             <span *ngSwitchCase="'card'">{{ row.cardNumber || '—' }}</span>
             <span *ngSwitchCase="'period'">{{ row.startDate | sdate }} – {{ row.endDate | sdate }}<small class="sx-sub">{{ row.remainingDays === null ? '—' : ('common.days' | t: { n: row.remainingDays }) }}</small></span>
-            <span *ngSwitchCase="'paid'">{{ row.paidAmount | money }}</span>
+            <span *ngSwitchCase="'paid'">{{ row.paidAmount | money }}<small class="sx-sub" *ngIf="row.recordedPrice != null">{{ 'subs.recordedPrice' | t }}: {{ row.recordedPrice | money }}</small></span>
             <sx-badge *ngSwitchCase="'status'" kind="subscription" [value]="row.status"></sx-badge>
+            <span *ngSwitchCase="'agreement'">{{ row.agreementStatus ? (('subs.agreement.' + row.agreementStatus) | t) : '—' }}</span>
           </ng-container>
         </ng-template>
         <ng-template #actions let-row>
@@ -66,6 +87,7 @@ import { TableCol } from '../../ui/table.component';
               <i class="sx-rec-mark" aria-hidden="true">{{ row.customerName.charAt(0) }}</i>
               <div class="sx-rec-title"><b>{{ row.customerName }}</b><small dir="ltr" class="sx-num">{{ row.phone }}</small></div>
               <sx-badge class="sx-rec-end" kind="subscription" [value]="row.status"></sx-badge>
+              <small>{{ row.agreementStatus ? (('subs.agreement.' + row.agreementStatus) | t) : '—' }}</small>
             </div>
             <dl class="sx-rec-facts">
               <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ row.plan | loc }}</dd></div>
@@ -94,10 +116,10 @@ import { TableCol } from '../../ui/table.component';
 })
 export class SubscriptionsPageComponent implements OnInit {
   readonly list: PagedList<SubscriptionRow>;
+  readonly pending: PagedList<Payment>;
   cols: TableCol[] = [];
   planOptions: PickOption[] = [];
   statusOptions: PickOption[] = [];
-  pending: Payment[] = [];
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -105,39 +127,35 @@ export class SubscriptionsPageComponent implements OnInit {
     private readonly lookups: SubLookupsService,
     private readonly scope: SubScopeService,
     private readonly router: Router,
-    private readonly i18n: I18nService,
+    readonly i18n: I18nService,
     private readonly ops: SubOpsService,
     destroyRef: DestroyRef,
   ) {
     this.list = new PagedList((query) => this.api.subscriptions(query), destroyRef, scope, { merchant: true }, { planId: 'all', status: 'all' });
+    this.pending = new PagedList((query) => this.api.pendingPayments(query), destroyRef, scope, { merchant: true, dates: true }, { planId: 'all' });
     this.scope.changes$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
       if (this.list.filters['planId'] !== 'all') {
         this.list.setFilter('planId', 'all');
       }
+      if (this.pending.filters['planId'] !== 'all') {
+        this.pending.setFilter('planId', 'all');
+      }
       this.planOptions = this.lookups.planOptions(this.scope.merchantId, true);
-      this.loadPending();
     });
   }
 
   confirm(row: Payment): void {
     void this.ops.confirmPayment(row).then((ok) => {
-      if (ok) this.loadPending();
+      if (ok) this.pending.reload();
     });
   }
 
   cancelPending(row: Payment): void {
     void this.ops.cancelPending(row).then((ok) => {
       if (ok) {
-        this.loadPending();
+        this.pending.reload();
         this.list.reload();
       }
-    });
-  }
-
-  private loadPending(): void {
-    this.api.pendingPayments({ page: 1, pageSize: 20, merchantId: this.scope.merchantId }).subscribe({
-      next: (page) => (this.pending = page.items),
-      error: () => (this.pending = []),
     });
   }
 
@@ -145,19 +163,21 @@ export class SubscriptionsPageComponent implements OnInit {
     const t = (key: string) => this.i18n.t(key);
     this.cols = [
       { key: 'customer', label: t('subs.customerName') },
-      { key: 'plan', label: t('common.plan'), hide: 'md' },
+      { key: 'merchant', label: t('common.merchant'), hide: 'lg' },
+      { key: 'plan', label: t('subs.historicalPlan'), hide: 'md' },
       { key: 'card', label: t('common.cardNumber'), nowrap: true },
       { key: 'period', label: t('subs.period') },
       { key: 'paid', label: t('subs.paid'), hide: 'lg', align: 'end' },
       { key: 'status', label: t('subs.status') },
+      { key: 'agreement', label: t('subs.agreement'), hide: 'md' },
     ];
     this.statusOptions = [
       { value: 'all', label: t('common.allStatuses') },
-      ...(['pendingPayment', 'active', 'expired', 'cancelled', 'suspended', 'terminated'] as const).map((value) => ({ value, label: t(`status.subscription.${value}`) })),
+      ...(['pendingPayment', 'active', 'expired', 'cancelled', 'terminated'] as const).map((value) => ({ value, label: t(`status.subscription.${value}`) })),
     ];
     this.lookups.load().subscribe(() => (this.planOptions = this.lookups.planOptions(this.scope.merchantId, true)));
     this.list.start();
-    this.loadPending();
+    this.pending.start();
   }
 
   open(row: SubscriptionRow): void {
@@ -204,11 +224,13 @@ type DetailTab = 'overview' | 'benefits' | 'periods' | 'payments' | 'redemptions
           <header class="sx-record">
             <div>
               <h1>{{ sub.customerName || '—' }}</h1>
-              <p>{{ sub.plan | loc }} · {{ sub.merchant | loc }}</p>
+              <p>{{ 'subs.historicalPlan' | t }}: {{ sub.plan | loc }} · {{ sub.merchant | loc }}</p>
+              <p *ngIf="sub.currentPlan">{{ 'subs.currentPlan' | t }}: {{ sub.currentPlan | loc }}</p>
               <p dir="ltr">{{ sub.customer.phone || '—' }}</p>
             </div>
             <div class="sx-record-badges">
               <div><small>{{ 'subs.subStatus' | t }}</small><sx-badge kind="subscription" [value]="sub.status"></sx-badge></div>
+              <div><small>{{ 'subs.agreement' | t }}</small><span>{{ sub.agreementStatus ? (('subs.agreement.' + sub.agreementStatus) | t) : '—' }}</span></div>
               <div><small>{{ 'subs.planStatus' | t }}</small><sx-badge kind="plan" [value]="sub.planStatus"></sx-badge></div>
               <div><small>{{ 'subs.cardStatus' | t }}</small><sx-badge *ngIf="sub.cardStatus; else missingStatus" kind="card" [value]="sub.cardStatus"></sx-badge><ng-template #missingStatus>—</ng-template></div>
             </div>
@@ -220,6 +242,9 @@ type DetailTab = 'overview' | 'benefits' | 'periods' | 'payments' | 'redemptions
               <div><dt>{{ 'subs.end' | t }}</dt><dd>{{ sub.endDate | sdate }}</dd></div>
               <div><dt>{{ 'subs.remaining' | t }}</dt><dd>{{ sub.remainingDays === null ? '—' : ('common.days' | t: { n: sub.remainingDays }) }}</dd></div>
               <div><dt>{{ 'subs.paid' | t }}</dt><dd>{{ sub.paidAmount | money }}</dd></div>
+              <div><dt>{{ 'subs.recordedPrice' | t }}</dt><dd>{{ sub.recordedPrice | money }}</dd></div>
+              <div><dt>{{ 'subs.recordedDuration' | t }}</dt><dd>{{ sub.recordedDurationDays == null ? '—' : ('common.days' | t: { n: sub.recordedDurationDays }) }}</dd></div>
+              <div><dt>{{ 'subs.renewal' | t }}</dt><dd>{{ (sub.flags.canRenew ? 'subs.renewalYes' : 'subs.renewalNo') | t }}<small class="sx-sub" *ngIf="sub.renewalUnavailableReason">{{ sub.renewalUnavailableReason }}</small></dd></div>
             </dl>
             <div class="sx-action-row" *ngIf="(sub.flags | actions: 'subscription').length">
               <button *ngFor="let action of sub.flags | actions: 'subscription'" type="button" class="btn btn-ghost" [ngClass]="action.tone ? 'tone-' + action.tone : ''" (click)="run(action, sub)">
@@ -263,9 +288,7 @@ type DetailTab = 'overview' | 'benefits' | 'periods' | 'payments' | 'redemptions
               <div class="sx-banner tone-info"><sx-icon name="info"></sx-icon><span>{{ 'subs.benefitsReadOnly' | t }}</span></div>
               <sx-state *ngIf="sub.benefits === null" [compact]="true" code="UNKNOWN" [message]="'subs.benefitsUnavailable' | t"></sx-state>
               <sx-state *ngIf="sub.benefits?.length === 0" [compact]="true" code="EMPTY" [message]="'subs.noCurrentPeriod' | t"></sx-state>
-              <div class="sx-benefits-grid" *ngIf="sub.benefits?.length">
-                <sx-benefit-card *ngFor="let b of sub.benefits" [benefit]="b"></sx-benefit-card>
-              </div>
+              <sx-membership-content *ngIf="sub.benefits?.length" [benefits]="sub.benefits" [branches]="branchChoices"></sx-membership-content>
             </section>
 
             <section *ngSwitchCase="'periods'" class="sx-stack">
@@ -293,37 +316,34 @@ type DetailTab = 'overview' | 'benefits' | 'periods' | 'payments' | 'redemptions
             </section>
 
             <article *ngSwitchCase="'payments'" class="card sx-panel">
-              <div class="sx-scroll" *ngIf="sub.payments.length; else none">
-                <table class="sx-table">
-                  <thead><tr><th>{{ 'common.reference' | t }}</th><th>{{ 'common.date' | t }}</th><th>{{ 'common.operation' | t }}</th><th class="align-end">{{ 'common.amount' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.by' | t }}</th><th>{{ 'common.status' | t }}</th></tr></thead>
-                  <tbody>
-                    <tr *ngFor="let p of sub.payments">
-                      <td><code class="sx-code">{{ p.reference }}</code></td><td>{{ p.date | sdatetime }}</td>
-                      <td><sx-badge kind="operation" [value]="p.operation"></sx-badge></td>
-                      <td class="align-end">{{ p.amount | money }}</td><td>{{ p.branch | loc }}</td><td>{{ p.performedBy }}</td>
-                      <td><sx-badge kind="payment" [value]="p.status"></sx-badge></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <ng-template #none><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
+              <sx-table [list]="payments" [cols]="payCols">
+                <ng-template #cell let-row let-col="col">
+                  <ng-container [ngSwitch]="col.key">
+                    <span *ngSwitchCase="'reference'"><code class="sx-code">{{ row.reference }}</code></span>
+                    <span *ngSwitchCase="'date'">{{ row.date | sdatetime }}</span>
+                    <sx-badge *ngSwitchCase="'operation'" kind="operation" [value]="row.operation"></sx-badge>
+                    <span *ngSwitchCase="'amount'">{{ row.amount | money }}</span>
+                    <span *ngSwitchCase="'branch'">{{ row.branch | loc }}</span>
+                    <span *ngSwitchCase="'by'">{{ row.performedBy || '—' }}</span>
+                    <sx-badge *ngSwitchCase="'status'" kind="payment" [value]="row.status"></sx-badge>
+                  </ng-container>
+                </ng-template>
+              </sx-table>
             </article>
 
             <article *ngSwitchCase="'redemptions'" class="card sx-panel">
-              <div class="sx-scroll" *ngIf="sub.redemptions.length; else none">
-                <table class="sx-table">
-                  <thead><tr><th>{{ 'common.dateTime' | t }}</th><th>{{ 'benefit.one' | t }}</th><th>{{ 'common.branch' | t }}</th><th>{{ 'common.by' | t }}</th><th>{{ 'common.status' | t }}</th><th>{{ 'common.reason' | t }}</th></tr></thead>
-                  <tbody>
-                    <tr *ngFor="let r of sub.redemptions">
-                      <td>{{ r.at | sdatetime }}</td>
-                      <td><span class="sx-benefit-inline" *ngIf="r.benefit; else noName"><sx-badge *ngIf="r.benefitType" kind="benefitType" [value]="r.benefitType"></sx-badge>{{ r.benefit | loc }}</span><ng-template #noName>—</ng-template></td>
-                      <td>{{ r.branch | loc }}</td><td>{{ r.performedBy }}</td>
-                      <td><sx-badge kind="redemption" [value]="r.status"></sx-badge></td><td>{{ r.cancelReason || '—' }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <ng-template #none><sx-state [compact]="true" code="EMPTY"></sx-state></ng-template>
+              <sx-table [list]="redemptions" [cols]="redCols">
+                <ng-template #cell let-row let-col="col">
+                  <ng-container [ngSwitch]="col.key">
+                    <span *ngSwitchCase="'at'">{{ row.at | sdatetime }}</span>
+                    <span *ngSwitchCase="'benefit'">{{ row.benefit ? (row.benefit | loc) : '—' }}</span>
+                    <span *ngSwitchCase="'branch'">{{ row.branch | loc }}</span>
+                    <span *ngSwitchCase="'by'">{{ row.performedBy || '—' }}</span>
+                    <span *ngSwitchCase="'card'">{{ row.cardNumber || '—' }}</span>
+                    <sx-badge *ngSwitchCase="'status'" kind="redemption" [value]="row.status"></sx-badge>
+                  </ng-container>
+                </ng-template>
+              </sx-table>
             </article>
 
             <article *ngSwitchCase="'replacements'" class="card sx-panel">
@@ -365,17 +385,46 @@ export class SubscriptionDetailPageComponent implements OnInit, OnDestroy {
   readonly tabs: DetailTab[] = ['overview', 'benefits', 'periods', 'payments', 'redemptions', 'replacements', 'activity'];
   readonly periodKinds = ['current', 'future', 'previous'] as const;
   tab: DetailTab = 'overview';
+  payments!: PagedList<Payment>;
+  redemptions!: PagedList<Redemption>;
+  payCols: TableCol[] = [];
+  redCols: TableCol[] = [];
+  branchChoices: { id: string; name: Loc }[] = [];
   private id = '';
+  private historyStarted = false;
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly route: ActivatedRoute,
     private readonly runner: SubActionRunner,
     readonly i18n: I18nService,
-  ) {}
+    scope: SubScopeService,
+    destroyRef: DestroyRef,
+  ) {
+    this.payments = new PagedList((query) => this.api.payments({ ...query, subscriptionId: this.id }), destroyRef, scope, { merchant: true });
+    this.redemptions = new PagedList((query) => this.api.redemptions({ ...query, subscriptionId: this.id }), destroyRef, scope, { merchant: true });
+  }
 
   ngOnInit(): void {
     this.id = this.route.snapshot.paramMap.get('id') ?? '';
+    const t = (key: string) => this.i18n.t(key);
+    this.payCols = [
+      { key: 'reference', label: t('common.reference') },
+      { key: 'date', label: t('common.date') },
+      { key: 'operation', label: t('common.operation') },
+      { key: 'amount', label: t('common.amount') },
+      { key: 'branch', label: t('common.branch') },
+      { key: 'by', label: t('common.by') },
+      { key: 'status', label: t('common.status') },
+    ];
+    this.redCols = [
+      { key: 'at', label: t('common.dateTime') },
+      { key: 'benefit', label: t('benefit.one') },
+      { key: 'branch', label: t('common.branch') },
+      { key: 'by', label: t('common.by') },
+      { key: 'card', label: t('common.cardNumber') },
+      { key: 'status', label: t('common.status') },
+    ];
     this.load();
   }
 
@@ -384,7 +433,21 @@ export class SubscriptionDetailPageComponent implements OnInit, OnDestroy {
   }
 
   load(): void {
-    this.loader.run(this.api.subscription(this.id));
+    this.loader.run(this.api.subscription(this.id), (detail) => {
+      if (!detail.merchantId) return;
+      this.api.merchantBranches(detail.merchantId).subscribe({
+        next: (rows) => (this.branchChoices = rows),
+        error: () => (this.branchChoices = []),
+      });
+    });
+    if (!this.historyStarted) {
+      this.historyStarted = true;
+      this.payments.start();
+      this.redemptions.start();
+    } else {
+      this.payments.reload();
+      this.redemptions.reload();
+    }
   }
 
   /** Share of the current period already used, for the progress bar only (the Backend owns the real dates). */
@@ -399,6 +462,11 @@ export class SubscriptionDetailPageComponent implements OnInit, OnDestroy {
 
   countOf(sub: SubscriptionDetail, kind: 'current' | 'future' | 'previous'): number {
     return sub.periods.filter((period) => period.kind === kind).length;
+  }
+
+  benefitGroups(sub: SubscriptionDetail, offers: boolean): { name: string; items: PeriodBenefit[] }[] {
+    const rows = (sub.benefits ?? []).filter((benefit) => offers === !!benefit.offerId);
+    return groupByCategory(rows, this.i18n, 'scan.uncategorized');
   }
 
   async run(action: MenuAction | ActionDef, sub: SubscriptionDetail): Promise<void> {

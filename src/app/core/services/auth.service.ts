@@ -15,6 +15,7 @@ import {
   roleFromAuth,
   unwrapOne,
 } from '../api/loya';
+import { clearAttempts } from '../../subscriptions/core/attempt-key';
 import { AuthUser, Role } from '../models';
 
 const LEGACY_KEYS = ['loya-session', 'loya-atelier-theme', 'loya-sidebar-collapsed'];
@@ -106,17 +107,15 @@ export class AuthService {
     email: string;
     password: string;
     phoneNumber: string;
-    role: Role;
   }): Observable<AuthUser> {
-    // Public registration persists Merchant or User. Admin and Cashier are not self-assigned.
-    const role = input.role === 'merchant' ? 'Merchant' : 'User';
+    // Public registration creates a customer only. Merchant accounts are not self-assigned.
     return this.http
       .post<unknown>(`${environment.apiUrl}/Auth/register`, {
         fullName: input.fullName,
         email: input.email,
         password: input.password,
         phoneNumber: input.phoneNumber,
-        role,
+        role: 'User',
       })
       .pipe(
         switchMap((payload) => {
@@ -250,7 +249,18 @@ export class AuthService {
   private clear(): void {
     localStorage.removeItem(TOKEN_KEY);
     this.dropLegacyStorage();
+    this.dropBranchStorage();
+    clearAttempts();
     this.userSubject.next(null);
+  }
+
+  private dropBranchStorage(): void {
+    const keys: string[] = [];
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (key === 'loya-sub-branch' || key?.startsWith('loya-sub-branch:')) keys.push(key);
+    }
+    keys.forEach((key) => localStorage.removeItem(key));
   }
 
   private dropLegacyStorage(): void {

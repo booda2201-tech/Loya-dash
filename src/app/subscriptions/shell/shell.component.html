@@ -3,7 +3,8 @@
 
   <aside class="sx-side" [class.is-collapsed]="!session.isCustomer && sidebar.collapsed && !sidebar.mobileOpen" [class.is-open]="sidebar.mobileOpen" [attr.aria-label]="'nav.title' | t">
     <div class="sx-brand">
-      <img *ngIf="logoOk" class="sx-logo-img" src="assets/brand/loya-logo.svg" alt="Loya" (error)="logoOk = false" />
+      <img *ngIf="logoOk && showNavLabel" class="sx-logo-img" src="assets/brand/loya-logo.png" alt="Loya" (error)="logoOk = false" />
+      <img *ngIf="logoOk && !showNavLabel" class="sx-logo-img is-mark" src="assets/brand/loya-mark.png" alt="Loya" (error)="logoOk = false" />
       <div class="sx-brand-copy" *ngIf="showNavLabel && !logoOk">
         <strong>{{ 'brand.name' | t }}</strong>
         <small>{{ 'brand.module' | t }}</small>
@@ -46,7 +47,7 @@
         <button *ngIf="showBack; else brandMark" type="button" class="sx-round" [attr.aria-label]="'common.back' | t" (click)="goBack()">
           <sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon>
         </button>
-        <ng-template #brandMark><img *ngIf="logoOk" class="sx-logo-img" src="assets/brand/loya-logo.svg" alt="" (error)="logoOk = false" /></ng-template>
+        <ng-template #brandMark><img *ngIf="logoOk" class="sx-logo-img" src="assets/brand/loya-logo.png" alt="Loya" (error)="logoOk = false" /></ng-template>
 
         <div class="sx-editorial-tools">
           <button type="button" class="sx-round" [attr.aria-label]="'common.theme' | t" (click)="flipTheme($event)">
@@ -70,7 +71,7 @@
       <button *ngIf="showBack; else glassLogo" type="button" class="sx-round is-sm" [attr.aria-label]="'common.back' | t" [attr.tabindex]="scrolled ? 0 : -1" (click)="goBack()">
         <sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon>
       </button>
-      <ng-template #glassLogo><img *ngIf="logoOk" class="sx-logo-img is-sm" src="assets/brand/loya-logo.svg" alt="" (error)="logoOk = false" /></ng-template>
+      <ng-template #glassLogo><img *ngIf="logoOk" class="sx-logo-img is-sm" src="assets/brand/loya-logo.png" alt="Loya" (error)="logoOk = false" /></ng-template>
       <strong class="sx-glassbar-title">{{ titleKey | t }}</strong>
       <button type="button" class="sx-round is-sm" [attr.aria-label]="'nav.title' | t" [attr.tabindex]="scrolled ? 0 : -1" (click)="setMore(true)">
         <span class="sx-avatar is-sm">{{ initials }}</span>
@@ -112,6 +113,7 @@
           <div class="sx-account-pop" *ngIf="accountOpen">
             <strong>{{ profileName }}</strong>
             <small>{{ 'role.' + session.role | t }}</small>
+            <button type="button" (click)="openPassword()"><sx-icon name="lock"></sx-icon>{{ 'account.password' | t }}</button>
             <button type="button" (click)="leave()"><sx-icon name="logout"></sx-icon>{{ 'nav.exit' | t }}</button>
           </div>
         </div>
@@ -121,6 +123,7 @@
             <strong>{{ profileName }}</strong>
             <small>{{ 'role.' + session.role | t }}</small>
           </div>
+          <button *ngIf="session.isCashier" type="button" class="btn btn-ghost" (click)="openPassword()">{{ 'account.password' | t }}</button>
         </div>
       </div>
     </header>
@@ -174,6 +177,10 @@
 
     <main class="sx-main">
       <sx-state *ngIf="session.bootError as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="retryBoot()"></sx-state>
+      <div class="sx-boot" *ngIf="rebuilding" role="status">
+        <img *ngIf="logoOk" src="assets/brand/loya-logo.png" alt="Loya" />
+        <span>{{ 'common.loading' | t }}</span>
+      </div>
       <router-outlet *ngIf="!rebuilding && !session.bootError"></router-outlet>
     </main>
   </div>
@@ -245,11 +252,32 @@
         <button type="button" class="btn btn-ghost" (click)="flipTheme($event)">
           <sx-icon [name]="theme.theme === 'dark' ? 'sun' : 'moon'"></sx-icon>{{ 'common.theme' | t }}
         </button>
+        <button *ngIf="!session.isCustomer" type="button" class="btn btn-ghost" (click)="openPassword()">
+          <sx-icon name="lock"></sx-icon>{{ 'account.password' | t }}
+        </button>
         <button type="button" class="btn btn-ghost tone-danger" (click)="leave()">
           <sx-icon name="logout"></sx-icon>{{ 'nav.exit' | t }}
         </button>
       </footer>
     </section>
   </ng-container>
+  <sx-modal [open]="passwordOpen" [title]="'account.password' | t" [busy]="passwordSaving" (closed)="passwordOpen = false">
+    <form class="sx-form" (ngSubmit)="savePassword()" novalidate>
+      <div class="sx-field">
+        <label for="sx-current-password">{{ 'customer.currentPassword' | t }}</label>
+        <input id="sx-current-password" class="sx-input" type="password" name="current" [(ngModel)]="currentPassword" autocomplete="current-password" />
+      </div>
+      <div class="sx-field">
+        <label for="sx-new-password">{{ 'customer.newPassword' | t }}</label>
+        <input id="sx-new-password" class="sx-input" type="password" name="next" [(ngModel)]="newPassword" autocomplete="new-password" />
+      </div>
+      <div class="sx-banner tone-bad" *ngIf="passwordError"><span>{{ passwordError }}</span></div>
+      <div class="sx-banner tone-ok" *ngIf="passwordSaved">{{ 'account.passwordSaved' | t }}</div>
+    </form>
+    <div sx-footer>
+      <button type="button" class="btn btn-ghost" (click)="passwordOpen = false">{{ 'common.cancel' | t }}</button>
+      <button type="button" class="btn" [disabled]="passwordSaving" (click)="savePassword()">{{ 'common.save' | t }}</button>
+    </div>
+  </sx-modal>
   <sx-overlays></sx-overlays>
 </div>

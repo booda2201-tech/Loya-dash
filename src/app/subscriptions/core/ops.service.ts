@@ -1,13 +1,13 @@
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
-import { SubscriptionsApi } from './api';
+import { Observable, firstValueFrom, throwError } from 'rxjs';
+import { catchError, map, tap } from 'rxjs/operators';
+import { ApiError, SubscriptionsApi } from './api';
+import { attemptKey, clearAttempt, isUnresolvedFailure, markUnresolved, unresolvedConflict } from './attempt-key';
 import { ConfirmOptions, DialogField, DialogService } from './dialog.service';
 import { I18nService } from './i18n.service';
 import { SubLookupsService } from './lookups.service';
 import { benefitValue, remainingText } from './benefits';
-import { newIdempotencyKey } from './idempotency';
-import { OpResult, Payment, PeriodBenefit, Plan, RedeemResult, Redemption } from './models';
+import { AssignmentMode, OpResult, Payment, PeriodBenefit, Plan, RedeemResult, Redemption } from './models';
 import { SubScopeService } from './scope.service';
 import { ToastService } from './toast.service';
 
@@ -176,7 +176,7 @@ export class SubOpsService {
       { label: this.i18n.t('benefit.value'), value: benefitValue(this.i18n, benefit) },
       { label: this.i18n.t('benefit.remaining'), value: remainingText(this.i18n, benefit) },
     ].filter((row): row is { label: string; value: string } => !!row);
-    const idempotencyKey = newIdempotencyKey();
+    const benefitKey = benefit.offerId ? `offer:${benefit.offerId}:${benefit.offerVersionId}` : `benefit:${benefit.periodBenefitId}`;
     const result = await this.dialog.confirm<RedeemResult>({
       title: this.i18n.t('ops.redeem.title'),
       message: this.i18n.t('ops.redeem.msg'),
@@ -184,16 +184,33 @@ export class SubOpsService {
       reason: 'none',
       fields,
       confirmLabel: this.i18n.t('ops.redeem.confirm'),
-      run: (values) =>
-        this.api.redeem({
-          code: target.code,
-          periodBenefitId: benefit.periodBenefitId,
-          offerId: benefit.offerId,
-          offerVersionId: benefit.offerVersionId,
-          sourceType: benefit.sourceType,
-          branchId: fixedBranch ?? values['branch'],
-          idempotencyKey,
-        }),
+      run: (values) => {
+        const branchId = fixedBranch ?? values['branch'];
+        const liveIdentity = `redeem:${target.cardNumber || target.code}:${benefitKey}:${branchId}`;
+        if (unresolvedConflict(`redeem:${target.cardNumber || target.code}:${benefitKey}:`, liveIdentity)) {
+          return throwError(() => new ApiError('CONFLICT', this.i18n.t('ops.unresolvedConflict'), 409));
+        }
+        const key = attemptKey(liveIdentity);
+        return this.api
+          .redeem({
+            code: target.code,
+            periodBenefitId: benefit.periodBenefitId,
+            offerId: benefit.offerId,
+            offerVersionId: benefit.offerVersionId,
+            sourceType: benefit.sourceType,
+            branchId,
+            idempotencyKey: key,
+          })
+          .pipe(
+            tap(() => clearAttempt(liveIdentity)),
+            catchError((error: unknown) => {
+              if (isUnresolvedFailure(error)) {
+                markUnresolved(liveIdentity);
+              }
+              return throwError(() => error);
+            }),
+          );
+      },
     });
     if (!result) {
       return null;
@@ -220,9 +237,41 @@ export class SubOpsService {
     );
   }
 
-  confirmPayment(payment: Payment): Promise<boolean> {
-    const idempotencyKey = newIdempotencyKey();
+  async confirmPayment(payment: Payment): Promise<boolean> {
     const branchId = this.scope.branchId !== 'all' ? this.scope.branchId : '';
+    if (!branchId) {
+      this.toast.error(this.i18n.t('cashier.branchRequired'));
+      return false;
+    }
+    const mode = await this.assignmentModeOf(payment);
+    if (!mode) {
+      this.toast.error(this.i18n.t('pending.assignmentUnknown'));
+      return false;
+    }
+    const fields: DialogField[] = [];
+    if (mode === 'both') {
+      fields.push({
+        key: 'assignment',
+        label: this.i18n.t('activate.allocation'),
+        type: 'pick',
+        required: true,
+        value: 'Digital',
+        options: [
+          { value: 'Digital', label: this.i18n.t('activate.digital') },
+          { value: 'Physical', label: this.i18n.t('activate.physical') },
+        ],
+      });
+    }
+    if (mode !== 'digitalOnly') {
+      fields.push({
+        key: 'cardCode',
+        label: this.i18n.t('activate.cardLabel'),
+        type: 'text',
+        code: true,
+        required: mode === 'physicalOnly',
+        placeholder: this.i18n.t('activate.physicalHint'),
+      });
+    }
     return this.confirmOp(
       {
         title: this.i18n.t('ops.confirmPayment.title'),
@@ -232,41 +281,65 @@ export class SubOpsService {
           { label: this.i18n.t('common.customer'), value: payment.customerName },
           { label: this.i18n.t('common.plan'), value: this.i18n.loc(payment.plan) },
           { label: this.i18n.t('common.amount'), value: this.i18n.money(payment.amount) },
+          { label: this.i18n.t('plans.assignment'), value: this.i18n.t('plans.mode.' + mode) },
         ],
         reason: 'none',
-        fields: [
-          {
-            key: 'assignment',
-            label: this.i18n.t('activate.allocation'),
-            type: 'pick',
-            required: true,
-            value: 'Digital',
-            options: [
-              { value: 'Digital', label: this.i18n.t('activate.digital') },
-              { value: 'Physical', label: this.i18n.t('activate.physical') },
-            ],
-          },
-          {
-            key: 'cardCode',
-            label: this.i18n.t('activate.cardLabel'),
-            type: 'text',
-            code: true,
-            placeholder: this.i18n.t('activate.physicalHint'),
-          },
-        ],
+        fields,
         confirmLabel: this.i18n.t('ops.confirmPayment.confirm'),
-        run: (values) =>
-          this.wrap(
+        run: (values) => {
+          const assignment = mode === 'physicalOnly' || values['assignment'] === 'Physical' ? 'Physical' : 'Digital';
+          const cardCode = assignment === 'Physical' ? values['cardCode'] ?? '' : '';
+          if (assignment === 'Physical' && !cardCode) {
+            return throwError(() => new ApiError('VALIDATION', this.i18n.t('validation.required'), 400));
+          }
+          const identity = `confirm:${payment.id}:${assignment}:${cardCode}`;
+          if (unresolvedConflict(`confirm:${payment.id}:`, identity)) {
+            return throwError(() => new ApiError('CONFLICT', this.i18n.t('ops.unresolvedConflict'), 409));
+          }
+          const idempotencyKey = attemptKey(identity);
+          return this.wrap(
             this.api.confirmPayment(payment.id, {
               idempotencyKey,
-              assignment: values['assignment'] === 'Physical' ? 'Physical' : 'Digital',
-              cardCode: values['cardCode'],
+              assignment,
+              cardCode: cardCode || undefined,
               branchId,
             }),
-          ),
+          ).pipe(
+            tap(() => clearAttempt(identity)),
+            catchError((error: unknown) => {
+              if (isUnresolvedFailure(error)) {
+                markUnresolved(identity);
+              }
+              return throwError(() => error);
+            }),
+          );
+        },
       },
       'toast.paymentConfirmed',
     );
+  }
+
+  private async assignmentModeOf(payment: Payment): Promise<AssignmentMode | null> {
+    if (payment.assignmentMode) {
+      return payment.assignmentMode;
+    }
+    let planId = payment.planId ?? '';
+    if (!planId) {
+      try {
+        const detail = await firstValueFrom(this.api.subscription(payment.subscriptionId || payment.id));
+        planId = detail.planId || '';
+      } catch {
+        return null;
+      }
+    }
+    if (!planId) {
+      return null;
+    }
+    try {
+      return await firstValueFrom(this.api.planAssignmentMode(planId));
+    } catch {
+      return null;
+    }
   }
 
   cancelPending(payment: Payment): Promise<boolean> {

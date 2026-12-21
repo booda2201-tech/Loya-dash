@@ -1,7 +1,6 @@
 import { Component, OnInit } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { apiMessage } from '../../core/api/loya';
-import { Role } from '../../core/models';
 import { AuthService } from '../../core/services/auth.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { I18nService } from '../../subscriptions/core/i18n.service';
@@ -16,7 +15,6 @@ export class LoginComponent implements OnInit {
   email = '';
   phoneNumber = '';
   password = '';
-  role: Role = 'merchant';
   busy = false;
   error = '';
   logoOk = true;
@@ -40,6 +38,7 @@ export class LoginComponent implements OnInit {
   }
 
   submit(): void {
+    if (this.busy) return;
     this.error = '';
     this.busy = true;
     const request =
@@ -49,7 +48,6 @@ export class LoginComponent implements OnInit {
             email: this.email.trim(),
             password: this.password,
             phoneNumber: this.phoneNumber.trim(),
-            role: this.role,
           })
         : this.auth.login(this.email.trim(), this.password);
 
@@ -63,6 +61,9 @@ export class LoginComponent implements OnInit {
 
   private failure(err: unknown): string {
     if (err instanceof HttpErrorResponse) {
+      if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) {
+        return this.i18n.t('login.serverUnavailable');
+      }
       return apiMessage(err, this.i18n.t(this.mode === 'register' ? 'login.registerFailed' : 'login.loginFailed'));
     }
     const direct = err instanceof Error ? err.message : '';

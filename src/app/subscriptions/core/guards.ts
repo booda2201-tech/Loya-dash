@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, map } from 'rxjs/operators';
 import { of } from 'rxjs';
+import { AuthService } from '../../core/services/auth.service';
 import { asApiError } from './api';
 import { Permission } from './permissions';
 import { SubLookupsService } from './lookups.service';
@@ -13,10 +14,15 @@ export const subAccessGuard: CanActivateFn = () => {
   const session = inject(SubSessionService);
   const scope = inject(SubScopeService);
   const lookups = inject(SubLookupsService);
+  const auth = inject(AuthService);
   const router = inject(Router);
 
   if (!session.allowed) {
     return router.parseUrl('/login');
+  }
+  const userId = auth.user?.id ?? '';
+  if (!session.profile || session.profile.id !== userId) {
+    lookups.reset();
   }
   return session.ensure().pipe(
     map(() => {

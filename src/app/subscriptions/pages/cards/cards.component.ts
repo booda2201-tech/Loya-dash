@@ -7,7 +7,7 @@ import { ActionDef, ActionId, SubActionRunner } from '../../core/actions';
 import { MenuAction } from '../../ui/menu.component';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
-import { BatchExport, CardStatus, InventoryPlan, PhysicalCard } from '../../core/models';
+import { BatchExport, CardStatus, InventoryCard, InventoryPlan, PhysicalCard } from '../../core/models';
 import { exportFormats } from '../batches/batches.component';
 import { ToastService } from '../../core/toast.service';
 import { PagedList } from '../../core/paged-list';
@@ -29,7 +29,6 @@ const STATUSES: CardStatus[] = ['unassigned', 'active', 'expired', 'disabled', '
         </label>
         <div class="sx-field is-inline"><app-pick [options]="planOptions" [ngModel]="list.filters['planId']" (ngModelChange)="list.setFilter('planId', $event)" [placeholder]="'common.plan' | t"></app-pick></div>
         <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)" [placeholder]="'common.status' | t"></app-pick></div>
-        <div class="sx-field is-inline"><app-pick [options]="assignmentOptions" [ngModel]="list.filters['assignment']" (ngModelChange)="list.setFilter('assignment', $event)" [placeholder]="'cards.assignment' | t"></app-pick></div>
         <div class="sx-field is-inline"><app-pick [options]="stockOptions" [ngModel]="stockFilter" (ngModelChange)="setStock($event)" [placeholder]="'cards.stockFilter' | t"></app-pick></div>
       </div></div>
 
@@ -54,7 +53,7 @@ const STATUSES: CardStatus[] = ['unassigned', 'active', 'expired', 'disabled', '
                 <td>{{ plan.availableCards | snum }}</td>
                 <td>{{ plan.assignedDigital | snum }}</td>
                 <td>{{ plan.assignedPhysical | snum }}</td>
-                <td>{{ plan.pendingRequests | snum }}<small class="sx-sub" *ngIf="plan.pendingWithoutStock">{{ 'cards.pendingShort' | t }}: {{ plan.pendingWithoutStock | snum }}</small></td>
+                <td>{{ plan.pendingRequests | snum }}<small class="sx-sub" *ngIf="plan.pendingWithoutStock">{{ 'cards.pendingShort' | t }}: {{ plan.pendingWithoutStock | snum }}</small><small class="sx-sub" *ngIf="plan.hasPotentialShortage">{{ 'cards.shortage' | t }}</small></td>
                 <td>{{ plan.lowStockThreshold | snum }}</td>
               </tr>
             </tbody>
@@ -64,11 +63,34 @@ const STATUSES: CardStatus[] = ['unassigned', 'active', 'expired', 'disabled', '
 
       <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'cards.secretNote' | t }}</span></div>
 
+      <section class="card sx-panel">
+        <div class="sx-panel-head"><h2>{{ 'cards.inventoryCatalog' | t }}</h2></div>
+        <div class="sx-filters">
+          <div class="sx-field is-inline"><app-pick [options]="assignmentOptions" [ngModel]="inventory.filters['assignmentType']" (ngModelChange)="inventory.setFilter('assignmentType', $event)" [placeholder]="'cards.assignment.all' | t"></app-pick></div>
+        </div>
+        <sx-table [list]="inventory" [cols]="inventoryCols">
+          <ng-template #cell let-row let-col="col">
+            <ng-container [ngSwitch]="col.key">
+              <span *ngSwitchCase="'number'" dir="ltr">{{ row.cardNumber || '—' }}</span>
+              <sx-badge *ngSwitchCase="'status'" kind="card" [value]="row.status"></sx-badge>
+              <span *ngSwitchCase="'assignment'">{{ row.assignment ? (('cards.assignment.' + row.assignment) | t) : '—' }}</span>
+              <span *ngSwitchCase="'created'">{{ row.createdAt | sdate }}</span>
+            </ng-container>
+          </ng-template>
+        </sx-table>
+      </section>
+
+      <div class="sx-action-row" *ngIf="selectedIds.length">
+        <button type="button" class="btn" (click)="exportSelected()">{{ 'cards.exportSelected' | t }} ({{ selectedIds.length | snum }})</button>
+      </div>
+
       <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)">
         <ng-template #cell let-row let-col="col">
           <ng-container [ngSwitch]="col.key">
+            <span *ngSwitchCase="'pick'"><input type="checkbox" [checked]="selectedIds.includes(row.id)" (click)="$event.stopPropagation()" (change)="toggleSelect(row.id)" /></span>
             <span *ngSwitchCase="'number'" dir="ltr">{{ row.cardNumber || '—' }}</span>
             <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
+            <span *ngSwitchCase="'assignment'">{{ row.assignment ? (('cards.assignment.' + row.assignment) | t) : '—' }}</span>
             <span *ngSwitchCase="'customer'">{{ row.customerName || (row.customerId || row.subscriptionId ? '—' : ('cards.noCustomer' | t)) }}</span>
             <sx-badge *ngSwitchCase="'status'" kind="card" [value]="row.status"></sx-badge>
             <ng-container *ngSwitchCase="'dates'">
@@ -164,14 +186,17 @@ const STATUSES: CardStatus[] = ['unassigned', 'active', 'expired', 'disabled', '
 })
 export class CardsPageComponent implements OnInit {
   readonly list: PagedList<PhysicalCard>;
+  readonly inventory: PagedList<InventoryCard>;
   cols: TableCol[] = [];
+  inventoryCols: TableCol[] = [];
+  assignmentOptions: PickOption[] = [];
+  selectedIds: string[] = [];
   planOptions: PickOption[] = [];
 
   get reassignPlans(): PickOption[] {
     return this.planOptions.filter((option) => option.value !== 'all');
   }
   statusOptions: PickOption[] = [];
-  assignmentOptions: PickOption[] = [];
   stockOptions: PickOption[] = [];
   stock: InventoryPlan[] = [];
   stockFilter = 'all';
@@ -189,7 +214,8 @@ export class CardsPageComponent implements OnInit {
     private readonly toast: ToastService,
     destroyRef: DestroyRef,
   ) {
-    this.list = new PagedList((query) => this.api.cards(query), destroyRef, scope, { merchant: true }, { planId: 'all', status: 'all', assignment: 'all' });
+    this.list = new PagedList((query) => this.api.cards(query), destroyRef, scope, { merchant: true }, { planId: 'all', status: 'all' });
+    this.inventory = new PagedList((query) => this.api.inventoryCards(query), destroyRef, scope, { merchant: true }, { assignmentType: 'all', planId: 'all' });
     this.scope.changes$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
       // A plan belongs to one merchant, so a merchant change drops the plan filter.
       if (this.list.filters['planId'] !== 'all') {
@@ -203,19 +229,27 @@ export class CardsPageComponent implements OnInit {
   ngOnInit(): void {
     const t = (key: string) => this.i18n.t(key);
     this.cols = [
+      { key: 'pick', label: t('cards.selected'), nowrap: true },
       { key: 'number', label: t('common.cardNumber'), nowrap: true },
       { key: 'plan', label: t('common.plan') },
       { key: 'customer', label: t('common.customer'), hide: 'md' },
+      { key: 'assignment', label: t('cards.assignment'), hide: 'md' },
       { key: 'status', label: t('common.status') },
       { key: 'dates', label: t('cards.validity'), hide: 'lg' },
     ];
-    this.statusOptions = [{ value: 'all', label: t('common.allStatuses') }, ...STATUSES.map((value) => ({ value, label: t(`status.card.${value}`) }))];
+    this.inventoryCols = [
+      { key: 'number', label: t('common.cardNumber'), nowrap: true },
+      { key: 'status', label: t('common.status') },
+      { key: 'assignment', label: t('cards.assignment') },
+      { key: 'created', label: t('common.created'), hide: 'md' },
+    ];
     this.assignmentOptions = [
       { value: 'all', label: t('cards.assignment.all') },
       { value: 'unassigned', label: t('cards.assignment.unassigned') },
       { value: 'digital', label: t('cards.assignment.digital') },
       { value: 'physical', label: t('cards.assignment.physical') },
     ];
+    this.statusOptions = [{ value: 'all', label: t('common.allStatuses') }, ...STATUSES.map((value) => ({ value, label: t(`status.card.${value}`) }))];
     this.stockOptions = [
       { value: 'all', label: t('cards.stock.all') },
       { value: 'InStock', label: t('cards.stock.InStock') },
@@ -224,6 +258,33 @@ export class CardsPageComponent implements OnInit {
     this.lookups.load().subscribe(() => this.buildPlans());
     this.loadStock();
     this.list.start();
+    this.inventory.start();
+  }
+
+  toggleSelect(id: string): void {
+    this.selectedIds = this.selectedIds.includes(id) ? this.selectedIds.filter((item) => item !== id) : [...this.selectedIds, id];
+  }
+
+  async exportSelected(): Promise<void> {
+    if (!this.selectedIds.length) return;
+    const formats = this.selectedIds.length === 1 ? exportFormats() : exportFormats().filter((item) => item.value !== 'png');
+    const file = await this.dialog.confirm<BatchExport>({
+      title: this.i18n.t('cards.exportSelected'),
+      details: [{ label: this.i18n.t('cards.selected'), value: this.i18n.num(this.selectedIds.length) }],
+      reason: 'none',
+      fields: [{ key: 'format', label: this.i18n.t('batches.format'), type: 'pick', options: formats, value: this.selectedIds.length === 1 ? 'png' : 'pdf', required: true }],
+      confirmLabel: this.i18n.t('cards.exportSelected'),
+      run: (values) => this.api.exportCards(this.selectedIds, values['format'] || 'pdf'),
+    });
+    if (!file) return;
+    const blob = file.blob ?? new Blob([file.content], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.fileName;
+    link.click();
+    URL.revokeObjectURL(url);
+    this.toast.success(this.i18n.t('toast.fileExported'));
   }
 
   open(row: PhysicalCard): void {

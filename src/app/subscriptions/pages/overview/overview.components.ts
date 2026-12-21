@@ -48,8 +48,17 @@ interface Kpi {
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
 
       <ng-container *ngIf="!loader.error">
+        <h2 class="sx-section-title">{{ 'overview.currentSection' | t }}</h2>
         <section class="sx-metric-row" [attr.aria-busy]="loader.loading">
           <article class="sx-metric" *ngFor="let kpi of primary">
+            <span>{{ kpi.label }}</span>
+            <strong>{{ kpi.value }}</strong>
+            <small>{{ kpi.hint }}</small>
+          </article>
+        </section>
+        <h2 class="sx-section-title">{{ 'overview.periodSection' | t }}</h2>
+        <section class="sx-metric-row">
+          <article class="sx-metric" *ngFor="let kpi of period">
             <span>{{ kpi.label }}</span>
             <strong>{{ kpi.value }}</strong>
             <small>{{ kpi.hint }}</small>
@@ -186,6 +195,7 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
   readonly placeholders = Array.from({ length: 12 });
   kpis: Kpi[] = [];
   primary: Kpi[] = [];
+  period: Kpi[] = [];
   operations: Kpi[] = [];
   inventory: Kpi[] = [];
   labels: string[] = [];
@@ -223,33 +233,30 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
 
   private build(data: AdminOverview): void {
     const t = (key: string) => this.i18n.t(key);
-    const n = (value: number) => this.i18n.num(value);
+    const n = (value: number | null) => this.i18n.num(value);
     this.kpis = [
       { key: 'rev', label: t('kpi.recorded'), icon: 'payments', value: this.i18n.money(data.totalRevenue), hint: t('overview.currentMetric') },
       ...(data.totalMerchants === null ? [] : [{ key: 'merchants', label: t('kpi.merchants'), icon: 'store', value: n(data.totalMerchants), hint: t('overview.currentMetric') }]),
-      ...(data.todayRevenue === null ? [] : [{ key: 'today', label: t('kpi.todayRevenue'), icon: 'spark', value: this.i18n.money(data.todayRevenue), hint: t('overview.todayMetric') }]),
+      { key: 'today', label: t('kpi.todayRevenue'), icon: 'spark', value: this.i18n.money(data.todayRevenue), hint: t('overview.todayMetric') },
       { key: 'active', label: t('kpi.active'), icon: 'subscriptions', value: n(data.activeSubscriptions), hint: t('overview.currentMetric') },
       { key: 'pending', label: t('kpi.pending'), icon: 'digital', value: n(data.pendingRequests), hint: t('overview.currentMetric') },
-      ...(data.newSubscriptions === null ? [] : [{ key: 'new', label: t('kpi.new'), icon: 'activate', value: n(data.newSubscriptions), hint: t('overview.periodMetric') }]),
-      ...(data.renewedSubscriptions === null ? [] : [{ key: 'renewed', label: t('kpi.renewed'), icon: 'renew', value: n(data.renewedSubscriptions), hint: t('overview.periodMetric') }]),
+      { key: 'new', label: t('kpi.new'), icon: 'activate', value: n(data.newSubscriptions), hint: t('overview.periodMetric') },
+      { key: 'renewed', label: t('kpi.renewed'), icon: 'renew', value: n(data.renewedSubscriptions), hint: t('overview.periodMetric') },
       { key: 'expired', label: t('kpi.expired'), icon: 'calendar', value: n(data.expiredSubscriptions), hint: t('overview.currentMetric') },
       { key: 'suspended', label: t('kpi.suspended'), icon: 'pause', value: n(data.suspendedSubscriptions), hint: t('overview.currentMetric') },
-      { key: 'low', label: t('kpi.lowStock'), icon: 'alert', value: n(data.lowStockPlans) },
-      { key: 'soon', label: t('kpi.expiringSoon'), icon: 'alert', value: n(data.expiringSoon), hint: t('kpi.next7') },
-      { key: 'cards', label: t('kpi.totalCards'), icon: 'card', value: n(data.totalCards) },
-      { key: 'avail', label: t('kpi.availableCards'), icon: 'inbox', value: n(data.availableCards) },
-      { key: 'sold', label: t('kpi.soldCards'), icon: 'tag', value: n(data.soldCards) },
-      {
-        key: 'reds',
-        label: t('kpi.redemptions'),
-        icon: 'redeem',
-        value: n(data.totalRedemptions),
-        hint: this.i18n.t('kpi.todayCount', { n: n(data.todayRedemptions) }),
-      },
+      { key: 'low', label: t('kpi.lowStock'), icon: 'alert', value: n(data.lowStockPlans), hint: t('overview.currentMetric') },
+      { key: 'soon', label: t('kpi.expiringSoon'), icon: 'alert', value: n(data.expiringSoon), hint: t('overview.currentMetric') },
+      { key: 'cards', label: t('kpi.totalCards'), icon: 'card', value: n(data.totalCards), hint: t('overview.currentMetric') },
+      { key: 'avail', label: t('kpi.availableCards'), icon: 'inbox', value: n(data.availableCards), hint: t('overview.currentMetric') },
+      { key: 'sold', label: t('kpi.assignedCards'), icon: 'tag', value: n(data.assignedCards), hint: t('overview.currentMetric') },
+      { key: 'reds', label: t('kpi.redemptions'), icon: 'redeem', value: n(data.totalRedemptions), hint: t('overview.currentMetric') },
+      { key: 'todayReds', label: t('kpi.todayRedemptions'), icon: 'redeem', value: n(data.todayRedemptions), hint: t('overview.todayMetric') },
+      { key: 'periodReds', label: t('kpi.periodRedemptions'), icon: 'redeem', value: n(data.periodRedemptions), hint: t('overview.periodMetric') },
     ];
     const pick = (...keys: string[]) => keys.map((key) => this.kpis.find((item) => item.key === key)).filter((item): item is Kpi => !!item);
-    this.primary = pick('rev', 'active', 'pending', 'today');
-    this.operations = pick('new', 'renewed', 'expired', 'suspended', 'soon', 'reds');
+    this.primary = pick('rev', 'active', 'expired', 'pending', 'avail', 'sold', 'low', 'reds', 'todayReds');
+    this.period = pick('today', 'new', 'renewed', 'periodReds');
+    this.operations = pick('new', 'renewed', 'expired', 'suspended', 'soon', 'periodReds');
     this.inventory = pick('cards', 'avail', 'sold', 'low');
     this.usageMissing = data.usageOk === false;
     this.operationsMissing = data.operationsOk === false;
@@ -267,33 +274,33 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
       label: this.i18n.loc(row.name),
       values: [
         { name: revenue, color: 'var(--sx-pink)', value: row.revenue, text: this.i18n.money(row.revenue) },
-        { name: t('kpi.active'), color: 'var(--sx-blue)', value: row.subscriptions, text: n(row.subscriptions) },
+        { name: t('kpi.active'), color: 'var(--sx-blue)', value: row.subscriptions ?? 0, text: n(row.subscriptions) },
       ],
     }));
-    this.branchRows = data.branches.map((row) => ({
+    this.branchRows = data.branches.filter((row) => row.subscriptions !== null || row.redemptions !== null).map((row) => ({
       label: this.i18n.loc(row.name),
       values: [
-        { name: t('kpi.new'), color: 'var(--sx-pink)', value: row.subscriptions, text: n(row.subscriptions) },
-        { name: t('nav.redemptions'), color: 'var(--sx-green)', value: row.redemptions, text: n(row.redemptions) },
+        { name: t('kpi.new'), color: 'var(--sx-pink)', value: row.subscriptions ?? 0, text: n(row.subscriptions) },
+        { name: t('nav.redemptions'), color: 'var(--sx-green)', value: row.redemptions ?? 0, text: n(row.redemptions) },
       ],
     }));
     const uses = t('overview.uses');
-    this.benefitRows = data.benefitUsage.map((row) => ({
+    this.benefitRows = data.benefitUsage.filter((row) => row.count !== null).map((row) => ({
       label: this.i18n.loc(row.name),
-      values: [{ name: uses, color: 'var(--sx-green)', value: row.count, text: n(row.count) }],
+      values: [{ name: uses, color: 'var(--sx-green)', value: row.count ?? 0, text: n(row.count) }],
     }));
-    this.cashierRows = data.cashiers.map((row) => ({
+    this.cashierRows = data.cashiers.filter((row) => row.activations !== null || row.renewals !== null || row.redemptions !== null).map((row) => ({
       label: row.name,
       values: [
-        { name: t('kpi.new'), color: 'var(--sx-pink)', value: row.activations, text: n(row.activations) },
-        { name: t('kpi.renewed'), color: 'var(--sx-blue)', value: row.renewals, text: n(row.renewals) },
-        { name: t('nav.redemptions'), color: 'var(--sx-green)', value: row.redemptions, text: n(row.redemptions) },
+        { name: t('kpi.new'), color: 'var(--sx-pink)', value: row.activations ?? 0, text: n(row.activations) },
+        { name: t('kpi.renewed'), color: 'var(--sx-blue)', value: row.renewals ?? 0, text: n(row.renewals) },
+        { name: t('nav.redemptions'), color: 'var(--sx-green)', value: row.redemptions ?? 0, text: n(row.redemptions) },
       ],
     }));
     const cards = t('overview.cardsCount');
-    this.statusRows = data.cardStatuses.map((row) => ({
+    this.statusRows = data.cardStatuses.filter((row) => row.count !== null).map((row) => ({
       label: t(`status.card.${row.status}`),
-      values: [{ name: cards, color: 'var(--sx-blue)', value: row.count, text: n(row.count) }],
+      values: [{ name: cards, color: 'var(--sx-blue)', value: row.count ?? 0, text: n(row.count) }],
     }));
   }
 }
@@ -301,66 +308,99 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
 @Component({
   selector: 'sx-cashier-overview',
   template: `
-    <div class="sx-page">
+    <div class="sx-page sx-cashier-home">
       <sx-head [title]="'cashierOverview.title' | t" [subtitle]="'cashierOverview.subtitle' | t"></sx-head>
+      <sx-scope [branch]="false" [dates]="true"></sx-scope>
+
+      <a class="btn sx-cashier-scan" routerLink="/subscriptions/scan" [class.is-disabled]="noBranch">
+        <sx-icon name="scan"></sx-icon>{{ 'cashierOverview.scanPrimary' | t }}
+      </a>
 
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
-      <div class="sx-banner tone-warn" *ngIf="!session.profile?.branches?.length"><sx-icon name="info"></sx-icon><span>{{ 'cashier.branchesPending' | t }}</span></div>
+      <div class="sx-banner tone-warn" *ngIf="noBranch"><sx-icon name="info"></sx-icon><span>{{ 'cashier.noBranchOps' | t }}</span></div>
+      <div class="sx-banner tone-warn" *ngIf="needsBranch"><sx-icon name="info"></sx-icon><span>{{ 'cashier.branchRequired' | t }}</span></div>
 
       <ng-container *ngIf="!loader.error">
-        <!-- Phones only: today's activity as a digital loyalty pass. -->
-        <section class="sx-pass" [attr.aria-busy]="loader.loading">
-          <div class="sx-pass-top">
-            <span class="sx-pass-brand"><i>ل</i>{{ 'brand.name' | t }}</span>
-            <span class="sx-pass-tag">{{ 'pass.title' | t }}</span>
-          </div>
-          <div class="sx-pass-main">
-            <small>{{ 'pass.opsToday' | t }}</small>
-            <strong class="sx-pass-amount" *ngIf="loader.data as d; else passSkel">{{ i18n.num(d.activations + d.renewals + d.confirmedPayments + d.redemptions) }}</strong>
-            <ng-template #passSkel><i class="sx-skel sx-pass-skel"></i></ng-template>
-          </div>
-          <div class="sx-pass-foot">
-            <div><small>{{ 'common.merchant' | t }}</small><b>{{ session.profile?.merchant ? (session.profile!.merchant | loc) : '—' }}</b></div>
-            <div><small>{{ 'common.branch' | t }}</small><b>{{ branchLabel }}</b></div>
-            <span class="sx-pass-chip" aria-hidden="true"></span>
-          </div>
-        </section>
-
-        <section class="sx-kpis sx-kpis-4 sx-bento">
-          <sx-stat [label]="'cashierOverview.activations' | t" [value]="i18n.num(loader.data?.activations)" icon="activate" [loading]="loader.loading && !loader.data"></sx-stat>
-          <sx-stat [label]="'cashierOverview.renewals' | t" [value]="i18n.num(loader.data?.renewals)" icon="renew" [loading]="loader.loading && !loader.data"></sx-stat>
-          <sx-stat [label]="'cashierOverview.payments' | t" [value]="i18n.num(loader.data?.confirmedPayments)" icon="digital" [loading]="loader.loading && !loader.data"></sx-stat>
-          <sx-stat [label]="'cashierOverview.redemptions' | t" [value]="i18n.num(loader.data?.redemptions)" icon="redeem" [loading]="loader.loading && !loader.data"></sx-stat>
-        </section>
-
         <section>
           <h2 class="sx-section-title">{{ 'cashierOverview.quick' | t }}</h2>
           <div class="sx-quick">
-            <a class="sx-quick-item card" routerLink="/subscriptions/scan">
-              <span class="sx-quick-icon"><sx-icon name="scan"></sx-icon></span>
-              <div><strong>{{ 'nav.scanRedeem' | t }}</strong>
-              <small>{{ 'quick.scan' | t }}</small></div>
-            </a>
-            <a class="sx-quick-item card" routerLink="/subscriptions/activate">
-              <span class="sx-quick-icon"><sx-icon name="activate"></sx-icon></span>
-              <div><strong>{{ 'nav.activate' | t }}</strong>
-              <small>{{ 'quick.activate' | t }}</small></div>
-            </a>
-            <a class="sx-quick-item card" routerLink="/subscriptions/renew">
-              <span class="sx-quick-icon"><sx-icon name="renew"></sx-icon></span>
-              <div><strong>{{ 'nav.renew' | t }}</strong>
-              <small>{{ 'quick.renew' | t }}</small></div>
-            </a>
-            <a class="sx-quick-item card" routerLink="/subscriptions/customers">
-              <span class="sx-quick-icon"><sx-icon name="customers"></sx-icon></span>
-              <div><strong>{{ 'nav.lookup' | t }}</strong>
-              <small>{{ 'quick.lookup' | t }}</small></div>
-            </a>
-            <a class="sx-quick-item card" routerLink="/subscriptions/transactions">
-              <span class="sx-quick-icon"><sx-icon name="history"></sx-icon></span>
-              <div><strong>{{ 'nav.transactions' | t }}</strong>
-              <small>{{ 'quick.transactions' | t }}</small></div>
-            </a>
+            <a class="sx-quick-item card" routerLink="/subscriptions/scan"><span class="sx-quick-icon"><sx-icon name="scan"></sx-icon></span><div><strong>{{ 'nav.scanRedeem' | t }}</strong><small>{{ 'quick.scan' | t }}</small></div></a>
+            <a class="sx-quick-item card" routerLink="/subscriptions/activate"><span class="sx-quick-icon"><sx-icon name="activate"></sx-icon></span><div><strong>{{ 'nav.activate' | t }}</strong><small>{{ 'quick.activate' | t }}</small></div></a>
+            <a class="sx-quick-item card" routerLink="/subscriptions/pending"><span class="sx-quick-icon"><sx-icon name="payments"></sx-icon></span><div><strong>{{ 'nav.pending' | t }}</strong><small>{{ 'quick.confirm' | t }}</small></div></a>
+            <a class="sx-quick-item card" routerLink="/subscriptions/renew"><span class="sx-quick-icon"><sx-icon name="renew"></sx-icon></span><div><strong>{{ 'nav.renew' | t }}</strong><small>{{ 'quick.renew' | t }}</small></div></a>
+            <a class="sx-quick-item card" routerLink="/subscriptions/pending"><span class="sx-quick-icon"><sx-icon name="history"></sx-icon></span><div><strong>{{ 'quick.pending' | t }}</strong><small>{{ 'pending.subtitle' | t }}</small></div></a>
+            <a class="sx-quick-item card" routerLink="/subscriptions/customers"><span class="sx-quick-icon"><sx-icon name="customers"></sx-icon></span><div><strong>{{ 'nav.lookup' | t }}</strong><small>{{ 'quick.lookup' | t }}</small></div></a>
+            <a class="sx-quick-item card" routerLink="/subscriptions/plans"><span class="sx-quick-icon"><sx-icon name="plans"></sx-icon></span><div><strong>{{ 'nav.availablePlans' | t }}</strong><small>{{ 'quick.plans' | t }}</small></div></a>
+            <a class="sx-quick-item card" routerLink="/subscriptions/transactions"><span class="sx-quick-icon"><sx-icon name="history"></sx-icon></span><div><strong>{{ 'nav.transactions' | t }}</strong><small>{{ 'quick.transactions' | t }}</small></div></a>
+          </div>
+        </section>
+
+        <section>
+          <h2 class="sx-section-title">{{ 'cashierOverview.current' | t }}</h2>
+          <article class="card sx-panel">
+            <h3 class="sx-section-title">{{ 'cashierOverview.branches' | t }}</h3>
+            <ul class="sx-messages" *ngIf="loader.data?.branches?.length; else noBranches">
+              <li *ngFor="let branch of loader.data?.branches"><sx-icon name="store"></sx-icon><span>{{ branch.name | loc }}</span></li>
+            </ul>
+            <ng-template #noBranches><p class="sx-hint">{{ 'cashier.branchesPending' | t }}</p></ng-template>
+          </article>
+          <article class="card sx-panel">
+            <h3 class="sx-section-title">{{ 'cashierOverview.plans' | t }}</h3>
+            <sx-state *ngIf="loader.data && !loader.data.plansOk" [compact]="true" code="UNKNOWN" [message]="'error.generic' | t"></sx-state>
+            <sx-state *ngIf="loader.data?.plansOk && !loader.data?.plans?.length" [compact]="true" code="EMPTY"></sx-state>
+            <ul class="sx-messages" *ngIf="loader.data?.plans?.length">
+              <li *ngFor="let plan of loader.data?.plans"><sx-icon name="plans"></sx-icon><span>{{ plan.name | loc }} · {{ plan.price | money }} · {{ 'common.days' | t: { n: plan.durationDays } }}</span></li>
+            </ul>
+          </article>
+          <article class="card sx-panel">
+            <h3 class="sx-section-title">{{ 'cashierOverview.inventory' | t }}</h3>
+            <sx-state *ngIf="loader.data && !loader.data.inventoryOk" [compact]="true" code="UNKNOWN" [message]="'error.generic' | t"></sx-state>
+            <sx-state *ngIf="loader.data?.inventoryOk && !loader.data?.inventory?.length" [compact]="true" code="EMPTY"></sx-state>
+            <ul class="sx-messages" *ngIf="loader.data?.inventory?.length">
+              <li *ngFor="let row of loader.data?.inventory"><sx-icon name="card"></sx-icon><span>{{ row.name | loc }} · {{ row.availableCards === null ? '—' : (row.availableCards | snum) }} · {{ row.stockStatus || '—' }}</span></li>
+            </ul>
+          </article>
+        </section>
+
+        <section>
+          <h2 class="sx-section-title">{{ 'cashierOverview.period' | t }}</h2>
+          <p class="sx-hint">{{ loader.data?.dateNote || ('cashierOverview.periodNote' | t) }}</p>
+          <div class="sx-kpis sx-kpis-4 sx-bento">
+            <sx-stat [label]="'cashierOverview.activations' | t" [value]="i18n.num(loader.data?.activations)" icon="activate" [loading]="loader.loading && !loader.data"></sx-stat>
+            <sx-stat [label]="'cashierOverview.payments' | t" [value]="i18n.num(loader.data?.confirmations)" icon="digital" [loading]="loader.loading && !loader.data"></sx-stat>
+            <sx-stat [label]="'cashierOverview.newSubscriptions' | t" [value]="i18n.num(loader.data?.newSubscriptions)" icon="subscriptions" [loading]="loader.loading && !loader.data"></sx-stat>
+            <sx-stat [label]="'cashierOverview.renewals' | t" [value]="i18n.num(loader.data?.renewals)" icon="renew" [loading]="loader.loading && !loader.data"></sx-stat>
+            <sx-stat [label]="'cashierOverview.redemptions' | t" [value]="i18n.num(loader.data?.redemptions)" icon="redeem" [loading]="loader.loading && !loader.data"></sx-stat>
+            <sx-stat [label]="'cashierOverview.recordedPayments' | t" [value]="i18n.num(loader.data?.recordedPayments)" icon="payments" [loading]="loader.loading && !loader.data"></sx-stat>
+          </div>
+          <p class="sx-hint">{{ 'cashierOverview.recordedMissing' | t }}</p>
+        </section>
+
+        <section>
+          <h2 class="sx-section-title">{{ 'cashierOverview.recent' | t }}</h2>
+          <sx-state *ngIf="loader.data && !loader.data.recentOk" [compact]="true" code="UNKNOWN" [message]="'error.generic' | t"></sx-state>
+          <sx-state *ngIf="loader.data?.recentOk && !loader.data?.recent?.length" [compact]="true" code="EMPTY"></sx-state>
+          <div class="sx-scroll" *ngIf="loader.data?.recent?.length">
+            <table class="sx-table">
+              <thead>
+                <tr>
+                  <th>{{ 'transactions.type' | t }}</th>
+                  <th>{{ 'common.customer' | t }}</th>
+                  <th>{{ 'common.branch' | t }}</th>
+                  <th>{{ 'common.amount' | t }}</th>
+                  <th>{{ 'common.dateTime' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let row of loader.data?.recent">
+                  <td><sx-badge kind="tx" [value]="row.type"></sx-badge></td>
+                  <td>{{ row.customerName || '—' }}</td>
+                  <td>{{ row.branch | loc }}</td>
+                  <td>{{ row.amount === null ? '—' : (row.amount | money) }}</td>
+                  <td>{{ row.at | sdatetime }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </section>
       </ng-container>
@@ -370,11 +410,12 @@ export class AdminOverviewComponent implements OnInit, OnDestroy {
 export class CashierOverviewComponent implements OnInit, OnDestroy {
   readonly loader = new Loader<CashierOverview>();
 
-  get branchLabel(): string {
-    const current = this.session.profile?.branches.find((branch) => branch.id === this.scope.branchId);
-    if (current) return this.i18n.loc(current.name);
-    const count = this.session.profile?.branches.length ?? 0;
-    return count ? this.i18n.num(count) : '—';
+  get noBranch(): boolean {
+    return !(this.session.profile?.branches.length);
+  }
+
+  get needsBranch(): boolean {
+    return !this.noBranch && this.scope.branchId === 'all';
   }
 
   constructor(
@@ -396,6 +437,6 @@ export class CashierOverviewComponent implements OnInit, OnDestroy {
   }
 
   load(): void {
-    this.loader.run(this.api.cashierOverview(this.scope.branchId));
+    this.loader.run(this.api.cashierOverview(this.scope.query()));
   }
 }

@@ -1,13 +1,15 @@
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { Subscription, throwError } from 'rxjs';
+import { catchError, tap } from 'rxjs/operators';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { ApiError, SubscriptionsApi, asApiError } from '../../core/api';
 import { ActionDef, SubActionRunner } from '../../core/actions';
+import { DialogService } from '../../core/dialog.service';
 import { I18nService } from '../../core/i18n.service';
-import { newIdempotencyKey } from '../../core/idempotency';
+import { attemptKey, clearAttempt, isUnresolvedFailure, markUnresolved, unresolvedConflict } from '../../core/attempt-key';
 import { SubLookupsService } from '../../core/lookups.service';
-import { PeriodBenefit, ScanResult, ScanState } from '../../core/models';
+import { Loc, PeriodBenefit, ScanResult, ScanState } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { SubScopeService } from '../../core/scope.service';
 import { SubSessionService } from '../../core/session.service';
@@ -39,17 +41,17 @@ interface Banner {
 }
 
 /**
- * Cashier scan. A card scan is sent once with the branch; the Backend either registers the only eligible
- * benefit itself (nothing else is sent), asks for a selection, or explains why nothing can be used.
+ * Card scan is read-only. The cashier chooses a benefit or offer explicitly, then confirms redemption.
  * A phone search is read-only and never registers anything. Links that open this page only prefill it.
  */
 @Component({
   selector: 'sx-scan-page',
   template: `
-    <div class="sx-page is-narrow">
+    <div class="sx-page">
       <sx-head [title]="(session.isCashier ? 'scan.titleCashier' : 'scan.title') | t" [subtitle]="(session.isCashier ? 'scan.subtitleCashier' : 'scan.subtitle') | t"></sx-head>
 
-      <div class="sx-toolbar card" *ngIf="needsBranch">
+      <div class="sx-banner tone-warn" *ngIf="noAssignedBranch"><sx-icon name="info"></sx-icon><span>{{ 'cashier.noBranchOps' | t }}</span></div>
+      <div class="sx-toolbar card" *ngIf="needsBranch && !noAssignedBranch">
         <div class="sx-filters">
           <div class="sx-field is-inline">
             <label>{{ 'scan.branch' | t }} *</label>
@@ -59,7 +61,7 @@ interface Banner {
         </div>
       </div>
 
-      <sx-finder #finder [busy]="loading" (search)="find($event)"></sx-finder>
+      <sx-finder #finder [busy]="loading || noAssignedBranch" (search)="find($event)"></sx-finder>
 
       <div *ngIf="loading && !results.length" class="sx-skel-stack" aria-busy="true"><i class="sx-skel sx-skel-title"></i><i class="sx-skel sx-skel-chart"></i></div>
 
@@ -84,32 +86,22 @@ interface Banner {
             <li *ngFor="let m of extraMessages(result)"><sx-icon name="info"></sx-icon><span>{{ m }}</span></li>
           </ul>
 
-          <!-- Scenario A: the Backend already registered the benefit; nothing else is sent. -->
           <section class="sx-scan-section" *ngIf="result.outcome === 'redeemed' && result.redeemedBenefit as used">
             <h3 class="sx-section-title">{{ 'scan.redeemedBenefit' | t }}</h3>
-            <sx-benefit-card [benefit]="used"></sx-benefit-card>
+            <sx-benefit-card [benefit]="used" [branches]="branchChoices(result)"></sx-benefit-card>
           </section>
 
-          <!-- Scenario B: one tap registers the benefit at the current branch. -->
-          <section class="sx-scan-section" *ngIf="result.outcome === 'selectionRequired'">
-            <h3 class="sx-section-title">{{ 'scan.chooseBenefit' | t }}</h3>
-            <p class="sx-hint">{{ 'scan.chooseHint' | t }}</p>
-            <div class="sx-benefits-grid">
-              <sx-benefit-card
-                *ngFor="let b of result.benefits; trackBy: trackBenefit"
-                [benefit]="b"
-                [actionLabel]="canRegister && !isStale(result) ? ('scan.useBenefit' | t) : ''"
-                [busy]="loading || redeeming"
-                (use)="use(result, $event)"
-              ></sx-benefit-card>
-            </div>
-          </section>
-
-          <section class="sx-scan-section" *ngIf="result.outcome !== 'selectionRequired' && otherBenefits(result).length">
-            <h3 class="sx-section-title">{{ 'scan.periodBenefits' | t }}</h3>
-            <div class="sx-benefits-grid">
-              <sx-benefit-card *ngFor="let b of otherBenefits(result); trackBy: trackBenefit" [benefit]="b"></sx-benefit-card>
-            </div>
+          <section class="sx-scan-section" *ngIf="membershipOf(result).length">
+            <h3 class="sx-section-title">{{ 'content.membership' | t }}</h3>
+            <sx-membership-content
+              [benefits]="membershipOf(result)"
+              [branches]="branchChoices(result)"
+              [eligibleFirst]="true"
+              [hint]="result.outcome === 'selectionRequired' ? ('scan.chooseHint' | t) : ''"
+              [actionLabel]="canRegister && result.outcome === 'selectionRequired' && !isStale(result) ? ('scan.useBenefit' | t) : ''"
+              [busy]="loading || redeeming"
+              (use)="use(result, $event)"
+            ></sx-membership-content>
           </section>
 
           <div class="sx-banner tone-info" *ngIf="isStale(result)">
@@ -119,10 +111,17 @@ interface Banner {
           <div class="sx-scan-body" *ngIf="result.card as card">
             <dl class="sx-kv is-grid">
               <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ card.cardNumber }}</code></dd></div>
-              <div><dt>{{ 'subs.cardStatus' | t }}</dt><dd><sx-badge kind="card" [value]="card.status"></sx-badge></dd></div>
+              <div><dt>{{ 'subs.cardStatus' | t }}</dt><dd><sx-badge *ngIf="result.cardStatusKnown !== false" kind="card" [value]="card.status"></sx-badge><span *ngIf="result.cardStatusKnown === false">{{ 'scan.statusUnknown' | t }}</span></dd></div>
               <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ result.plan?.name | loc }}<sx-badge *ngIf="result.plan?.status === 'inactive'" kind="plan" value="inactive"></sx-badge></dd></div>
               <div *ngIf="!result.subscription && result.customer?.name"><dt>{{ 'common.customer' | t }}</dt><dd>{{ result.customer?.name }}</dd></div>
               <div *ngIf="result.endsAt && !result.subscription?.endDate"><dt>{{ 'subs.end' | t }}</dt><dd>{{ result.endsAt | sdate }}</dd></div>
+              <div *ngIf="result.remainingDays != null && !result.subscription"><dt>{{ 'subs.remaining' | t }}</dt><dd>{{ 'common.days' | t: { n: result.remainingDays } }}</dd></div>
+              <div>
+                <dt>{{ 'scan.renewal' | t }}</dt>
+                <dd *ngIf="result.canRenew === true">{{ 'scan.canRenew' | t }}</dd>
+                <dd *ngIf="result.canRenew === false">{{ result.renewalUnavailableReason || ('scan.cannotRenew' | t) }}</dd>
+                <dd *ngIf="result.canRenew == null">{{ 'scan.renewalUnknown' | t }}</dd>
+              </div>
               <div *ngIf="session.isAdmin"><dt>{{ 'common.merchant' | t }}</dt><dd>{{ card.merchant | loc }}</dd></div>
               <ng-container *ngIf="result.subscription as sub">
                 <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ sub.customerName || result.customer?.name || '—' }}</dd></div>
@@ -131,16 +130,13 @@ interface Banner {
                 <div><dt>{{ 'subs.start' | t }}</dt><dd>{{ sub.startDate | sdate }}</dd></div>
                 <div><dt>{{ 'subs.end' | t }}</dt><dd>{{ sub.endDate | sdate }}</dd></div>
                 <div><dt>{{ 'subs.remaining' | t }}</dt><dd>{{ sub.remainingDays === null ? '—' : ('common.days' | t: { n: sub.remainingDays }) }}</dd></div>
+                <div *ngIf="sub.renewalUnavailableReason"><dt>{{ 'renew.eligibility' | t }}</dt><dd>{{ sub.renewalUnavailableReason }}</dd></div>
               </ng-container>
               <ng-container *ngIf="!result.subscription && result.plan as plan">
-                <div><dt>{{ 'common.price' | t }}</dt><dd>{{ plan.price | money }}</dd></div>
                 <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ 'common.days' | t: { n: plan.durationDays } }}</dd></div>
               </ng-container>
             </dl>
-            <ng-container *ngIf="!result.subscription && result.plan as plan">
-              <h3 class="sx-section-title" *ngIf="plan.benefits.length">{{ 'benefit.title' | t }}</h3>
-              <sx-plan-benefits *ngIf="plan.benefits.length" [benefits]="plan.benefits" [activeOnly]="true"></sx-plan-benefits>
-            </ng-container>
+            <sx-plan-content *ngIf="!result.subscription && result.plan as plan" [plan]="plan" [branches]="branchChoices(result)"></sx-plan-content>
           </div>
 
           <footer class="sx-scan-actions" *ngIf="result.card">
@@ -183,13 +179,13 @@ export class ScanPageComponent implements OnInit, OnDestroy {
   private lastCall: (() => void) | null = null;
   private sub?: Subscription;
   /** Same key while the cashier retries one benefit, so a lost response is not recorded twice. */
-  private redeemKey = '';
   private redeemTarget = '';
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly runner: SubActionRunner,
     private readonly ops: SubOpsService,
+    private readonly dialog: DialogService,
     private readonly toast: ToastService,
     private readonly route: ActivatedRoute,
     private readonly scope: SubScopeService,
@@ -200,6 +196,10 @@ export class ScanPageComponent implements OnInit, OnDestroy {
 
   get needsBranch(): boolean {
     return this.scope.branchId === 'all';
+  }
+
+  get noAssignedBranch(): boolean {
+    return this.session.isCashier && !(this.session.profile?.branches.length);
   }
 
   get canRegister(): boolean {
@@ -251,6 +251,10 @@ export class ScanPageComponent implements OnInit, OnDestroy {
 
   scanCard(code: string): void {
     this.query = code;
+    if (this.noAssignedBranch) {
+      this.branchError = this.i18n.t('cashier.noBranchOps');
+      return;
+    }
     if (!this.branchId || this.branchId === 'all') {
       this.branchError = this.i18n.t('scan.branchRequired');
       return;
@@ -274,12 +278,42 @@ export class ScanPageComponent implements OnInit, OnDestroy {
       next: (rows) => {
         this.results = rows;
         this.loading = false;
+        rows.forEach((row) => this.attachPlan(row));
       },
       error: (error: unknown) => {
         this.results = [];
         this.error = asApiError(error);
         this.loading = false;
       },
+    });
+  }
+
+  branchChoices(result: ScanResult): { id: string; name: Loc }[] {
+    const merchantId = result.card?.merchantId || result.subscription?.merchantId || result.plan?.merchantId || '';
+    return this.lookups.branchesOf(merchantId).map((branch) => ({ id: branch.id, name: branch.name }));
+  }
+
+  /** Unassigned scans have no membership snapshot, so the plan payload supplies the sale content. */
+  private attachPlan(result: ScanResult): void {
+    if (result.subscription || (result.plan?.benefits.length && result.plan.offers?.length) || !result.card?.cardNumber) {
+      return;
+    }
+    const apply = (planId: string) => {
+      if (!planId) return;
+      this.api.plan(planId).subscribe({
+        next: (plan) => {
+          if (this.results.includes(result)) result.plan = plan;
+        },
+        error: () => undefined,
+      });
+    };
+    if (result.plan?.id) {
+      apply(result.plan.id);
+      return;
+    }
+    this.api.inspect(result.card.cardNumber).subscribe({
+      next: (rows) => apply(rows[0]?.plan?.id || ''),
+      error: () => undefined,
     });
   }
 
@@ -307,11 +341,27 @@ export class ScanPageComponent implements OnInit, OnDestroy {
     return result.messages.map((item) => item.message).filter((text) => text && text !== shown);
   }
 
-  otherBenefits(result: ScanResult): PeriodBenefit[] {
-    const used = result.redeemedBenefit;
-    if (!used) return result.benefits;
-    const key = benefitKey(used);
-    return result.benefits.filter((item) => benefitKey(item) !== key);
+  guaranteedOf(result: ScanResult): PeriodBenefit[] {
+    return result.guaranteedBenefits?.length ? result.guaranteedBenefits : result.benefits.filter((item) => !item.offerId || item.offerId === '0');
+  }
+
+  offersOf(result: ScanResult): PeriodBenefit[] {
+    return result.dynamicOffers?.length ? result.dynamicOffers : result.benefits.filter((item) => !!item.offerId && item.offerId !== '0');
+  }
+
+  membershipOf(result: ScanResult): PeriodBenefit[] {
+    return [...this.guaranteedOf(result), ...this.offersOf(result)];
+  }
+
+  grouped(items: PeriodBenefit[]): { label: string; items: PeriodBenefit[] }[] {
+    const groups = new Map<string, PeriodBenefit[]>();
+    items.forEach((item) => {
+      const label = item.categoryName ? this.i18n.loc(item.categoryName) : this.i18n.t('scan.uncategorized');
+      const list = groups.get(label) ?? [];
+      list.push(item);
+      groups.set(label, list);
+    });
+    return [...groups.entries()].map(([label, rows]) => ({ label, items: rows }));
   }
 
   isStale(result: ScanResult): boolean {
@@ -326,7 +376,7 @@ export class ScanPageComponent implements OnInit, OnDestroy {
     return benefitKey(benefit) || `${index}`;
   }
 
-  /** Registers the chosen benefit. The branch is already selected, so there is no second confirmation. */
+  /** Explicit selection, then confirmation. Scan itself never redeems. */
   use(result: ScanResult, benefit: PeriodBenefit): void {
     const card = result.card;
     const branchId = this.branchId;
@@ -340,33 +390,54 @@ export class ScanPageComponent implements OnInit, OnDestroy {
     const target = redeemable(benefit) === 'offer'
       ? `${card.cardNumber}:offer:${benefit.offerId}:${benefit.offerVersionId}`
       : `${card.cardNumber}:benefit:${benefit.periodBenefitId}`;
-    if (this.redeemTarget !== target) {
-      this.redeemTarget = target;
-      this.redeemKey = newIdempotencyKey();
-    }
+    this.redeemTarget = target;
+    void this.confirmRedeem(result, benefit, card.cardNumber, branchId);
+  }
+
+  private async confirmRedeem(result: ScanResult, benefit: PeriodBenefit, cardNumber: string, branchId: string): Promise<void> {
     this.redeeming = true;
-    this.api
-      .redeem({
-        code: card.cardNumber,
-        periodBenefitId: benefit.periodBenefitId,
-        offerId: benefit.offerId,
-        offerVersionId: benefit.offerVersionId,
-        sourceType: benefit.sourceType,
-        branchId,
-        idempotencyKey: this.redeemKey,
-      })
-      .subscribe({
-        next: (done) => {
-          this.redeeming = false;
-          this.redeemTarget = '';
-          this.toast.success(done.message || this.i18n.t(done.replayed ? 'toast.redeemReplayed' : 'toast.redeemed'));
-          this.refresh(result, card.cardNumber);
-        },
-        error: (error: unknown) => {
-          this.redeeming = false;
-          this.toast.error(asApiError(error).message || this.i18n.t('error.generic'));
-        },
-      });
+    const done = await this.dialog.confirm({
+      title: this.i18n.t('ops.redeem.title'),
+      message: this.i18n.t('ops.redeem.msg'),
+      details: [
+        { label: this.i18n.t('common.customer'), value: result.subscription?.customerName || result.customer?.name || '—' },
+        { label: this.i18n.t('common.card'), value: cardNumber },
+        { label: this.i18n.t('benefit.one'), value: this.i18n.loc(benefit.name) },
+      ],
+      reason: 'none',
+      confirmLabel: this.i18n.t('ops.redeem.confirm'),
+      run: () => {
+        const identity = `redeem:${cardNumber}:${benefitKey(benefit)}:${branchId}`;
+        if (unresolvedConflict(`redeem:${cardNumber}:${benefitKey(benefit)}:`, identity)) {
+          return throwError(() => new ApiError('CONFLICT', this.i18n.t('ops.unresolvedConflict'), 409));
+        }
+        const idempotencyKey = attemptKey(identity);
+        return this.api.redeem({
+          code: cardNumber,
+          periodBenefitId: benefit.periodBenefitId,
+          offerId: benefit.offerId,
+          offerVersionId: benefit.offerVersionId,
+          sourceType: benefit.sourceType,
+          branchId,
+          idempotencyKey,
+        }).pipe(
+          tap(() => clearAttempt(identity)),
+          catchError((error: unknown) => {
+            if (isUnresolvedFailure(error)) {
+              markUnresolved(identity);
+            }
+            return throwError(() => error);
+          }),
+        );
+      },
+    });
+    this.redeeming = false;
+    if (!done) {
+      return;
+    }
+    this.redeemTarget = '';
+    this.toast.success(done.message || this.i18n.t(done.replayed ? 'toast.redeemReplayed' : 'toast.redeemed'));
+    this.refresh(result, cardNumber);
   }
 
   private async useWithBranchDialog(result: ScanResult, benefit: PeriodBenefit): Promise<void> {

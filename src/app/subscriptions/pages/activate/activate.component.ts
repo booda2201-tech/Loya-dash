@@ -3,7 +3,7 @@ import { ActivatedRoute } from '@angular/router';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { ApiError, SubscriptionsApi, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
-import { newIdempotencyKey } from '../../core/idempotency';
+import { attemptKey, clearAttempt, isUnresolvedFailure, markUnresolved, unresolvedConflict } from '../../core/attempt-key';
 import { SubLookupsService } from '../../core/lookups.service';
 import { ActivationQuote, ActivationResult, CustomerLookup, Payment } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
@@ -24,7 +24,7 @@ const PHONE = /^\+?\d{10,15}$/;
     .sx-applicants { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1.25rem; }
   `],
   template: `
-    <div class="sx-page is-narrow">
+    <div class="sx-page">
       <sx-head [title]="'activate.title' | t" [subtitle]="'activate.subtitle' | t"></sx-head>
 
       <ol class="sx-steps" aria-label="steps">
@@ -37,9 +37,16 @@ const PHONE = /^\+?\d{10,15}$/;
       <ng-container *ngIf="step === 1">
         <article class="card sx-panel">
           <div class="sx-panel-head"><h2>{{ 'activate.customer' | t }}</h2></div>
+          <div class="sx-banner tone-warn" *ngIf="session.isCashier && !session.profile?.branches?.length"><sx-icon name="info"></sx-icon><span>{{ 'cashier.noBranchOps' | t }}</span></div>
+          <div class="sx-banner tone-warn" *ngIf="session.isCashier && session.profile?.branches?.length && !branchChosen"><sx-icon name="info"></sx-icon><span>{{ 'cashier.branchRequired' | t }}</span></div>
           <section class="sx-applicants" *ngIf="session.isCashier">
             <h3 class="sx-section-title">{{ 'activate.applicants' | t }}</h3>
             <p class="sx-hint">{{ 'activate.applicantsHint' | t }}</p>
+            <a class="btn btn-ghost" routerLink="/subscriptions/pending">{{ 'activate.openPending' | t }}</a>
+            <label class="sx-search">
+              <sx-icon name="search"></sx-icon>
+              <input type="search" [(ngModel)]="applicantPhone" name="applicantPhone" (ngModelChange)="loadApplicants()" [placeholder]="'pending.search' | t" />
+            </label>
             <div *ngIf="applicantsLoading" class="sx-skel-stack" aria-busy="true"><i class="sx-skel sx-skel-chart"></i></div>
             <sx-state *ngIf="applicantsError as err" [compact]="true" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="loadApplicants()"></sx-state>
             <sx-state *ngIf="!applicantsLoading && !applicantsError && !applicants.length" [compact]="true" code="EMPTY"></sx-state>
@@ -114,9 +121,11 @@ const PHONE = /^\+?\d{10,15}$/;
           <span>{{ 'activate.forCustomer' | t }}: <b>{{ customerLabel }}</b><ng-container *ngIf="phone.trim()"> · <span dir="ltr">{{ phone.trim() }}</span></ng-container></span>
         </div>
         <div class="sx-filters">
-          <button type="button" class="btn" [class.btn-ghost]="allocation !== 'physical'" (click)="setAllocation('physical')">{{ 'activate.physical' | t }}</button>
-          <button type="button" class="btn" [class.btn-ghost]="allocation !== 'digital'" (click)="setAllocation('digital')">{{ 'activate.digital' | t }}</button>
+          <button type="button" class="btn" [class.btn-ghost]="allocation !== 'physical'" [disabled]="!allowsPhysical" (click)="setAllocation('physical')">{{ 'activate.physical' | t }}</button>
+          <button type="button" class="btn" [class.btn-ghost]="allocation !== 'digital'" [disabled]="!allowsDigital" (click)="setAllocation('digital')">{{ 'activate.digital' | t }}</button>
         </div>
+        <p class="sx-hint" *ngIf="quote as q">{{ 'plans.assignment' | t }}: {{ ('plans.mode.' + q.plan.assignmentMode) | t }}</p>
+        <p class="sx-hint" *ngIf="stockLabel">{{ 'activate.stock' | t }}: {{ stockLabel }}</p>
         <p class="sx-hint">{{ (allocation === 'digital' ? 'activate.digitalHint' : 'activate.physicalHint') | t }}</p>
         <sx-finder *ngIf="allocation === 'physical'" #finder [busy]="validating" [label]="'activate.cardLabel' | t" [submitLabel]="'activate.validate' | t" (search)="validate($event)"></sx-finder>
         <div class="sx-field" *ngIf="allocation === 'digital' && !selectedApplicant">
@@ -133,12 +142,12 @@ const PHONE = /^\+?\d{10,15}$/;
             <div><dt>{{ 'common.merchant' | t }}</dt><dd>{{ q.card.merchant | loc }}</dd></div>
             <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ q.plan.name | loc }}</dd></div>
             <div><dt>{{ 'common.price' | t }}</dt><dd class="sx-big">{{ q.price | money }}</dd></div>
+            <div><dt>{{ 'plans.assignment' | t }}</dt><dd>{{ ('plans.mode.' + q.plan.assignmentMode) | t }}</dd></div>
             <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ 'common.days' | t: { n: q.durationDays } }}</dd></div>
             <div *ngIf="q.startDate"><dt>{{ 'activate.starts' | t }}</dt><dd>{{ q.startDate | sdate }}</dd></div>
             <div *ngIf="q.endDate"><dt>{{ 'activate.ends' | t }}</dt><dd>{{ q.endDate | sdate }}</dd></div>
           </dl>
-          <h3 class="sx-section-title">{{ 'benefit.title' | t }}</h3>
-          <sx-plan-benefits [benefits]="q.plan.benefits" [activeOnly]="true"></sx-plan-benefits>
+          <sx-plan-content [plan]="q.plan" [branches]="branchChoices(q.plan.merchantId || q.card.merchantId)"></sx-plan-content>
           <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'activate.readonly' | t }}</span></div>
           <div class="sx-field" *ngIf="!session.isCashier">
             <label>{{ 'common.branch' | t }} *</label>
@@ -165,7 +174,7 @@ const PHONE = /^\+?\d{10,15}$/;
             <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ branchName }}</dd></div>
             <div><dt>{{ 'activate.period' | t }}</dt><dd>{{ q.startDate | sdate }} → {{ q.endDate | sdate }}</dd></div>
           </dl>
-          <sx-plan-benefits [benefits]="q.plan.benefits" [activeOnly]="true" [compact]="true"></sx-plan-benefits>
+          <sx-plan-content [plan]="q.plan" [detailed]="false" [branches]="branchChoices(q.plan.merchantId || q.card.merchantId)"></sx-plan-content>
           <div class="sx-amount-due"><small>{{ 'activate.amountDue' | t }}</small><b>{{ q.price | money }}</b></div>
           <div class="sx-banner tone-warn"><sx-icon name="info"></sx-icon><span>{{ 'activate.collect' | t }}</span></div>
           <div class="sx-banner tone-bad" *ngIf="submitError as err" role="alert">
@@ -229,6 +238,8 @@ export class ActivatePageComponent implements OnInit {
   applicants: Payment[] = [];
   applicantsLoading = false;
   applicantsError: ApiError | null = null;
+  applicantPhone = '';
+  stockLabel = '';
   selectedApplicantId = '';
   selectedApplicant: Payment | null = null;
 
@@ -242,8 +253,8 @@ export class ActivatePageComponent implements OnInit {
   submitting = false;
   submitError: ApiError | null = null;
   result: ActivationResult | null = null;
-  /** One key per deliberate activation attempt; reused when the same attempt is retried. */
-  private key = newIdempotencyKey();
+  /** Identity of the activation or confirmation currently on screen. The key itself lives in the attempt store. */
+  private attemptId = '';
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -257,12 +268,26 @@ export class ActivatePageComponent implements OnInit {
   ) {}
 
   get branchChosen(): boolean {
-    return this.session.isCashier ? this.scope.branchId !== 'all' : !!this.branchId;
+    return this.session.isCashier ? this.scope.branchId !== 'all' && !!this.session.profile?.branches.length : !!this.branchId;
+  }
+
+  get allowsPhysical(): boolean {
+    const mode = this.quote?.plan.assignmentMode;
+    return mode !== 'digitalOnly';
+  }
+
+  get allowsDigital(): boolean {
+    const mode = this.quote?.plan.assignmentMode;
+    return mode !== 'physicalOnly';
   }
 
   get branchName(): string {
     const id = this.session.isCashier ? this.scope.branchId : this.branchId;
     return this.i18n.loc(this.lookups.data.branches.find((item) => item.id === id)?.name);
+  }
+
+  branchChoices(merchantId: string): { id: string; name: { ar: string; en: string } }[] {
+    return this.lookups.branchesOf(merchantId).map((branch) => ({ id: branch.id, name: branch.name }));
   }
 
   get customerLabel(): string {
@@ -281,11 +306,11 @@ export class ActivatePageComponent implements OnInit {
     }
   }
 
-  /** Pending plan requests for the cashier's own merchant. The server scopes the list; no phone search. */
+  /** One server page of pending requests. Phone search is sent when the cashier typed a number. */
   loadApplicants(): void {
     this.applicantsLoading = true;
     this.applicantsError = null;
-    this.api.pendingPayments({ page: 1, pageSize: 200 }).subscribe({
+    this.api.pendingPayments({ page: 1, pageSize: 12, search: this.applicantPhone.trim() || undefined }).subscribe({
       next: (page) => {
         this.applicantsLoading = false;
         this.applicants = page.items;
@@ -359,11 +384,35 @@ export class ActivatePageComponent implements OnInit {
   }
 
   setAllocation(mode: 'physical' | 'digital'): void {
+    if (mode === 'physical' && !this.allowsPhysical) {
+      return;
+    }
+    if (mode === 'digital' && !this.allowsDigital) {
+      return;
+    }
     this.allocation = mode;
     this.quote = null;
     this.cardError = null;
     this.planId = '';
-    this.key = newIdempotencyKey();
+    this.stockLabel = '';
+  }
+
+  private applyPlanMode(mode: string): void {
+    if (mode === 'digitalOnly') this.allocation = 'digital';
+    if (mode === 'physicalOnly') this.allocation = 'physical';
+  }
+
+  private loadStock(planId: string): void {
+    this.stockLabel = '';
+    this.api.inventory({ page: 1, pageSize: 1, planId }).subscribe({
+      next: (rows) => {
+        const row = rows.find((item) => item.planId === planId) ?? rows[0];
+        this.stockLabel = row ? (row.availableCards == null ? '—' : this.i18n.num(row.availableCards)) : '—';
+      },
+      error: () => {
+        this.stockLabel = '—';
+      },
+    });
   }
 
   choosePlan(planId: string): void {
@@ -410,6 +459,8 @@ export class ActivatePageComponent implements OnInit {
           endDate: '',
         };
         this.branchOptions = this.lookups.branchOptions(chosen.merchantId, false).filter((option) => !!option.value);
+        this.applyPlanMode(chosen.assignmentMode);
+        this.loadStock(chosen.id);
       },
       error: (error: unknown) => {
         this.cardError = asApiError(error);
@@ -424,8 +475,15 @@ export class ActivatePageComponent implements OnInit {
     this.quote = null;
     this.api.activationQuote(number).subscribe({
       next: (quote) => {
-        this.quote = quote;
         this.validating = false;
+        if (quote.card.status && quote.card.status !== 'unassigned') {
+          this.quote = null;
+          this.cardError = new ApiError('CONFLICT', this.i18n.t('activate.cardNotEligible'));
+          return;
+        }
+        this.quote = quote;
+        this.applyPlanMode(quote.plan.assignmentMode);
+        this.loadStock(quote.plan.id);
         this.branchOptions = this.lookups.branchOptions(quote.card.merchantId, false).filter((option) => !!option.value);
         if (!this.session.isCashier) {
           const scoped = this.scope.branchId;
@@ -520,6 +578,18 @@ export class ActivatePageComponent implements OnInit {
       this.submitError = new ApiError('VALIDATION', this.i18n.t('validation.required'), 400);
       return;
     }
+    const assignment = this.allocation === 'digital' ? 'Digital' : 'Physical';
+    const cardCode = this.allocation === 'digital' ? '' : this.quote.card.cardNumber;
+    const identity = this.selectedApplicant
+      ? `confirm:${this.selectedApplicant.id}:${assignment}:${cardCode}`
+      : `activate:${this.phone.trim()}:${this.quote.plan.id}:${assignment}:${cardCode}`;
+    const prefix = this.selectedApplicant ? `confirm:${this.selectedApplicant.id}:` : `activate:${this.phone.trim()}:${this.quote.plan.id}:`;
+    if (unresolvedConflict(prefix, identity)) {
+      this.submitError = new ApiError('CONFLICT', this.i18n.t('ops.unresolvedConflict'), 409);
+      return;
+    }
+    this.attemptId = identity;
+    const key = attemptKey(identity);
     this.submitting = true;
     this.submitError = null;
     if (this.selectedApplicant) {
@@ -527,13 +597,14 @@ export class ActivatePageComponent implements OnInit {
       const quote = this.quote;
       this.api
         .confirmPayment(applicant.id, {
-          idempotencyKey: this.key,
+          idempotencyKey: key,
           assignment: this.allocation === 'digital' ? 'Digital' : 'Physical',
           cardCode: this.allocation === 'digital' ? undefined : this.quote.card.cardNumber,
           branchId: this.session.isCashier ? this.scope.branchId : this.branchId,
         })
         .subscribe({
           next: (result) => {
+            clearAttempt(identity);
             this.submitting = false;
             this.result = {
               message: result.message || this.i18n.t('toast.paymentConfirmed'),
@@ -564,14 +635,20 @@ export class ActivatePageComponent implements OnInit {
           },
           error: (error: unknown) => {
             this.submitting = false;
-            this.submitError = asApiError(error);
+            const failure = asApiError(error);
+            if (isUnresolvedFailure(failure)) {
+              markUnresolved(identity);
+              this.submitError = new ApiError(failure.code, `${failure.message} ${this.i18n.t('ops.unresolved')}`, failure.status);
+              return;
+            }
+            this.submitError = failure;
           },
         });
       return;
     }
     this.api
       .activate({
-        idempotencyKey: this.key,
+        idempotencyKey: key,
         cardNumber: this.allocation === 'digital' ? '' : this.quote.card.cardNumber,
         subscriptionPlanId: this.quote.plan.id,
         assignment: this.allocation === 'digital' ? 'Digital' : 'Physical',
@@ -581,8 +658,9 @@ export class ActivatePageComponent implements OnInit {
         branchId: this.session.isCashier ? this.scope.branchId : this.branchId,
       })
       .subscribe({
-        next: (result) => {
+          next: (result) => {
           // Only a success response completes the activation.
+          clearAttempt(identity);
           this.submitting = false;
           this.result = result;
           this.step = 4;
@@ -600,6 +678,11 @@ export class ActivatePageComponent implements OnInit {
           if (failure.code === 'INVALID_PHONE' || failure.code === 'CONFLICTING_PHONE') {
             this.phoneError = failure.message;
             this.step = 1;
+            return;
+          }
+          if (isUnresolvedFailure(failure)) {
+            markUnresolved(identity);
+            this.submitError = new ApiError(failure.code, `${failure.message} ${this.i18n.t('ops.unresolved')}`, failure.status);
             return;
           }
           this.submitError = failure;
@@ -628,7 +711,6 @@ export class ActivatePageComponent implements OnInit {
     this.submitError = null;
     this.branchId = '';
     this.cardError = null;
-    // A new customer is a new operation, so it gets a new key.
-    this.key = newIdempotencyKey();
+    this.attemptId = '';
   }
 }

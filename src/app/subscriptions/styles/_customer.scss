@@ -260,8 +260,8 @@ body:has(.sx-shell.is-customer)::before {
   padding: 0.5rem 0.95rem;
   border: 1px solid var(--line);
   border-radius: 0.75rem;
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--primary);
+  color: #fff;
   font: inherit;
   font-weight: 750;
   text-decoration: none;
@@ -270,6 +270,10 @@ body:has(.sx-shell.is-customer)::before {
 
 .cx-cta {
   width: 100%;
+}
+
+.cx-cta:hover {
+  background: var(--primary-hover);
 }
 
 .cx-quiet,
@@ -373,7 +377,8 @@ body:has(.sx-shell.is-customer)::before {
     height: auto;
     padding: 0.85rem;
     background: #fff;
-    border-radius: 1rem;
+    border: 1px solid #e4e7ec;
+    border-radius: 0.75rem;
   }
 
   code {
@@ -571,4 +576,76 @@ body:has(.sx-shell.is-customer)::before {
   .cx-sheet {
     width: 100%;
   }
+}
+
+.cx-quick,
+.cx-tabs,
+.cx-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.cx-quick a,
+.cx-tabs button {
+  min-height: 2.75rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.cx-tabs button.on {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+.cx-filters label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.cx-filters input {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.cx-was {
+  margin-inline-end: 0.4rem;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.cx-pass {
+  border-color: color-mix(in srgb, var(--cx-accent, var(--primary)) 45%, var(--line));
+}
+
+.cx-benefit-btn {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cx-qr.is-large img {
+  width: min(100%, 22rem);
+  height: auto;
+}
+
+.cx-cat {
+  margin-top: 0.4rem;
+  color: var(--muted);
+  font-size: 0.92rem;
 }

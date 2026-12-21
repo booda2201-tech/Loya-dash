@@ -79,7 +79,7 @@ html[dir='ltr'] {
 
 .dark {
   --primary: #ec1968;
-  --primary-hover: #ff4d88;
+  --primary-hover: #c91055;
   --primary-soft: rgba(236, 25, 104, 0.16);
   --grad: var(--primary);
   --glow: none;
@@ -786,34 +786,6 @@ a {
   }
 }
 
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-
-::view-transition-old(root) {
-  z-index: 1;
-}
-
-::view-transition-new(root) {
-  z-index: 2147483646;
-}
-
-::view-transition-old(theme-toggle),
-::view-transition-new(theme-toggle) {
-  animation-duration: 0.48s;
-  animation-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
-}
-
-::view-transition-old(theme-toggle) {
-  animation-name: theme-icon-out;
-}
-
-::view-transition-new(theme-toggle) {
-  animation-name: theme-icon-in;
-}
-
 @keyframes theme-icon-out {
   to {
     opacity: 0;
@@ -833,13 +805,6 @@ a {
   .store-grid > *,
   .moves > * {
     animation: none;
-  }
-
-  ::view-transition-old(root),
-  ::view-transition-new(root),
-  ::view-transition-old(theme-toggle),
-  ::view-transition-new(theme-toggle) {
-    animation: none !important;
   }
 
   .store-card,

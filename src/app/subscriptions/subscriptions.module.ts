@@ -24,10 +24,12 @@ import { MemberQrComponent, MyCardDetailPageComponent, MyCardsPageComponent } fr
 import { CardsPageComponent } from './pages/cards/cards.component';
 import { CashiersPageComponent } from './pages/cashiers/cashiers.component';
 import { MerchantsPageComponent } from './pages/merchants/merchants.component';
+import { MerchantDetailPageComponent, MerchantProfilePageComponent } from './pages/merchants/merchant-account.component';
 import { CustomerDetailPageComponent, CustomersPageComponent } from './pages/customers/customers.components';
 import { ErrorPageComponent } from './pages/error/error-page.component';
 import { AdminOverviewComponent, CashierOverviewComponent, OverviewPageComponent } from './pages/overview/overview.components';
 import { PaymentsPageComponent } from './pages/payments/payments.components';
+import { CategoriesPageComponent } from './pages/categories/categories.component';
 import { OffersPageComponent } from './pages/offers/offers.component';
 import { PlansPageComponent } from './pages/plans/plans.component';
 import { SharedGroupsPageComponent } from './pages/shared/shared.component';
@@ -35,10 +37,12 @@ import { AuditPageComponent, PhoneReviewPageComponent, RedemptionsPageComponent,
 import { RenewPageComponent } from './pages/renew/renew.component';
 import { ReportsPageComponent } from './pages/reports/reports.component';
 import { ScanPageComponent } from './pages/scan/scan.component';
+import { PendingRequestsPageComponent } from './pages/pending/pending.component';
 import { SubscriptionDetailPageComponent, SubscriptionsPageComponent } from './pages/subscriptions/subscriptions.components';
 import { SubShellComponent } from './shell/shell.component';
 import { PageHeadComponent, ModalComponent, StatCardComponent, StateViewComponent, StatusBadgeComponent } from './ui/basic.components';
-import { BenefitCardComponent, BenefitsEditorComponent, PlanBenefitsComponent } from './ui/benefits.components';
+import { BenefitCardComponent, BenefitsEditorComponent, ImagePreviewComponent, PlanBenefitsComponent } from './ui/benefits.components';
+import { ContentBrowserComponent, ContentCardComponent, MembershipContentComponent, PlanContentComponent } from './ui/content.components';
 import { CompareChartComponent, LineChartComponent } from './ui/charts.component';
 import { OverlaysComponent } from './ui/dialogs.component';
 import { FinderComponent } from './ui/finder.component';
@@ -66,12 +70,14 @@ const routes: Routes = [
       { path: '', pathMatch: 'full', component: OverviewPageComponent, ...guarded(['overview.admin', 'overview.cashier', 'customer.cards'], 'nav.overview', { customerTitle: 'nav.home' }) },
       { path: 'scan', component: ScanPageComponent, ...guarded('scan.use', 'nav.scan', { cashierTitle: 'nav.scanRedeem' }) },
       { path: 'activate', component: ActivatePageComponent, ...guarded('cashier.activate', 'nav.activate') },
+      { path: 'pending', component: PendingRequestsPageComponent, ...guarded('payments.confirm', 'nav.pending') },
       { path: 'renew', component: RenewPageComponent, ...guarded('cashier.renew', 'nav.renew') },
       { path: 'transactions', component: TransactionsPageComponent, ...guarded('cashier.transactions', 'nav.transactions') },
       { path: 'customers', component: CustomersPageComponent, ...guarded(['customers.list', 'customers.lookup'], 'nav.customers', { cashierTitle: 'nav.lookup' }) },
       { path: 'customers/:id', component: CustomerDetailPageComponent, ...guarded('customers.list', 'nav.customers') },
       { path: 'plans', component: PlansPageComponent, ...guarded('plans.view', 'nav.plans', { cashierTitle: 'nav.availablePlans' }) },
       { path: 'offers', component: OffersPageComponent, ...guarded('plans.manage', 'nav.offers') },
+      { path: 'categories', component: CategoriesPageComponent, ...guarded('plans.manage', 'nav.categories') },
       { path: 'shared-groups', component: SharedGroupsPageComponent, ...guarded('plans.manage', 'nav.shared') },
       { path: 'subscriptions', component: SubscriptionsPageComponent, ...guarded('subscriptions.list', 'nav.subscriptions') },
       { path: 'subscriptions/:id', component: SubscriptionDetailPageComponent, ...guarded('subscriptions.list', 'nav.subscriptions') },
@@ -80,6 +86,8 @@ const routes: Routes = [
       { path: 'payments', component: PaymentsPageComponent, ...guarded('payments.list', 'nav.payments') },
       { path: 'redemptions', component: RedemptionsPageComponent, ...guarded('redemptions.list', 'nav.redemptions') },
       { path: 'merchants', component: MerchantsPageComponent, ...guarded('merchants.view', 'nav.merchants') },
+      { path: 'merchants/:id', component: MerchantDetailPageComponent, ...guarded('merchants.view', 'merchants.details') },
+      { path: 'merchant-profile', component: MerchantProfilePageComponent, ...guarded('plans.manage', 'merchants.profile') },
       { path: 'branches', component: BranchesPageComponent, ...guarded('branches.manage', 'nav.branches') },
       { path: 'cashiers', component: CashiersPageComponent, ...guarded('cashiers.manage', 'nav.cashiers') },
       { path: 'explore', component: ExplorePageComponent, ...guarded('customer.cards', 'nav.explore') },
@@ -119,7 +127,12 @@ const routes: Routes = [
     ActionMenuComponent,
     BenefitCardComponent,
     PlanBenefitsComponent,
+    PlanContentComponent,
+    ContentCardComponent,
+    ContentBrowserComponent,
+    MembershipContentComponent,
     BenefitsEditorComponent,
+    ImagePreviewComponent,
     MemberQrComponent,
     // helpers
     TPipe,
@@ -137,6 +150,7 @@ const routes: Routes = [
     CashierOverviewComponent,
     PlansPageComponent,
     OffersPageComponent,
+    CategoriesPageComponent,
     SharedGroupsPageComponent,
     CardsPageComponent,
     BatchesPageComponent,
@@ -145,12 +159,15 @@ const routes: Routes = [
     CustomersPageComponent,
     CustomerDetailPageComponent,
     ScanPageComponent,
+    PendingRequestsPageComponent,
     ActivatePageComponent,
     RenewPageComponent,
     PaymentsPageComponent,
     RedemptionsPageComponent,
     TransactionsPageComponent,
     MerchantsPageComponent,
+    MerchantDetailPageComponent,
+    MerchantProfilePageComponent,
     CashiersPageComponent,
     BranchesPageComponent,
     MyCardsPageComponent,

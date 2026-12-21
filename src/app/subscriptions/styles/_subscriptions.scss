@@ -131,6 +131,11 @@
   &.is-collapsed {
     width: var(--sidebar-width-collapsed, 5.1rem);
 
+    .sx-brand {
+      justify-content: center;
+      padding-inline: 0;
+    }
+
     .sx-nav-item {
       justify-content: center;
       padding-inline: 0;
@@ -160,6 +165,26 @@
   align-items: center;
   gap: 0.7rem;
   padding: 0.25rem 0.5rem 0.5rem;
+}
+
+.sx-logo-img {
+  display: block;
+  width: auto;
+  height: 2rem;
+  max-width: 9.5rem;
+  object-fit: contain;
+  object-position: center;
+
+  &.is-mark {
+    width: 2.25rem;
+    height: 2.25rem;
+    max-width: none;
+  }
+
+  &.is-sm {
+    height: 1.35rem;
+    max-width: 6.5rem;
+  }
 }
 
 .sx-logo {
@@ -2720,6 +2745,7 @@ sx-stat {
   display: flex;
   flex-direction: column;
   width: 100%;
+  max-width: 100%;
   max-height: calc(100svh - 2rem);
   background: var(--paper);
   animation: sx-pop 0.18s ease;
@@ -2791,6 +2817,7 @@ form.sx-modal {
   align-content: start;
   padding: 1.1rem 1.2rem;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .sx-dialog-icon {
@@ -3692,6 +3719,31 @@ a.btn {
     border-end-start-radius: 0;
     border-end-end-radius: 0;
   }
+}
+
+.sx-cashier-scan {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  min-height: 3.4rem;
+  width: 100%;
+  margin-bottom: 1rem;
+  font-size: 1.1rem;
+}
+
+.sx-cashier-scan.is-disabled {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+.sx-touch {
+  min-height: 3rem;
+  min-width: 8rem;
+}
+
+.sx-cashier-home .sx-quick-item {
+  min-height: 4.4rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

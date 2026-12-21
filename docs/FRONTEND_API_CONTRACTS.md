@@ -1,773 +1,280 @@
-# Loya frontend API contracts
+# عقود الفرونت — المجموعات المشتركة والاسترداد الموحّد
 
-This package is the integration contract for the Angular dashboard. It describes the local backend that passed regression, not Production and not later unfinished work.
+> المرجع النشط لهذا المشروع هو هذا الملف و`loya-backend.openapi.json` وControllers. الملف `loya-subscription.openapi.json` بتاريخ 15 ديسمبر 2026 قديم ولا يُستخدم كمرجع.
 
-## Package files
+المصادقة: `Authorization: Bearer {token}`. الأخطاء: `{ "message": "..." }` مع 400 أو 403 أو 409. غياب التوكن 401.
 
-| File | Status |
-| --- | --- |
-| `docs/loya-backend.openapi.json` | Current machine export. Generated from the local API assembly that passed `dotnet test Loya.Tests` (181 passed, 0 failed, 0 skipped). No connection was opened to Production or to `LoyaDb`. |
-| `docs/loya-subscription.openapi.json` | Stale. Do not implement from it. |
-| This document | Roles, validation, error text, idempotency, and behavior that Swagger does not emit. |
+الكارت المطبوع والكارت داخل التطبيق هوية واحدة: نفس `cardId` و`cardNumber` و`qrCode` والعضوية والعدادات. `assignmentType` طريقة التخصيص الأصلية فقط. `channel` مسار تنفيذ للتدقيق ولا يغيّر الأهلية.
 
-Swagger is the path, method, and request-schema list. It does not list `[Authorize]` roles. It also emits `BenefitType`, `UsageLimitType`, `OfferStatus`, `OfferAudience`, and `BenefitRejectionReason` as integers. At runtime those properties carry `[JsonConverter(typeof(JsonStringEnumConverter))]`, so JSON uses the **enum name**. Status fields that do not have that converter are **numbers**, with a separate `*Name` string.
+`requireCardholderPresence` مهمل. العمود باقٍ للتوافق، والسيرفر يتجاهله في الأهلية والتفعيل والمسح والاسترداد. مسح الكارت يرجعه `false` دائمًا. لا يوجد OTP ولا تأكيد حضور حامل الكارت. وجود العميل مسؤولية التاجر.
 
-Base path is `/api`. Send `Authorization: Bearer {token}` except where a route is marked anonymous. Business failures are usually `400` with `{ "message": "..." }`. An idempotency key reused for a different payload is `409` with `{ "message": "..." }`. Missing authenticated user id on an action that checks it is `401`. A role mismatch is `403`. Unknown routes and missing records are `404`. Unhandled errors outside Development are `500` with `{ "message": "حدث خطأ غير متوقع." }`.
+## توليد دفعات الكروت
 
-Role strings in the JWT are `Admin`, `Merchant`, `Cashier`, and `User`.
+التوليد مسموح لـ `Admin` و`Merchant` فقط. `Cashier` و`User` يحصلان على 403 من المسار نفسه، والحساب بلا توكن يحصل على 401. الحساب المعطل من هذين الدورين يحصل على 403 «الحساب غير فعال.» والجلسة المنتهية على 401 «الجلسة انتهت.»
 
-| Group | Roles |
-| --- | --- |
-| Subscription managers | `Admin`, `Merchant` |
-| Subscription operators | `Admin`, `Merchant`, `Cashier` |
-| Customer | `User` |
+المساران ينفذان التوليد نفسه ويحفظان الدفعة على تاجر الباقة:
 
-The Angular names `superAdmin` and `customer` are not backend roles. Map them to `Admin` and `User`.
+- `POST /api/subscription-card-batches` يرجع 201 ومعها الدفعة وأرقام الكروت.
+- `POST /api/subscription-cards/batches` يرجع 200 ومعها قائمة الكروت. `qrCode` لا يُرجع في أي من الاستجابتين.
 
-## Completed and unfinished
-
-Completed and covered by the exported OpenAPI plus the 181 passing tests:
-
-- Authentication, cashier accounts, and cashier branch assignment.
-- Plan catalog, guaranteed benefits, card batches, inventory, allocation, activation, confirmation, renewal, scan, and explicit redemption.
-- Dynamic offers.
-- Customer membership and QR payload.
-- Admin subscription lists and `/api/admin/reports/*`.
-- The `sharedUsage` array already returned on each benefit-availability object.
-
-Unfinished. Do not build UI or clients for these:
-
-- **Shared-usage pool management.** After the green build, the working tree gained `SubscriptionUsagePoolsController` (`/api/subscription-usage-pools`) and related entities. That tree does not compile (`CS0136` in `SubscriptionRedemptionEngine`, duplicate local `days`), those routes are absent from `loya-backend.openapi.json`, and they were not in the 181 tests. No request or response contract is given for them below.
-- **Card disable.** `SubscriptionCardStatus.Disabled = 4` exists. There is no card-disable HTTP route. Cashier `POST /api/cashiers/{id}/disable` disables a cashier account, not a card.
-- **`UserSubscriptionStatus` has no Suspended value.** Suspension is `IsSuspended` / agreement status, not a sixth subscription status.
-- Stamp-card routes remain in the export and are unchanged. This package does not redefine them.
-- `POST /api/integrations/bubble-hope/link-card` and `POST /api/integrations/bubble-hope/my-subscriptions` exist. They are an integration, not a dashboard flow to add.
-
-## Enums
-
-Numeric values are the ones in the tested assembly. Send names, not numbers, where the column says string.
-
-| Enum | JSON | Values |
-| --- | --- | --- |
-| `BenefitType` | string on benefit and offer writes and on availability | `PercentageDiscount=1`, `FixedDiscount=2`, `FreeQuantity=3`, `SpecialPrice=4` |
-| `UsageLimitType` | string on the same objects and on `sharedUsage` | `Unlimited=1`, `Daily=2`, `Weekly=3`, `Monthly=4`, `PerSubscription=5` |
-| `OfferStatus` | string | `Draft=1`, `Published=2`, `Stopped=3` |
-| `OfferAudience` | string | `CurrentAndFuture=1`, `FuturePeriodsOnly=2` |
-| `BenefitRejectionReason` | string | `MembershipExpired=1`, `MembershipSuspended=2`, `MembershipTerminated=3`, `InvalidCard=4`, `CardBlocked=5`, `BranchNotAllowed=6`, `BenefitNotStarted=7`, `BenefitAvailabilityEnded=8`, `DayNotAllowed=9`, `OutsideAllowedTime=10`, `UsageLimitReached=11`, `BenefitNotFound=12`, `BenefitDoesNotBelong=13`, `InvalidTimeZone=14`, `OfferVersionChanged=15`, `OfferNotEligible=16`, `OfferStopped=17`, `SharedUsageLimitReached=18` |
-| `UserSubscriptionStatus` | number, plus `statusName` | `PendingPayment=1`, `Active=2`, `Expired=3`, `Cancelled=4`, `Terminated=5` |
-| `SubscriptionCardStatus` | number, plus `statusName` | `Unassigned=1`, `Active=2`, `Expired=3`, `Disabled=4`, `Blocked=5`, `Replaced=6`, `Revoked=7` |
-| `SubscriptionAgreementStatus` | number, plus `agreementStatusName` | `Open=1`, `Suspended=2`, `Terminated=3` |
-| `PlanAssignmentMode` | number on plan write | `Both=1`, `DigitalOnly=2`, `PhysicalOnly=3` |
-| `CardAssignmentType` | number when present | `Unassigned=1`, `Digital=2`, `Physical=3`. Null means historical unknown. The card DTO omits `assignmentType` when null. |
-| `SubscriptionCardScanReason` | **number**, plus `reasonName` | `Ok=1`, `InvalidCard=2`, `WrongMerchant=3`, `Disabled=4`, `NotActivated=5`, `Expired=6`, `AlreadyRedeemedToday=7`, `NotStarted=8`, `Blocked=9`, `Suspended=10`, `Terminated=11`, `Replaced=12`, `SelectionRequired=13` |
-| `SubscriptionPaymentKind` | number | `PaymentConfirmation=1`, `CardActivation=2`, `Renewal=3` |
-| `PeriodOfferGrantReason` | number | `PeriodStarted=1`, `PublishedToCurrent=2` |
-| `RedemptionChannel` | number | `Digital=1`, `Card=2` |
-| `BenefitPeriod` | number | `Day=1` |
-| `BusinessCategory` | number | `1` through `7` |
-
-`DaysOfWeek` is an integer bitmask from 1 to 127. Bit 0 (value 1) is Sunday, then Monday=2, Tuesday=4, Wednesday=8, Thursday=16, Friday=32, Saturday=64. All week = 127. The operating zone is `Africa/Cairo`. An empty eligible-branch list means every branch of the merchant.
-
-## Validation and rejection text
-
-Benefit and offer writes reject with `400 { "message" }` using these exact strings:
-
-| Rule | Message |
-| --- | --- |
-| Names | `اسم الميزة بالعربي والإنجليزي مطلوب.` / `اسم الميزة أطول من 150 حرف.` |
-| Description | `وصف الميزة أطول من 1000 حرف.` |
-| Type | `نوع الميزة غير صحيح.` / `نوع حد الاستخدام غير صحيح.` |
-| Percentage | `خصم النسبة لازم يكون أكبر من صفر وحتى 100، والمبلغ الثابت فاضي.` |
-| Fixed amount | `الخصم الثابت لازم يكون أكبر من صفر، والنسبة فاضية.` |
-| Free quantity | `الكمية المجانية مش بتاخد نسبة ولا مبلغ ثابت.` |
-| Special price | `السعر الخاص لازم يكون أكبر من صفر، من غير نسبة أو خصم ثابت.` |
-| Money scale | `النسبة والمبلغ يدعموا منزلتين عشريتين.` |
-| Days | `أيام الأسبوع لازم تكون قناعًا من 1 إلى 127.` |
-| Dates | `تاريخ نهاية الإتاحة لازم يكون بعد تاريخ البداية أو مساويًا له.` |
-| Time window | `نافذة الوقت لازم يكون لها بداية ونهاية مختلفتين.` |
-| Branches | `الفروع المختارة لازم تكون فروعًا نشطة لنفس التاجر ومن غير تكرار.` |
-| Unlimited | `الاستخدام المفتوح مش بياخد حد.` |
-| Limited | `حد الاستخدام لازم يكون رقم صحيح أكبر من صفر.` |
-| Sort | `ترتيب العرض لازم يكون من 1 إلى 10000 ومن غير تكرار.` |
-| Active catalog | `الباقة لازم تحتوي على ميزة نشطة واحدة على الأقل.` / `لا يمكن إيقاف آخر ميزة نشطة في باقة متاحة للبيع.` / `لا يمكن إتاحة الباقة للبيع من غير ميزة نشطة.` |
-| Plan missing | `Subscription plan not found.` |
-| Plan inactive | `This subscription plan is not active.` |
-
-A plan can be sold when it has an active guaranteed benefit or a positive eligible dynamic-offer count. Empty sellable content returns `لا يمكن بيع باقة بدون ميزة مضمونة أو عرض مؤهل.`
-
-Allocation and lifecycle messages the UI should surface:
-
-| Situation | Message |
-| --- | --- |
-| No unassigned stock | `لا توجد كروت متاحة لهذه الباقة.` |
-| Code cannot be allocated | `الكارت غير صالح للتخصيص.` |
-| Printed card is for another plan | `الكارت مش تابع للباقة المطلوبة.` |
-| Plan forbids digital | `الباقة لا تسمح بالتخصيص الرقمي.` |
-| Plan forbids physical | `الباقة لا تسمح بالتخصيص الفعلي.` |
-| Plan required | `الباقة مطلوبة.` |
-| Renew before the paid period ends | `التجديد متاح بعد انتهاء الفترة المدفوعة.` |
-| Overlapping paid period | `لا يمكن إنشاء فترة متداخلة مع فترة مدفوعة.` |
-| Future period payment | `لا يمكن دفع فترة اشتراك مستقبلية.` |
-| Reassign a sold card | `إعادة التخصيص متاحة للكروت غير المباعة فقط.` |
-| Plan belongs to another merchant | `الباقة لا تتبع نفس التاجر.` |
-| Not active / not started | `الاشتراك مش شغال.` / `الاشتراك لسه ما بدأش.` |
-| Expired | `الاشتراك خلص.` |
-| Blocked / replaced / revoked card | `الكارت موقف.` / `الكارت اتبدل.` / `الكارت اتلغى نهائيًا.` |
-| Suspended / terminated agreement | `الاشتراك معلق.` / `الاشتراك اتلغى نهائيًا.` |
-| Reason missing | `السبب مطلوب.` |
-| Payment idempotency clash | `مفتاح الدفع مستخدم لعملية مختلفة.` |
-| Redemption idempotency clash | `مفتاح الاستفادة مستخدم لعملية مختلفة.` |
-| Key used by a cancelled redemption | `مفتاح الاستفادة مستخدم لعملية اتلغت ومش ممكن يتنفذ تاني.` |
-| Bad idempotency key | `Idempotency key must be 8 to 80 characters without spaces.` |
-| Both a benefit and an offer | `اختر ميزة مضمونة أو عرضًا واحدًا فقط.` |
-| Offer version omitted | `حدد العرض والنسخة الظاهرة.` |
-| Cashier branch not owned by the merchant | `الفرع غير تابع للتاجر.` |
-| Limit consumed | `تم استهلاك الحد المتاح لهذه الميزة.` |
-| Shared pool consumed | `تم استهلاك الحد المشترك لهذه المجموعة.` |
-| Offer version changed | `OfferVersionChanged` |
-| Offer stopped | `العرض متوقف وغير متاح لاستفادات جديدة.` |
-| Offer not eligible | `العرض غير متاح لهذه العضوية.` |
-| Cashier must choose | `اختر الميزة المطلوبة.` |
-| Recorded | `تم تسجيل الاستفادة بنجاح.` |
-
-Redeem `400` responses that match a known availability reason also include `reason` set to the `BenefitRejectionReason` name (for example `"BranchNotAllowed"`).
-
-## Pagination
-
-List endpoints that page use `{ "page", "pageSize", "total", "items" }`.
-
-| Route | Default page | Default pageSize |
-| --- | --- | --- |
-| `GET /api/subscription-offers` | 1 | 50 |
-| `GET /api/subscription-cards/inventory/cards` | 1 | 50 |
-| `GET /api/cashier/operations` | 1 | 20 |
-
-`GET /api/cashier/summary` accepts only `merchantId`, `branchId`, `dateFrom`, and `dateTo`. Any other query key is `400`.
-
-## Idempotency
-
-Keys are 8–80 characters with no whitespace, after trim. Send the key in the body field `idempotencyKey` or, when that field is empty, in the header `Idempotency-Key`.
-
-Required on card generation, batch create, activation, payment confirmation, renewal, and redemption. Replaying the same key and the same operation returns the stored result. Redemption results include `replayed: true` on a replay. The same key with a different payload is `409`.
-
-Generate a new key per user action. Do not reuse a key across activate, renew, and redeem.
-
-## Authentication and cashier branch assignment
-
-| Method | Path | Roles |
-| --- | --- | --- |
-| POST | `/api/Auth/register` | anonymous |
-| POST | `/api/Auth/login` | anonymous |
-| POST | `/api/Auth/change-password` | any authenticated |
-| GET | `/api/Auth/me` | any authenticated |
-| GET | `/api/Auth/phone-review` | `Admin` |
-| GET | `/api/Auth/admin-only` | `Admin` |
-| GET | `/api/Auth/merchant-only` | `Merchant` |
-| GET | `/api/Auth/user-only` | `User` |
-
-Login body: `emailOrPhone`, `password`. Success:
+جسم المسار الأول:
 
 ```json
 {
-  "succeeded": true,
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
-  "expiresAt": "2026-12-16T09:00:00Z",
-  "userId": "8f3c1a20-6b14-4d2e-9c11-0a7b6e5d4c31",
-  "email": "cashier.nour@example.com",
-  "phoneNumber": "01055551234",
-  "fullName": "Nour Adel",
-  "roles": ["Cashier"],
-  "errors": []
+  "subscriptionPlanId": 2,
+  "quantity": 100,
+  "merchantId": 2,
+  "idempotencyKey": "forto-batch-001"
 }
 ```
 
-Failed login is `400` with `succeeded: false` and `errors`. There is no refresh-token route in this export.
+جسم المسار الثاني يستخدم `planId` و`count` بدل `subscriptionPlanId` و`quantity`، ومعهما `merchantId` و`idempotencyKey` بالأسماء نفسها. رأس `Idempotency-Key`، إن وُجد وفيه قيمة، يحل محل مفتاح الجسم في المسارين.
 
-Cashier accounts are managed by subscription managers (`Admin`, `Merchant`):
+التاجر يولّد لباقاته فقط. `merchantId` اختياري عنده، وإن أُرسل فيجب أن يساوي تاجر حسابه وتاجر الباقة. باقة تاجر آخر تُرفض بـ 400 «التاجر لا يطابق السجل.» والحساب بلا ملف نشاط يُرفض بـ 400 «Complete your business profile first.»
 
-| Method | Path | Body |
-| --- | --- | --- |
-| POST | `/api/cashiers` | `CreateCashierRequest`: `fullName`, `phoneNumber`, `email`, `branchIds`, `merchantId` |
-| GET | `/api/cashiers` | query filters as implemented by the list action |
-| GET | `/api/cashiers/{id}` | |
-| PUT | `/api/cashiers/{id}` | `fullName`, `phoneNumber`, `merchantId` |
-| PUT | `/api/cashiers/{id}/branches` | `branchIds`, `merchantId` |
-| GET | `/api/cashiers/{id}/operations` | |
-| POST | `/api/cashiers/{id}/disable` | |
-| POST | `/api/cashiers/{id}/enable` | |
-| POST | `/api/cashiers/{id}/reset-password` | |
+الأدمن يولّد لأي باقة قائمة. `merchantId` اختياري عنده أيضًا. إن أُرسل فيجب أن يساوي تاجر الباقة، وإلا فالاستجابة 400 «التاجر لا يطابق السجل.» الدفعة تُحفظ دائمًا على تاجر الباقة.
 
-Every id in `branchIds` must be a branch of that merchant. A foreign id returns `400` with `الفرع غير تابع للتاجر.` The cashier session does not fall back to all merchant branches. Cashier screens call `/api/cashier/*` with role `Cashier` only:
+القيود:
 
-| Method | Path | Query |
-| --- | --- | --- |
-| GET | `/api/cashier/summary` | `merchantId`, `branchId`, `dateFrom`, `dateTo` |
-| GET | `/api/cashier/customers` | `phone` |
-| GET | `/api/cashier/plans` | |
-| GET | `/api/cashier/operations` | `from`, `to`, `branchId`, `operationType`, `page`, `pageSize` |
+- الكمية من 1 إلى 200. خارج ذلك: 400 «Quantity must be between 1 and 200.»
+- باقة غير موجودة: 400 «Subscription plan not found.» ويُحسم هذا قبل فحص نطاق التاجر.
+- باقة موقوفة: 400 «This subscription plan is not active.»
+- مفتاح التوليد اختياري. إن وُجد فطوله من 8 إلى 80 بلا مسافات، وإلا 400 «Idempotency key must be 8 to 80 characters without spaces.»
+- المفتاح يُطابق داخل تاجر الباقة. نفس المفتاح مع نفس الباقة والكمية يعيد الدفعة الأصلية بنجاح ومن دون كروت جديدة. نفس المفتاح مع باقة أو كمية مختلفة: 409 «مفتاح التوليد مستخدم لعملية مختلفة.»
+- إعادة المفتاح الناجح تبقى ناجحة حتى لو أُوقفت الباقة بعد التوليد الأول.
+- الكروت الناتجة غير مخصصة وحالتها `Unassigned`. التوليد لا يربط عميلًا ولا يسجل دفعة ولا يشترط فرعًا أو مجموعة حد.
 
-`Admin` and `Merchant` are not authorized on `/api/cashier/*`. They use the operator routes under `/api/subscription-cards` and `/api/user-subscriptions`.
+استجابة 201 تحمل `id`, `merchantId`, `subscriptionPlanId`, `planNameAr`, `planNameEn`, `quantity`, `unsoldQuantity`, `createdByUserId`, `createdAt`, و`cards`. كل كارت في `cards`: `id`, `batchId`, `cardNumber`, `merchantId`, `subscriptionPlanId`, `planNameAr`, `status`, `statusName`, `createdAt`.
 
-## Card allocation and inventory
+## مجموعات حد الاستخدام المشترك
 
-A physical card and a digital card are the same card. `assignment` `"Digital"` (any casing) takes the next unassigned card from stock. Any other assignment is a scan of an already printed code. After allocation, `cardNumber` and `qrCode` stay the ones printed on that card. Do not generate a second QR.
+الأدوار: `Admin` و`Merchant`. الكاشير والعميل 403. التاجر يرى مجموعاته. الأدمن يمرر `merchantId`.
 
-| Method | Path | Roles | Notes |
-| --- | --- | --- | --- |
-| POST | `/api/subscription-cards/batches` | managers | `planId`, `count`, `merchantId`, `idempotencyKey` |
-| POST | `/api/subscription-card-batches` | managers | `subscriptionPlanId`, `quantity`, `merchantId`, `idempotencyKey` |
-| GET | `/api/subscription-card-batches` | managers | |
-| GET | `/api/subscription-card-batches/catalog` | managers | |
-| GET | `/api/subscription-card-batches/{id}` | managers | |
-| GET | `/api/subscription-card-batches/{id}/cards` | managers | |
-| GET | `/api/subscription-card-batches/{id}/export` | managers | file for print |
-| GET | `/api/subscription-cards` | managers | no QR |
-| GET | `/api/subscription-cards/catalog` | managers | |
-| GET | `/api/subscription-cards/inventory` | operators | query `merchantId`, `planId`, `batchId`, `stockStatus` = `InStock`, `LowStock`, or `OutOfStock` |
-| GET | `/api/subscription-cards/inventory/cards` | operators | query `merchantId`, `planId`, `batchId`, `status` (card status int), `assignmentType` (int), `page`, `pageSize`. No QR |
-| GET | `/api/subscription-cards/code/{cardNumber}` | operators | no QR |
-| GET | `/api/subscription-cards/me` | `User` | QR only when the card is Active or Expired |
-| GET | `/api/subscription-cards/batches/{batchId}/export` | managers | |
-| GET | `/api/subscription-cards/{cardId}/export` | managers | |
-| POST | `/api/subscription-cards/export` | managers | `cardIds`, `batchId`, `format` |
-| POST | `/api/subscription-cards/{id}/block` | managers | |
-| POST | `/api/subscription-cards/{id}/unblock` | managers | |
-| POST | `/api/subscription-cards/{id}/reassign` | managers | unassigned cards only. Body `planId`, `merchantId` |
-| POST | `/api/subscription-cards/{id}/replace` | managers | `newCardCode`, `reason`, `merchantId`, `assignment` |
+المجموعة قد تضم مزايا مضمونة، أو عروضًا ديناميكية، أو الاثنين معًا. كل الأعضاء المنطبقين يستهلكون البدل نفسه. إضافة عرض تعطي خيارًا آخر ولا تزيد الحد. كل ميزة أو عرض يدخل مجموعة واحدة فقط أو لا يدخل أي مجموعة. محاولة إضافته إلى مجموعة ثانية تُرفض بالرسالة «العضو موجود في مجموعة حد أخرى.» ولا تُحذف العضوية القديمة تلقائيًا. الاستهلاك التاريخي واللقطات المدفوعة يبقيان. يجب اجتياز الحد الفردي والحد المشترك للمجموعة.
 
-Export files include `qrCode` because they are the print source. JSON lists for managers and operators omit it. `qrCode` is a 32-character hex payload, not an image URL. `cardNumber` looks like `K7NP-24HX`.
+الأنواع: `Daily` و`Weekly` و`Monthly` و`PerSubscription`. الحد رقم موجب. المجموعة الفارغة لا تُطبَّق على أحد.
 
-Card flags are authoritative: `canActivate`, `canRenew`, `canRedeem`, `canUnblock`, `canReplace`. Do not default a missing flag to true. `canRenew` is true only after the paid period has ended.
+- `POST /api/subscription-usage-pools`
+- `PUT /api/subscription-usage-pools/{id}` للأسماء والوصف والنوع والحد. لا يغيّر الأعضاء ولا لقطات الفترات المدفوعة.
+- `PUT /api/subscription-usage-pools/{id}/members` يستبدل الأعضاء.
+- `POST /api/subscription-usage-pools/{id}/activate`
+- `POST /api/subscription-usage-pools/{id}/deactivate`
+- `GET /api/subscription-usage-pools/{id}`
+- `GET /api/subscription-usage-pools?merchantId&planId&active&usageLimitType&page&pageSize`
 
-Inventory example, fictional:
+جسم الإنشاء:
 
 ```json
 {
-  "page": 1,
-  "pageSize": 50,
-  "total": 1,
-  "items": [
-    {
-      "id": 4401,
-      "batchId": 90,
-      "cardNumber": "K7NP-24HX",
-      "planId": 15,
-      "planNameAr": "باقة القهوة",
-      "planNameEn": "Coffee Plan",
-      "merchantId": 4,
-      "status": 1,
-      "statusName": "Unassigned",
-      "assignmentTypeName": "Unassigned",
-      "canActivate": true,
-      "canRenew": false,
-      "canRedeem": false,
-      "canUnblock": false,
-      "canReplace": false
-    }
-  ]
-}
-```
-
-`qrCode` is absent on that payload.
-
-## Activation, confirmation, and renewal
-
-Pending payment does not allocate a card and does not return a new QR.
-
-| Method | Path | Roles | Body |
-| --- | --- | --- | --- |
-| POST | `/api/user-subscriptions/subscribe/{planId}` | `User` | creates `PendingPayment` |
-| GET | `/api/user-subscriptions/merchant/pending` | operators | |
-| POST | `/api/user-subscriptions/{id}/confirm` | operators | `ConfirmSubscriptionRequest` |
-| POST | `/api/subscription-cards/activate` | operators | `ActivateSubscriptionCardRequest` |
-| POST | `/api/user-subscriptions/{id}/renew` | operators | `RenewSubscriptionRequest` |
-| POST | `/api/user-subscriptions/me/{id}/cancel` | `User` | |
-| POST | `/api/user-subscriptions/{id}/cancel` | operators | |
-| POST | `/api/user-subscriptions/{id}/suspend` | managers | reason |
-| POST | `/api/user-subscriptions/{id}/resume` | managers | `reason`, `unblockCard`, `merchantId` |
-| POST | `/api/user-subscriptions/{id}/terminate` | managers | reason |
-
-`ConfirmSubscriptionRequest`: `branchId`, `merchantId`, `cardCode`, `assignment`, `idempotencyKey`.
-
-`ActivateSubscriptionCardRequest`: `code`, `assignment`, `subscriptionPlanId`, `idempotencyKey`, `fullName`, `phoneNumber`, `email`, `branchId`, `merchantId`.
-
-`RenewSubscriptionRequest`: `idempotencyKey`, `branchId`, `merchantId`.
-
-Renewal before the paid period ends returns `400` `التجديد متاح بعد انتهاء الفترة المدفوعة.` A second paid period that overlaps returns `لا يمكن إنشاء فترة متداخلة مع فترة مدفوعة.`
-
-Activate example:
-
-```json
-{
-  "code": "",
-  "assignment": "Digital",
-  "subscriptionPlanId": 15,
-  "idempotencyKey": "act-7f3a9c2e-1044",
-  "fullName": "Lina Hassan",
-  "phoneNumber": "01044449876",
-  "email": "lina.hassan@example.com",
-  "branchId": 22,
-  "merchantId": 4
-}
-```
-
-```json
-{
-  "card": {
-    "id": 4402,
-    "cardNumber": "Q8MW-61TD",
-    "qrCode": "a1b2c3d4e5f6789012345678abcdef01",
-    "planId": 15,
-    "status": 2,
-    "statusName": "Active",
-    "assignmentType": 2,
-    "assignmentTypeName": "Digital",
-    "userSubscriptionId": 880,
-    "canActivate": false,
-    "canRenew": false,
-    "canRedeem": true
-  },
-  "accountCreated": true,
-  "temporaryPassword": "Tmp-example-4821"
-}
-```
-
-`qrCode` is present on the activation result for the card that was just allocated. `temporaryPassword` is returned only when `accountCreated` is true. Show it once.
-
-Physical activation sends the printed code and `assignment` other than `"Digital"`:
-
-```json
-{
-  "code": "K7NP-24HX",
-  "assignment": "Physical",
-  "subscriptionPlanId": 15,
-  "idempotencyKey": "act-physical-91c0aa17",
-  "fullName": "Lina Hassan",
-  "phoneNumber": "01044449876",
-  "email": "lina.hassan@example.com",
-  "branchId": 22,
-  "merchantId": 4
-}
-```
-
-Renewal example, only after `canRenew` is true:
-
-```json
-{
-  "idempotencyKey": "renew-880-20261215",
-  "branchId": 22,
-  "merchantId": 4
-}
-```
-
-Early renewal example response:
-
-```json
-{ "message": "التجديد متاح بعد انتهاء الفترة المدفوعة." }
-```
-
-## Scan and redemption
-
-`POST /api/subscription-cards/scan` is a read. It does not record a redemption.
-
-Body: `code`, `branchId`, `merchantId`. Roles: operators.
-
-`reason` is the numeric `SubscriptionCardScanReason`. `reasonName` is the name. `allowed: false` with `reason: 13` (`SelectionRequired`) means the cashier must pick one benefit or one offer and then call redeem. Do not treat scan as success-and-done.
-
-```json
-{
-  "code": "Q8MW-61TD",
-  "branchId": 22,
-  "merchantId": 4
-}
-```
-
-```json
-{
-  "allowed": false,
-  "reason": 13,
-  "reasonName": "SelectionRequired",
-  "message": "اختر الميزة المطلوبة.",
-  "customerName": "Lina Hassan",
-  "requireCardholderPresence": true,
-  "cardNumber": "Q8MW-61TD",
-  "endsAt": "2027-01-14T21:59:59Z",
-  "benefits": [
-    {
-      "periodBenefitId": 501,
-      "sourceType": "Guaranteed",
-      "identifier": "benefit:501",
-      "nameAr": "خصم القهوة",
-      "nameEn": "Coffee discount",
-      "benefitType": "PercentageDiscount",
-      "percentage": 20,
-      "usageLimitType": "Daily",
-      "usageLimit": 1,
-      "usedCount": 0,
-      "remainingCount": 1,
-      "isUnlimited": false,
-      "eligibleBranchIds": [],
-      "canRedeem": true,
-      "sharedUsage": []
-    }
-  ],
-  "dynamicOffers": [
-    {
-      "periodBenefitId": 770,
-      "sourceType": "DynamicOffer",
-      "identifier": "offer:33:v9",
-      "nameAr": "عرض المساء",
-      "nameEn": "Evening offer",
-      "benefitType": "SpecialPrice",
-      "specialPrice": 35.00,
-      "usageLimitType": "Weekly",
-      "usageLimit": 2,
-      "usedCount": 0,
-      "remainingCount": 2,
-      "canRedeem": true,
-      "sharedUsage": []
-    }
-  ]
-}
-```
-
-`percentage`, `fixedAmount`, and `specialPrice` are `[JsonIgnore]` on `BenefitAvailabilityDto` when null. The scan example above shows them only to name the fields; if the serializer omits nulls, a percentage benefit will not include `specialPrice`. `offerId` and `offerVersionId` on that DTO are also ignored. The cashier still must send `offerId` and `expectedOfferVersionId` on redeem; take those ids from the offer payload the details/scan offer object exposes (the dynamic-offer row used by redeem is selected by `offerId`, not by guessing).
-
-Explicit redeem is `POST /api/subscription-cards/redeem` (operators).
-
-`ConfirmBenefitRedemptionRequest`:
-
-| Field | Rule |
-| --- | --- |
-| `code` | card number |
-| `periodBenefitId` | guaranteed benefit. Do not also send an offer |
-| `offerId` | dynamic offer |
-| `expectedOfferVersionId` | required with `offerId`. The version the cashier saw |
-| `branchId` | required |
-| `merchantId` | operator merchant scope |
-| `idempotencyKey` | required, 8–80, no spaces |
-
-Exactly one source. Both `periodBenefitId` and `offerId` returns `اختر ميزة مضمونة أو عرضًا واحدًا فقط.`
-
-Guaranteed redeem:
-
-```json
-{
-  "code": "Q8MW-61TD",
-  "periodBenefitId": 501,
-  "offerId": null,
-  "expectedOfferVersionId": null,
-  "branchId": 22,
-  "merchantId": 4,
-  "idempotencyKey": "redeem-501-20261215-a"
-}
-```
-
-Offer redeem:
-
-```json
-{
-  "code": "Q8MW-61TD",
-  "periodBenefitId": 0,
-  "offerId": 33,
-  "expectedOfferVersionId": 9,
-  "branchId": 22,
-  "merchantId": 4,
-  "idempotencyKey": "redeem-offer-33-v9-a"
-}
-```
-
-Success:
-
-```json
-{
-  "redemptionId": 9901,
-  "periodBenefitId": 501,
-  "offerId": null,
-  "offerVersionId": null,
-  "replayed": false,
-  "remainingCount": 0,
-  "message": "تم تسجيل الاستفادة بنجاح.",
-  "benefitNameAr": "خصم القهوة",
-  "customerName": "Lina Hassan",
-  "cardNumber": "Q8MW-61TD",
-  "endsAt": "2027-01-14T21:59:59Z"
-}
-```
-
-Same key and same payload returns the same body with `replayed: true`. A different payload with that key:
-
-```json
-{ "message": "مفتاح الاستفادة مستخدم لعملية مختلفة." }
-```
-
-Branch closed to the benefit:
-
-```json
-{
-  "message": "الفرع غير مسموح لهذه الميزة.",
-  "reason": "BranchNotAllowed"
-}
-```
-
-Use the `message` from the server. The `reason` name is the stable switch for UI state.
-
-Legacy `POST /api/user-subscriptions/{id}/redeem` still exists for operators. Body `RedeemSubscriptionRequest`: `branchId`, `merchantId`, `periodBenefitId`, `offerId`, `expectedOfferVersionId`, `idempotencyKey`. Prefer `/api/subscription-cards/redeem` for the cashier card flow. Cancelling a redemption is `POST /api/user-subscriptions/redemptions/{redemptionId}/cancel` (managers). Same-day only; later attempts return `إلغاء الاستلام متاح في نفس اليوم بس.`
-
-## Guaranteed benefits and dynamic offers
-
-Plan reads:
-
-| Method | Path | Who |
-| --- | --- | --- |
-| GET | `/api/subscription-plans/merchant/{merchantId}` | anonymous catalog |
-| GET | `/api/subscription-plans/{id}` | anonymous if the plan is active. Inactive plans are visible to the owner; others get `404` |
-| GET | `/api/subscription-plans/me` | `Merchant` |
-| GET | `/api/subscription-plans/manage` | managers |
-| POST | `/api/subscription-plans` | managers |
-| PUT | `/api/subscription-plans/{id}` | managers |
-| DELETE | `/api/subscription-plans/{id}` | `Merchant` only |
-
-`UpsertSubscriptionPlanRequest` still accepts the legacy single-benefit fields (`benefitNameAr`, `benefitNameEn`, `redemptionsPerPeriod`) and the current fields: `durationDays`, `price`, `requireCardholderPresence`, `assignmentMode` (`1` Both, `2` DigitalOnly, `3` PhysicalOnly), `lowStockThreshold`, `merchantId`, and `benefits`.
-
-Benefit routes, all managers:
-
-| Method | Path |
-| --- | --- |
-| GET | `/api/subscription-plans/{id}/benefits` |
-| POST | `/api/subscription-plans/{id}/benefits` |
-| PUT | `/api/subscription-plans/{id}/benefits/{benefitId}` |
-| PUT | `/api/subscription-plans/{id}/benefits/order` |
-| POST | `/api/subscription-plans/{id}/benefits/{benefitId}/activate` |
-| POST | `/api/subscription-plans/{id}/benefits/{benefitId}/deactivate` |
-
-`SubscriptionPlanBenefitWriteRequest` example. Enums are strings. `daysOfWeek` 62 is Monday–Friday.
-
-```json
-{
-  "nameAr": "خصم القهوة",
-  "nameEn": "Coffee discount",
-  "descriptionAr": "خصم على مشروبات القهوة",
-  "descriptionEn": "Discount on coffee drinks",
-  "benefitType": "PercentageDiscount",
-  "percentage": 20,
-  "fixedAmount": null,
-  "specialPrice": null,
-  "availableFrom": "2026-12-15",
-  "availableUntil": "2027-03-15",
-  "daysOfWeek": 62,
-  "startTime": "08:00:00",
-  "endTime": "18:00:00",
-  "eligibleBranchIds": [22, 23],
+  "merchantId": 1,
+  "nameAr": "فطار",
+  "nameEn": "Breakfast",
+  "descriptionAr": "استخدام واحد يوميًا",
+  "descriptionEn": "One daily use",
   "usageLimitType": "Daily",
   "usageLimit": 1,
-  "sortOrder": 1,
-  "isActive": true
+  "members": [
+    { "planBenefitId": 10 },
+    { "offerId": 20 }
+  ]
 }
 ```
 
-Special price sends `benefitType: "SpecialPrice"`, `specialPrice`, and null percentage and fixed amount. Unlimited sends `usageLimitType: "Unlimited"` and no `usageLimit`.
+`merchantId` للأدمن. كل عضو إما `planBenefitId` أو `offerId`. الاستجابة `UsagePoolDto`: `id`, `merchantId`, `nameAr`, `nameEn`, `descriptionAr`, `descriptionEn`, `usageLimitType`, `usageLimit`, `isActive`, `planIds`, `members`, `paidSnapshots`, `createdAt`, `updatedAt`.
 
-Reorder body:
+العضو: `id`, `planBenefitId`, `offerId`, `planId`, `nameAr`.
 
-```json
-{ "benefits": [ { "id": 12, "sortOrder": 1 }, { "id": 13, "sortOrder": 2 } ] }
-```
+اللقطة المدفوعة: `id`, `userSubscriptionId`, `nameAr`, `nameEn`, `usageLimitType`, `usageLimit`, `memberCount`, `snapshottedAt`. اللقطة تحفظ حد المزايا المضمونة وقت الشراء. تعديل الكتالوج لا يعيد كتابتها. العروض الحالية في مجموعة نشطة تنضم إلى بدل الفترة المدفوعة نفسه، والاستهلاك السابق يُحسب فورًا. إيقاف عرض أو نشر نسخة أو حذف عضو لا يصفّر العداد.
 
-Offers, all subscription managers, under `/api/subscription-offers`:
+القائمة: `page`, `pageSize`, `total`, `items`. الحجم الافتراضي 50 والحد 100.
 
-| Method | Path | Body |
-| --- | --- | --- |
-| POST | `/api/subscription-offers` | `CreateOfferRequest` |
-| PUT | `/api/subscription-offers/{id}` | offer terms |
-| GET | `/api/subscription-offers/{id}` | |
-| GET | `/api/subscription-offers` | query `merchantId`, `subscriptionPlanId`, `offerStatus`, `offerAudience`, `benefitType`, `usageLimitType`, `branchId`, `page`, `pageSize` |
-| POST | `/api/subscription-offers/{id}/publish` | |
-| POST | `/api/subscription-offers/{id}/versions` | new draft version |
-| GET | `/api/subscription-offers/{id}/versions` | |
-| PUT | `/api/subscription-offers/{id}/availability` | dates, `daysOfWeek`, times, `branchIds` |
-| PUT | `/api/subscription-offers/{id}/limits` | `usageLimitType`, `usageLimit` |
-| POST | `/api/subscription-offers/{id}/stop` | |
-| POST | `/api/subscription-offers/{id}/reactivate` | |
-| PUT | `/api/subscription-offers/{id}/audience` | `audience` |
-| PUT | `/api/subscription-offers/{id}/plans` | `appliesToAllPlans`, `planIds` |
+## الأهلية والاسترداد
 
-Create example:
+المسح وتفاصيل العضوية والاسترداد يستخدمون حكم الأهلية نفسه: العميل النشط، وحالة الاشتراك، والكارت المرتبط، والتغطية، ثم توفر الميزة أو العرض، ثم الحد الفردي، ثم كل حد مشترك. المسح لا يخصم. الاسترداد يخصم في عملية واحدة.
+
+عند نفاد المجموعة:
 
 ```json
 {
-  "merchantId": 4,
-  "audience": "FuturePeriodsOnly",
-  "appliesToAllPlans": false,
-  "planIds": [15],
-  "nameAr": "عرض المساء",
-  "nameEn": "Evening offer",
-  "descriptionAr": "سعر خاص بعد الخامسة",
-  "descriptionEn": "Special price after 17:00",
-  "termsAr": "ساري داخل فرعين",
-  "termsEn": "Valid at two branches",
-  "benefitType": "SpecialPrice",
-  "percentage": null,
-  "fixedAmount": null,
-  "specialPrice": 35,
-  "usageLimitType": "Weekly",
-  "usageLimit": 2,
-  "availableFrom": "2026-12-15",
-  "availableUntil": null,
-  "daysOfWeek": 127,
-  "startTime": "17:00:00",
-  "endTime": "22:00:00",
-  "branchIds": [22, 23]
-}
-```
-
-List page:
-
-```json
-{
-  "page": 1,
-  "pageSize": 50,
-  "total": 1,
-  "items": [
+  "canRedeem": false,
+  "rejectionReason": "SharedUsageLimitReached",
+  "rejectionMessage": "تم استهلاك الحد المشترك لهذه المجموعة.",
+  "sharedUsage": [
     {
-      "id": 33,
-      "merchantId": 4,
-      "status": "Published",
-      "audience": "CurrentAndFuture",
-      "audienceEffectiveAt": "2026-12-15T08:00:00Z",
-      "appliesToAllPlans": false,
-      "planIds": [15],
-      "createdAt": "2026-12-01T08:00:00Z",
-      "updatedAt": "2026-12-15T08:00:00Z",
-      "currentVersion": { "id": 9 },
-      "draftVersion": null
+      "groupId": 4,
+      "periodGroupId": 9,
+      "nameAr": "فطار",
+      "nameEn": "Breakfast",
+      "usageLimitType": "Daily",
+      "usageLimit": 1,
+      "usedCount": 1,
+      "remainingCount": 0,
+      "windowIndex": 0,
+      "windowStart": "2026-12-15",
+      "windowEnd": "2026-12-16"
     }
   ]
 }
 ```
 
-`CurrentAndFuture` can grant the offer onto an already paid period (`PublishedToCurrent`). `FuturePeriodsOnly` applies when a later period starts (`PeriodStarted`). Publishing an offer does not by itself redeem it. The cashier still scans, selects, and confirms.
+`windowEnd` حصرية. الميزة غير المحدودة فرديًا تبقى `isUnlimited: true`، وتصبح `canRedeem: false` إذا نفد حدها المشترك. الفرونت يعرض الأرقام القادمة من الخادم.
 
-`sourceType` on availability is `"Guaranteed"` or `"DynamicOffer"`.
+- `POST /api/subscription-cards/scan` الجسم: `code`, `branchId`, `merchantId`. الاستجابة تعرض `benefits` و`dynamicOffers` بلا استرداد تلقائي.
+- `POST /api/subscription-cards/redeem` الجسم: `code`, `branchId`, `merchantId`, `idempotencyKey`، ومعهما إما `periodBenefitId` أو `offerId` مع `expectedOfferVersionId`.
+- `POST /api/user-subscriptions/{id}/redeem` الجسم نفسه بلا `code`. القناة رقمية، والكارت المرتبط إن وُجد يخضع للحالة نفسها.
+- `GET /api/user-subscriptions/me/{id}/details` و`GET /api/user-subscriptions/{id}/details`: `guaranteedBenefits` و`dynamicOffers` و`benefits`.
+- `GET /api/user-subscriptions/{id}/benefits` قائمة المزايا المضمونة فقط، وبحكم الأهلية نفسه.
 
-## Shared usage
+إعادة مفتاح ناجح تُرجع النتيجة المسجّلة. مفتاح مختلف الحمولة أو ممثل آخر: 409 `مفتاح الاستفادة مستخدم لعملية مختلفة.` المفتاح الملغى لا يُعاد استخدامه.
 
-Completed read shape, already on each item in `benefits` and `dynamicOffers`:
+التفعيل النهائي، في التأكيد والتفعيل المباشر، يتحقق من الممثل والفرع الخاص بالكاشير والعميل النشط والباقة القابلة للبيع. التأكيد والتفعيل الرقمي يتحققان من المخزون قبل تخصيص كارت موجود. التجديد يبقى على الكارت المخصص نفسه ولا يسحب كارتًا جديدًا. اشتراك بلا كارت مخصص يُرفض قبل تسجيل الدفع أو فتح فترة جديدة بالرسالة «لا يوجد كارت مخصص لهذا الاشتراك.» الكارت لازم يكون مربوطًا بنفس العميل والاشتراك والتاجر والباقة. الكارت المستبدل أو الملغى يُرفض، والحالة الموقوفة أو المعطلة تبقى ممنوعة في الاسترداد ومسموحة في التجديد. `canRenew` و`isRenewable` يكونان false بلا هذا الكارت.
 
-```json
-"sharedUsage": [
-  {
-    "groupId": 3,
-    "periodGroupId": 18,
-    "nameAr": "حد المشروبات",
-    "nameEn": "Drinks cap",
-    "usageLimitType": "Daily",
-    "usageLimit": 1,
-    "usedCount": 1,
-    "remainingCount": 0,
-    "windowIndex": 0,
-    "windowStart": "2026-12-15",
-    "windowEnd": "2026-12-16"
-  }
-]
-```
+الاسترداد الفعلي والرقمي يطلبان الكارت المخصص نفسه. غيابه يرجع `canRedeem: false` مع `rejectionReason: InvalidCard` والرسالة «لا يوجد كارت مخصص لهذا الاشتراك.» حالة الاشتراك تبقى كما هي، ولا يُنشأ رقم كارت أو QR. إعادة مفتاح استفادة ناجح ترجع النتيجة المسجّلة من غير استفادة جديدة.
 
-When this array says the shared remaining count is 0, redeem fails with `reason: "SharedUsageLimitReached"`. An empty array means the benefit is not in a shared pool.
+## تطبيق العميل
 
-Not a contract: creating, editing, activating, or listing pools. Those routes are in the working tree as `/api/subscription-usage-pools` and are not in the exported OpenAPI because that tree does not compile and has not passed regression. Leave them unwired.
+كل مسارات العميل تعتمد `UserId` من التوكن. لا يُقبل `userId` في الطلب. اشتراك أو كارت لا يخص المستخدم يرجع 404 أو قائمة فارغة بعد تقييد الملكية. دور `User` لا يصل إلى تقارير الإدارة.
 
-## Customer membership and QR
+المسارات الموجودة:
+- `GET /api/subscription-cards/me`
+- `GET /api/user-subscriptions/me`
+- `GET /api/user-subscriptions/me/{id}`
+- `GET /api/user-subscriptions/me/{id}/details`
 
-| Method | Path | Roles |
-| --- | --- | --- |
-| GET | `/api/user-subscriptions/me` | `User` |
-| GET | `/api/user-subscriptions/me/{id}` | `User` |
-| GET | `/api/user-subscriptions/me/{id}/details` | `User` |
-| GET | `/api/subscription-cards/me` | `User` |
-| GET | `/api/user-subscriptions/{id}/details` | operators |
-| GET | `/api/user-subscriptions/{id}/benefits` | operators |
-| GET | `/api/user-subscriptions/merchant/{id}` | managers |
-| GET | `/api/admin/subscriptions` | managers |
-| GET | `/api/admin/subscriptions/{id}` | managers |
-| GET | `/api/admin/subscriptions/payments` | managers |
-| GET | `/api/admin/subscriptions/redemptions` | managers |
-| GET | `/api/admin/subscriptions/audits` | managers |
-| GET | `/api/admin/subscriptions/customers` | managers |
+`GET /api/subscription-cards/me` يعيد كروت المستخدم لدى كل التجار. الحقول تشمل `id` و`cardNumber` و`qrCode` و`status` و`merchantId` و`merchantNameAr` و`merchantNameEn` و`merchantLogoUrl` و`planId` والأسماء و`subscriptionId` و`assignmentType` و`startsAt` و`endsAt` و`remainingDays` و`subscriptionStatus` و`canRenew` و`renewalUnavailableReason`. QR يظهر فقط إذا كان الكارت ملك المستخدم وحالته `Active` أو `Expired`. الكارت الموقوف أو المستبدل أو الملغى لا يعيد QR.
 
-Customer details include `benefits`, `guaranteedBenefits`, `dynamicOffers`, `currentPeriod`, and `futurePaidPeriods`.
+قائمة الاشتراك وتفاصيله تضيف شعار التاجر ورقم الكارت عند الربط المتسق، و`recordedPrice` و`recordedDurationDays` من الحقول المحفوظة، و`remainingDays`، وحالة دورة الحياة، وسبب عدم التجديد. السعر والمدة القديمان يبقيان كما كانا للتوافق. `recordedPrice` يكون `null` إذا لم يُحفظ السعر.
 
-`GET /api/subscription-cards/me` is the only customer QR source. The payload includes `qrCode` for cards in status Active (`2`) or Expired (`3`) that belong to the caller. Pending payment has no card QR. Do not synthesize a QR from the subscription id. Render the hex string the server returns.
+التفاصيل تستخدم أهلية الاستفادة الحالية: المزايا المضمونة والعروض والتصنيف و`originalPrice` و`specialPrice` و`imageUrl` وقواعد الإتاحة وحدود الاستخدام والمجموعات المشتركة و`usedCount` و`remainingCount` و`windowStart` و`windowEnd`. `windowEnd` حصرية. `limitRenewsOn` هو نفس تاريخ بداية النافذة التالية عندما تكون النافذة قابلة للتحديد.
 
-```json
-[
-  {
-    "id": 4402,
-    "cardNumber": "Q8MW-61TD",
-    "qrCode": "a1b2c3d4e5f6789012345678abcdef01",
-    "planId": 15,
-    "planNameAr": "باقة القهوة",
-    "planNameEn": "Coffee Plan",
-    "merchantId": 4,
-    "userSubscriptionId": 880,
-    "status": 2,
-    "statusName": "Active",
-    "agreementStatus": 1,
-    "agreementStatusName": "Open",
-    "canRenew": false,
-    "canRedeem": true,
-    "startsAt": "2026-12-15T08:00:00Z",
-    "endsAt": "2027-01-14T21:59:59Z"
-  }
-]
-```
+مسارات جديدة، وكلها Array مع `X-Total-Count` و`X-Page` و`X-Page-Size`. الصفحة الافتراضية 50 والحد 100:
+- `GET /api/user-subscriptions/me/redemptions`
+- `GET /api/user-subscriptions/me/payments`
+- `GET /api/user-subscriptions/me/periods`
 
-A suspended agreement stays `status: 2` (Active) and sets `agreementStatus: 2` (`Suspended`). There is no subscription status named Suspended.
+فلاتر الاستفادة: `merchantId`, `cardId`, `subscriptionId`, `sourceType`, `dateFrom`, `dateTo`, `isCancelled`, `page`, `pageSize`. `sourceType` يقبل `Guaranteed` أو `GuaranteedBenefit` أو `DynamicOffer` أو `Legacy`. فلتر `cardId` يعتمد مرجع التدقيق المؤكد فقط.
 
-## Reports
+صف الاستفادة: `redemptionId`, `subscriptionId`, `subscriptionPeriodId`, بيانات التاجر والفرع، اسم الباقة من اللقطة، اسم الميزة أو العرض من اللقطة أو نسخة العرض، `sourceType`, `periodBenefitId`, `offerId`, `offerVersionId`, `benefitType`, `originalPrice`, `specialPrice`, `quantity`, `redeemedAt`, `isCancelled`, `cancelledAt`. `cardId` و`cardNumber` يظهران فقط مع `redemptionId` و`cardId` و`cardNumber` في metadata. غير ذلك `null`. لا يُعاد QR ولا بيانات الكاشير ولا metadata التدقيق.
 
-Managers. All under `/api/admin/reports`:
+فلاتر الدفع: `merchantId`, `cardId`, `subscriptionId`, `dateFrom`, `dateTo`, `page`, `pageSize`. الصف: `paymentId`, التاجر، `subscriptionId`, الباقة، `cardId` و`cardNumber` من مرجع الدفع المحفوظ، `amount` المسجل، `operationType`، `paidAt`، والفرع عند حفظه. لا توجد وسيلة دفع مخترعة. `originalPrice` و`specialPrice` ليسا مبلغًا مدفوعًا.
 
-`GET dashboard`, `cards`, `subscriptions`, `redemptions`, `operations`, `benefit-usage`, `redemption-history`, `payments`, `integrations`.
+فلاتر الفترات: `merchantId`, `cardId`, `subscriptionId`, `dateFrom`, `dateTo`, `page`, `pageSize`. الصف يعيد الفترة الحالية أو السابقة أو المعلقة بتواريخها وحالتها وسعرها ومدتها المحفوظين، و`renewedFromSubscriptionId` و`nextSubscriptionId` عند تسجيلهما، والمدفوعات المرتبطة بنفس `subscriptionId`. لا تُنشأ فترات أو تواريخ تجديد غير محفوظة. لا يوجد تجديد ذاتي ولا دفع إلكتروني ولا تجديد تلقائي.
 
-Query names are on the exported operations. These routes exist and returned from the tested host's Swagger document.
+## فروع الكاشير
 
-## Cities, branches, merchants
+`GET /api/branches/me` للتاجر فقط. الكاشير لا يستخدمه ولا يحصل على كل فروع التاجر.
 
-Kept here because cashier assignment and benefit branches depend on them.
+`GET /api/cashier/summary` للكاشير فقط. يعيد عملياته داخل فروعه المعيّنة النشطة، ومعها:
 
-| Method | Path | Roles |
-| --- | --- | --- |
-| GET | `/api/Cities` | authenticated catalog (no extra role attribute) |
-| GET | `/api/Cities/{id}` | same |
-| POST, PUT, DELETE | `/api/Cities` and `/api/Cities/{id}` | `Admin` |
-| GET | `/api/Branches/nearby` | open |
-| GET | `/api/Branches/merchant/{merchantProfileId}` | open |
-| GET | `/api/Branches/{id}` | open |
-| GET | `/api/Branches/me` | `Merchant` |
-| POST, PUT, DELETE | `/api/Branches` | `Merchant` |
-| GET | `/api/Merchants` | open |
-| GET | `/api/Merchants/categories` | open |
-| GET | `/api/Merchants/{id}` | open |
-| GET | `/api/Merchants/me` | `Merchant` |
-| POST, PUT | `/api/Merchants/profile` | `Merchant` |
+- `branchIds`: أرقام الفروع المعيّنة النشطة فقط.
+- `assignedBranches`: `branchId`, `branchNameAr`, `branchNameEn` لنفس الفروع. لا يوجد رجوع إلى كل فروع التاجر.
 
-Branch write body is `UpsertBranchRequest` (`branchNameEn`, `branchNameAr`, country, governorate, `cityId`, address, `latitude`, `longitude`, `phone`, `isActive`). Merchant profile uses `UpsertMerchantProfileRequest`. `category` is `BusinessCategory` 1–7.
+الفلاتر المسموحة: `merchantId`, `branchId`, `dateFrom`, `dateTo`. فرع خارج التعيين يُرفض.
 
-## What the stale OpenAPI got wrong
+## ما يحتاجه كل دور في الواجهة
 
-`docs/loya-subscription.openapi.json` must not be used for new work. Against the tested backend it is wrong in these ways:
+- Admin: قوائم الإدارة بقيت Array، مع `X-Total-Count` و`X-Page` و`X-Page-Size`. استخدم الصفحات للقوائم الكبيرة. أسماء الباقات التاريخية منفصلة عن الحالية. السعر الأصلي والصورة اختياريان للعرض فقط.
+- Merchant: نفس قوائم الإدارة ضمن تاجره، وإدارة التصنيفات والعروض والباقات. `GET /api/subscription-plans/manage` و`GET /api/subscription-cards` و`GET /api/subscription-card-batches` ترجع Array كما كانت عند عدم إرسال الصفحة، وتقبل `search` و`page` و`pageSize` مع الحد 100. الهيدر نفسه مكشوف عبر CORS.
+- Cashier: سجل العمليات يضيف أسماء الفرع والعميل. `paymentId` و`redemptionId` يظهران فقط للعمليات الجديدة التي حفظت المعرف صراحة. السجلات القديمة ترجع هذه الحقول `null`. `operationTypes` يقبل أكثر من نوع.
+- Customer: تفاصيل الاشتراك والمزايا والعروض تضيف التصنيف والسعر الأصلي والصورة. غيابهما لا يغيّر الاستفادة. لا توجد صلاحيات إدارة جديدة.
 
-- Activate has no `idempotencyKey`, no `assignment`, and no `subscriptionPlanId`, and it forbids extra properties. The live request has all three.
-- Redeem is only `POST /user-subscriptions/{id}/redeem` with `branchId` and `merchantId`. The live cashier confirm is `POST /api/subscription-cards/redeem` and requires one benefit or one offer version.
-- Scan is not a redemption. `reason: 13` means choose, then confirm.
-- Benefit types stop before `SpecialPrice`. The live enum includes it as `"SpecialPrice"`.
-- Renewal is not allowed before the paid period ends.
-- Subscription status has `PendingPayment=1` and `Cancelled=4`. It does not have a `notStarted` or `Suspended` status value.
-- Plan benefits, offers, inventory, reassign, and `/api/admin/reports` exist. The stale file does not describe them.
-- Customer QR is the `qrCode` string on `GET /api/subscription-cards/me` for Active or Expired cards only.
+## قوائم الإدارة
 
-## Regression note
+`GET /api/admin/subscriptions` والقوائم `payments` و`redemptions` و`audits` و`customers` ما زالت تُرجع Array حتى لا ينكسر المستهلك الحالي. الفلاتر تُطبَّق قبل الصفحة: `merchantId`, `branchId`, `customerId`, `subscriptionId`, `planId`, `cardId`, `cardNumber`, `status`, `search`, `dateFrom`, `dateTo`, `page`, `pageSize`, `sort`, `sortDirection`. إذا لم يُرسل `page` و`pageSize` تُعاد أول 200 نتيجة، والعدد الكامل بعد الفلترة في `X-Total-Count` مع `X-Page` و`X-Page-Size`. الحد الأقصى 200.
 
-`dotnet test Loya.Tests\Loya.Tests.csproj` from the backend solution completed with 181 passed, 0 failed, 0 skipped. The OpenAPI file was generated from that build's assemblies. The generator did not start the site against Production and did not use `LoyaDb`.
+صف العميل يضيف اسم التاجر و`createdAt` المحفوظ للمستخدم، وعدادات الاشتراكات والكروت داخل نطاق التاجر فقط. لا يُستنتج تاريخ التسجيل من أول اشتراك.
 
-Source saved after that build, including shared-usage pool routes, is not part of this contract until that tree compiles and its regression run is green. Re-export `loya-backend.openapi.json` at that point before wiring those routes.
+صف الاشتراك يضيف الهاتف واسم التاجر واسم الباقة التاريخي والاسم الحالي في حقل منفصل، والكارت فقط إذا كان الربط متسقًا، و`remainingDays` بقواعد التغطية الحالية، و`totalRecordedPayments` من المدفوعات المسجلة. غياب السعر أو المدة أو المدفوعات يبقى `null`.
+
+صف الدفع يعيد المبلغ المسجل و`paymentStatus: Recorded`. `paymentMethod` و`paymentChannel` و`createdAt` تكون `null` لأنها غير محفوظة. الكارت من `subscriptionCardId` المحفوظ على الدفعة.
+
+صف الاستفادة يعيد الأسماء الحالية ومصدر الاستفادة من اللقطة أو نسخة العرض المحفوظة. `cardId` و`cardNumber` يظهران فقط إذا حفظ تدقيق الاستفادة `redemptionId` و`cardId` و`cardNumber` معًا. لا يُستخدم تطابق التوقيت ولا الكارت الحالي أو البديل. السجلات القديمة بلا هذا المرجع ترجع `null`. QR لا يظهر في التقارير.
+
+`GET /api/subscription-plans/manage` يقبل `search` و`isActive` و`page` و`pageSize`. بدون الصفحة تُعاد القائمة كاملة مع `X-Total-Count`. مع الصفحة يكون الحد 100.
+
+`GET /api/subscription-cards` و`GET /api/subscription-cards/catalog` و`GET /api/subscription-cards/inventory/cards` يفلترون حالة الكارت حسب التغطية الحالية قبل الصفحة. `Active` لا يشمل كارتًا منتهي التغطية، و`Expired` يشمل الكارت الذي انتهت تغطيته حتى لو كانت حالته المخزنة ما زالت `Active`. `Blocked` و`Disabled` و`Replaced` و`Revoked` و`Unassigned` تبقى على حالتها المحفوظة. `X-Total-Count` يُحسب بعد هذا الفلتر. `GET /api/subscription-card-batches` يقبل البحث والصفحة بنفس قاعدة الباقات.
+
+`GET /api/user-subscriptions/merchant/pending` يبقى Array. بدون `page` و`pageSize` تُعاد القائمة المفلترة كاملة. مع الصفحة يكون الحد 100، والعدد بعد الفلترة في `X-Total-Count`.
+
+CORS يكشف `X-Total-Count` و`X-Page` و`X-Page-Size` دون إضافة Origins.
+
+عمليات التأكيد والتجديد وتفعيل الكارت والاستفادة الجديدة تحفظ `paymentId` أو `redemptionId` داخل metadata داخل نفس المعاملة. الاستفادة الجديدة تحفظ أيضًا `cardId` و`cardNumber` للكارت المستخدم وقت العملية. القراءة تستخدم هذه المعرفات فقط. السجلات القديمة بلا المعرف ترجع `null` ولا يُنفَّذ backfill.
+
+تقرير التدقيق وقائمة `GET /api/admin/subscriptions/audits` يملآن `periodBenefitId` و`offerVersionId` و`sourcePlanBenefitId` و`categoryId` و`paymentId` و`redemptionId` وأسماء اللقطة أو النسخة عند وجودها في metadata. الاسم الحالي للباقة يبقى في `currentPlanNameAr`. عمليات التصنيفات والتغييرات التسويقية تظهر كصفوف تدقيق لأن التقرير لا يستبعد أنواعها. السجلات القديمة بلا هذه المعرفات ترجعها `null`.
+
+## التقارير
+
+الأدوار: `Admin` و`Merchant` على `/api/admin/reports`. التاجر مقيد بتاجره. الصفحات الافتراضية 50. التواريخ بتوقيت القاهرة و`dateTo` شاملة.
+
+- `GET /api/admin/reports/dashboard`: حالات الاشتراك، الكروت، المدفوعات، الاسترداد، و`merchantMetrics.lowStockPlans` و`pendingPaymentSubscriptions`.
+- `GET /api/admin/reports/subscriptions`: التفصيل والحالات. `customerId` يعيد تاريخ اشتراكات عميل.
+- `GET /api/admin/reports/payments`: المبلغ المسجّل، لا سعر الباقة الحالي.
+- `GET /api/subscription-cards/inventory`: المخزون، `stockStatus` (`InStock` أو `LowStock`)، الطلبات المعلقة، و`hasPotentialShortage`. التصدير الموجود للكروت يبقى على مسارات الدفعات والكروت.
+- `GET /api/user-subscriptions/merchant/pending`: طلبات الاشتراك المعلقة.
+- `GET /api/admin/reports/benefit-usage`: كل صف لقطة فترة (`periodBenefitId`) مع `sourcePlanBenefitId` وفترة الاشتراك. الشروط من اللقطة لا من كتالوج الباقة الحالي. `planNameAr` اسم اللقطة، و`currentPlanNameAr` الاسم الحالي. `uniqueCustomers` و`activeRedemptions` و`usageCount` تستبعد الإلغاء بعد الفلاتر. `cancelledRedemptions` منفصل، و`totalRedemptions` يشمل الملغى. كان `uniqueCustomers` سابقًا يشمل العملاء ذوي العمليات الملغاة فقط. لا تُدمج مزايا مختلفة لتطابق الاسم. يمكن الفلترة بـ `sourcePlanBenefitId` و`periodBenefitId` و`categoryId` و`customerId`. `offerRows` و`sharedGroups` كما هما. الإلغاء مستبعد من `sharedGroups`.
+- `GET /api/admin/reports/redemption-history`: تفاصيل الاستفادة التاريخية. الميزة المضمونة من `SubscriptionPeriodBenefit`. العرض من `offerVersionId` المسجّل على الاستفادة، وليس من النسخة الحالية. الحقول السابقة باقية. أُضيف `sourceType` (`Guaranteed` أو `DynamicOffer` أو `Legacy`)، و`sourcePlanBenefitId`، و`versionNumber`، والوصف، و`specialPrice`، و`originalPrice`، و`imageUrl`، وحد الاستخدام، وقواعد الإتاحة، و`categoryId` التاريخي، وأسماء التصنيف الحالية مع `categoryNameSource: CurrentCategory`. أسماء العميل والفرع والكاشير والتاجر حالية. `cardId` و`cardNumber` يظهران فقط إذا سجّلهما تدقيق الاستفادة وقت العملية. الاستفادة الرقمية أو التي بلا دليل محفوظ تُرجع الكارت `null`. لا يُعرض QR. `originalPrice` و`specialPrice` ليسا مبلغًا مدفوعًا. الفلاتر: `merchantId`, `branchId`, `subscriptionPlanId`, `customerId`, `sourceType`, `offerId`, `offerVersionId`, `sourcePlanBenefitId`, `periodBenefitId`, `categoryId`, `isCancelled`, `dateFrom`, `dateTo`, `page`, `pageSize`, `sort`, `sortDirection`. الفلترة قبل الصفحات، و`total` بعد الفلترة.
+- `GET /api/admin/reports/offer-version-usage`: استخدام كل عرض ديناميكي حسب نسخه المنشورة، بما فيها النسخ التي لم تُستخدم بعدد صفر. المسودة مستبعدة. لكل عرض الاسم الحالي و`currentVersionId` والاستفادات الناجحة والملغاة والكمية والعملاء الفريدون. عملاء العرض `Distinct` على مستوى العرض ولا يُجمعون من النسخ. لكل نسخة رقمها ووقت نشرها وحالتها وشروطها التاريخية و`categoryId` التاريخي وإحصاءاتها. الإلغاء مستبعد من الناجح والكمية والعملاء، ومعروض منفصلًا. نفس فلاتر التاجر والفرع والباقة والعميل والعرض والنسخة والتصنيف التاريخي والتاريخ والإلغاء والصفحات.
+- `GET /api/admin/reports/operations` و`GET /api/cashier/operations`: عمليات الكاشير. مجموعات العمليات تضيف `branchNameAr` و`branchNameEn` و`cashierName`. سجل عمليات الكاشير يضيف العميل والفرع بالاسمين، ومعرفات الاستفادة أو الدفعة عند وجود علاقة مؤكدة من المعرف أو من تطابق وحيد للاشتراك والمنفّذ ووقت التسجيل المحفوظ مع العملية. إذا تعددت المطابقات أو غابت تُرجع الحقول `null`. `operationType` القديم باقٍ، و`operationTypes` يقبل أكثر من نوع مفصولة بفاصلة. قيود فروع الكاشير كما هي.
+- `GET /api/subscription-offers`: يدعم `search` و`categoryId` مع الفلاتر والصفحات السابقة.
+- `GET /api/admin/reports/payments`: يدعم `customerId`. الصف يضيف أسماء التاجر والباقة والفرع والكارت المحفوظ. `paidAmount` هو المبلغ المسجل.
+- `GET /api/admin/reports/audits`: الصف يضيف الأسماء الحالية للعميل والتاجر والفرع والمنفّذ ورقم الكارت المحفوظ واسم الباقة التاريخي والحالي. السجلات القديمة لا تُعاد كتابتها.
+- `GET /api/admin/reports/audits`: سجل التدقيق مع `merchantId`, `branchId`, `customerId`, `dateFrom`, `dateTo`, وترقيم الصفحات. `GET /api/admin/subscriptions/audits` يبقى قراءة أقدم بحد ثابت.
+
+## التكامل
+
+`POST /api/integrations/bubble-hope/link-card` و`POST /api/integrations/bubble-hope/my-subscriptions` بمفتاح `X-Loya-Integration-Key`.
+
+حقول العضوية السابقة تبقى: `canRedeemToday`, `isRedeemedToday`, `isRenewable`. أُضيف `guaranteedBenefits` و`dynamicOffers`. كل عنصر: `sourceType`, `periodBenefitId`, `offerId`, `offerVersionId`, `nameAr`, `nameEn`, `isUnlimited`, `remainingCount`, `canRedeem`, `rejectionReason`, `rejectionMessage`, `sharedUsage`. الأهلية محسوبة على الخادم بنفس حكم المسح والاسترداد. `canRedeemToday` يبقى علم اليوم السابق حتى لا ينكسر المستهلك الحالي.
+
+## التعدادات
+
+`UsageLimitType`: `Unlimited`, `Daily`, `Weekly`, `Monthly`, `PerSubscription`. المجموعات المشتركة لا تقبل `Unlimited`.
+
+`BenefitRejectionReason`: `MembershipExpired` 1، `MembershipSuspended` 2، `MembershipTerminated` 3، `InvalidCard` 4، `CardBlocked` 5، `BranchNotAllowed` 6، `BenefitNotStarted` 7، `BenefitAvailabilityEnded` 8، `DayNotAllowed` 9، `OutsideAllowedTime` 10، `UsageLimitReached` 11، `BenefitNotFound` 12، `BenefitDoesNotBelong` 13، `InvalidTimeZone` 14، `OfferVersionChanged` 15، `OfferNotEligible` 16، `OfferStopped` 17، `SharedUsageLimitReached` 18.
+
+`OfferStatus`: `Draft` 1، `Published` 2، `Stopped` 3.
+
+## تصنيفات المزايا والعروض
+
+التصنيف للتنظيم والعرض فقط، وليس جزءًا من الأهلية أو حدود الاستخدام أو المجموعات المشتركة. كل تاجر له تصنيفاته. الميزة أو العرض يرتبط بتصنيف واحد اختياري. الربط بتصنيف تاجر آخر مرفوض. لا يوجد حذف نهائي.
+
+الإدارة لـ `Admin` و`Merchant` فقط. `Cashier` و`User` يحصلان على 403.
+
+- `GET /api/subscription-categories` يدعم `merchantId` و`search` و`isActive` و`sortBy` (`sortOrder`, `nameAr`, `nameEn`, `createdAt`, `isActive`) و`sortDir` و`page` و`pageSize`. النتيجة `page`, `pageSize`, `total`, `items`.
+- `GET /api/subscription-categories/{id}`
+- `POST /api/subscription-categories` و`PUT /api/subscription-categories/{id}` بالجسم `merchantId`, `nameAr`, `nameEn`, `descriptionAr`, `descriptionEn`, `sortOrder`, `isActive`. التعديل لا يغيّر `isActive`.
+- `POST /api/subscription-categories/{id}/activate` و`POST /api/subscription-categories/{id}/deactivate`
+
+اسم التصنيف يُطبَّع بإزالة الفراغات الزائدة، والتكرار داخل التاجر مرفوض حتى لو كان التصنيف غير فعال.
+
+إنشاء أو تعديل ميزة الباقة يقبل `categoryId` و`clearCategory`. غياب `categoryId` عند التعديل يُبقي التصنيف الحالي. `clearCategory: true` يزيل الربط.
+
+إنشاء العرض وتعديل المسودة ونشر نسخة يقبلان الحقلين نفسيهما. تغيير تصنيف عرض منشور بدون نسخة جديدة: `PUT /api/subscription-offers/{id}/category` بالجسم `categoryId` و`clearCategory`. هذا لا ينشر نسخة ولا يصفّر الاستهلاك ولا يعدّل `categoryId` المحفوظ على النسخ المنشورة السابقة. بيانات العرض الحالية للتاجر، ومعها `currentVersion` و`draftVersion` في نفس الاستجابة، تعرض التصنيف الحالي فورًا. `GET /api/subscription-offers/{id}/versions` يعرض التصنيف المحفوظ على كل نسخة.
+
+استجابات الباقات ومزاياها والعروض ونسخها وتفاصيل اشتراك العميل ومسح الكاشير وتكامل Bubble Hope تضيف `categoryId`, `categoryNameAr`, `categoryNameEn`, `categorySortOrder`, `categoryIsActive`. الحقول السابقة كما هي. المزايا والعروض بلا تصنيف تُرجع هذه الحقول `null`. أسماء التصنيف تُقرأ من التصنيف الحالي، فإعادة التسمية تظهر في البيانات المرتبطة.
+
+إيقاف التصنيف لا يوقف الميزة أو العرض ولا يمنع الاستفادة ولا يغيّر `canRedeem`. العنصر المرتبط يبقى ظاهرًا ومعه `categoryIsActive: false`.
+
+لقطة الميزة المضمونة تحفظ `categoryId` وقت بداية الفترة. نسخة العرض تحفظ التصنيف وقت كتابة النسخة. تعديل التصنيف لاحقًا لا يعيد كتابة اللقطات أو النسخ المنشورة السابقة. السجلات الحالية بلا تصنيف تبقى صالحة.
+
+إنشاء التصنيف وتعديله وتفعيله وإيقافه تُسجَّل في سجل التدقيق: `CategoryCreated` 35، `CategoryUpdated` 36، `CategoryActivated` 37، `CategoryDeactivated` 38. السجل يحمل المنفّذ والتاجر، والـ metadata تحمل `categoryId` والتغييرات الفعلية. التعديل بلا تغيير لا يكتب سجلًا.
+
+## السعر الأصلي والصورة
+
+`originalPrice` و`imageUrl` للعرض والتسويق فقط. لا يدخلان في أهلية الاستفادة ولا في حساب المدفوعات أو الإيراد. لا يُحفظ مبلغ التوفير كحقل مستقل. السجلات القديمة تبقى بلا سعر أصلي وبلا صورة.
+
+`originalPrice` اختياري. عند إدخاله يكون أكبر من صفر وبدقتين عشريتين. مع `SpecialPrice` لا يقل السعر الأصلي عن السعر الخاص. مع `FixedDiscount` لا يتجاوز الخصم السعر الأصلي عند تحديده. يمكن عرض السعر الأصلي مع `PercentageDiscount` و`FreeQuantity` من غير تغيير قواعد الاستفادة.
+
+`imageUrl` اختياري. يُقبل رابط HTTPS فقط حتى 1000 حرف، بما فيها روابط Cloudinary. يُحفظ الرابط فقط، ولا يُرفع ملف ولا تُحمَّل الصورة على السيرفر. غياب الصورة لا يؤثر على الصلاحية.
+
+أماكن الحفظ: صورة التصنيف على `SubscriptionCategory`. السعر الأصلي وصورة الميزة على ميزة الباقة ولقطة الفترة. صورة العرض على العرض وعلى نسخة العرض. السعر الأصلي للعرض على نسخة العرض.
+
+في التعديل، غياب `originalPrice` أو `imageUrl` يُبقي القيمة الحالية. الإزالة الصريحة بـ `clearOriginalPrice: true` أو `clearImageUrl: true`. إرسال قيمة جديدة مع طلب الإزالة لنفس الحقل مرفوض.
+
+لقطة الميزة المضمونة تحفظ السعر والصورة عند بداية الفترة. تعديل الكتالوج لا يعيد كتابة اللقطات السابقة. تعديل عرض منشور ينشئ نسخة جديدة ويحفظ السعر والصورة على النسخة الجديدة، والنسخ السابقة تبقى كما هي، والاستهلاك لا يُصفَّر. تعديل صورة التصنيف يتم من واجهة التصنيفات ولا ينشئ نسخة عرض.
+
+الاستجابات تضيف `originalPrice` و`imageUrl` لمزايا الباقة، بما فيها تفاصيل الباقة العامة، ونسخ العروض وبيانات العرض الحالية وتفاصيل العميل ومسح الكاشير وBubble Hope. التصنيف يرجع `imageUrl`. الحقول السابقة كما هي. طلبات إنشاء وتعديل الميزة والعرض تقبل `originalPrice` و`clearOriginalPrice` و`imageUrl` و`clearImageUrl`. طلب التصنيف يقبل `imageUrl` و`clearImageUrl`.
+
+تغيير السعر الأصلي أو الصورة يُسجَّل في تدقيق تعديل الميزة والعرض والتصنيف عند حدوث تغيير فعلي.
+
+هذه العقود تصف البناء الحالي الذي نجح ترجمته. ليست نتيجة تشغيل انحدار جديد.

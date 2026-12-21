@@ -147,8 +147,10 @@ app-pick .face {
     &.is-collapsed {
       width: var(--sidebar-width-collapsed);
 
-      .sx-logo-img {
-        max-width: 2rem;
+      .sx-logo-img.is-mark {
+        width: 2.15rem;
+        height: 2.15rem;
+        max-width: none;
       }
     }
   }
@@ -517,7 +519,28 @@ app-pick .face {
   }
 }
 
+.sx-boot {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 2.5rem 1rem;
+  color: var(--muted);
+}
+
+.sx-boot img {
+  height: 2rem;
+  width: auto;
+}
+
 @media (max-width: 767.98px) {
+  .sx-shell:not(.is-management) .sx-head h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
   .sx-table-card.has-cards .sx-desk {
     display: none;
   }

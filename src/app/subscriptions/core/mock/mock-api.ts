@@ -912,12 +912,14 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
         activeSubscriptions: subsIn.filter((sub) => sub.status === 'active').length,
         newSubscriptions: pays.filter((pay) => pay.op === 'activation').length,
         renewedSubscriptions: pays.filter((pay) => pay.op === 'renewal').length,
+        periodRedemptions: redsInRange.length,
         expiredSubscriptions: subsIn.filter((sub) => sub.status === 'expired').length,
         suspendedSubscriptions: subsIn.filter((sub) => sub.status === 'suspended').length,
         expiringSoon: subsIn.filter((sub) => sub.status === 'active' && diffDays(this.today, this.endOf(sub)) <= 7 && this.endOf(sub) >= this.today).length,
         totalCards: cardsIn.length,
         availableCards: cardsIn.filter((card) => card.status === 'unassigned').length,
         soldCards: cardsIn.filter((card) => card.status !== 'unassigned' && card.status !== 'disabled').length,
+        assignedCards: cardsIn.filter((card) => card.status !== 'unassigned' && card.status !== 'disabled').length,
         todayRedemptions: reds.filter((red) => dayOf(red.at) === this.today).length,
         pendingRequests: subsIn.filter((sub) => sub.status === 'pendingPayment').length,
         lowStockPlans: 0,
@@ -944,18 +946,28 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     });
   }
 
-  override cashierOverview(branchId: string): Observable<CashierOverview> {
+  override cashierOverview(scope: ScopeQuery): Observable<CashierOverview> {
     return this.reply(() => {
       const me = this.me;
       const today = this.today;
+      const branchId = scope.branchId ?? 'all';
       const mine = this.db.payments.filter((pay) => pay.byId === me.id && dayOf(pay.at) === today && (branchId === 'all' || pay.branchId === branchId));
       return {
         activations: mine.filter((pay) => pay.op === 'activation' && pay.status === 'confirmed').length,
+        confirmations: mine.filter((pay) => pay.status === 'confirmed' && pay.channel === 'digital').length,
+        newSubscriptions: mine.filter((pay) => pay.op === 'activation' && pay.status === 'confirmed').length,
         renewals: mine.filter((pay) => pay.op === 'renewal' && pay.status === 'confirmed').length,
-        confirmedPayments: mine.filter((pay) => pay.status === 'confirmed' && pay.channel === 'digital').length,
         redemptions: this.db.redemptions.filter((red) => red.byId === me.id && red.status === 'completed' && dayOf(red.at) === today && (branchId === 'all' || red.branchId === branchId)).length,
+        recordedPayments: null,
         merchant: this.merchantName(me.merchantId),
         branches: me.branchIds.map((id) => ({ id, name: this.branchName(id) })),
+        dateNote: '',
+        plans: [],
+        plansOk: true,
+        inventory: [],
+        inventoryOk: true,
+        recent: [],
+        recentOk: true,
       };
     });
   }

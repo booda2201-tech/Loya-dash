@@ -9,7 +9,32 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="icon" type="image/png" href="assets/brand/loya-favicon.png" />
+    <link rel="apple-touch-icon" href="assets/brand/loya-mark.png" />
+    <style>
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation: none;
+        mix-blend-mode: normal;
+      }
+      ::view-transition-old(root) { z-index: 1; }
+      ::view-transition-new(root) { z-index: 2147483646; }
+      ::view-transition-old(theme-toggle),
+      ::view-transition-new(theme-toggle) {
+        animation-duration: 0.48s;
+        animation-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
+      }
+      ::view-transition-old(theme-toggle) { animation-name: theme-icon-out; }
+      ::view-transition-new(theme-toggle) { animation-name: theme-icon-in; }
+      @media (prefers-reduced-motion: reduce) {
+        ::view-transition-old(root),
+        ::view-transition-new(root),
+        ::view-transition-old(theme-toggle),
+        ::view-transition-new(theme-toggle) {
+          animation: none !important;
+        }
+      }
+    </style>
     <script>
       (function () {
         document.documentElement.setAttribute('dir', 'rtl');

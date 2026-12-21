@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { PickOption } from '../../shared/pick/pick.component';
 import { asApiError } from './api';
+import { isUnresolvedFailure } from './attempt-key';
 import { I18nService } from './i18n.service';
 
 export interface DialogField {
@@ -123,7 +124,9 @@ export class DialogService {
       },
       error: (error: unknown) => {
         state.busy = false;
-        state.error = asApiError(error).message || this.i18n.t('error.generic');
+        const failure = asApiError(error);
+        const message = failure.message || this.i18n.t('error.generic');
+        state.error = isUnresolvedFailure(failure) ? `${message} ${this.i18n.t('ops.unresolved')}` : message;
       },
     });
   }
