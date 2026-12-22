@@ -11,6 +11,7 @@ import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { SubSessionService } from '../../core/session.service';
 import { ToastService } from '../../core/toast.service';
+import { MenuAction } from '../../ui/menu.component';
 import { TableCol } from '../../ui/table.component';
 
 interface CategoryForm {
@@ -34,7 +35,6 @@ interface CategoryForm {
       <sx-head [title]="'categories.title' | t" [subtitle]="'categories.subtitle' | t" icon="tag" [count]="list.total ? (list.total | snum) : ''">
         <button type="button" class="btn" (click)="openForm(null)"><sx-icon name="plus"></sx-icon>{{ 'categories.create' | t }}</button>
       </sx-head>
-      <sx-scope></sx-scope>
       <div class="sx-toolbar card"><div class="sx-filters">
         <label class="sx-search">
           <sx-icon name="search"></sx-icon>
@@ -48,42 +48,41 @@ interface CategoryForm {
       <sx-table [list]="list" [cols]="cols">
         <ng-template #cell let-row let-col="col">
           <ng-container [ngSwitch]="col.key">
-            <strong *ngSwitchCase="'name'">{{ row.name | loc }}</strong>
+            <span *ngSwitchCase="'name'" class="sx-name-cell">
+              <sx-image-preview [thumb]="true" icon="tag" [url]="row.imageUrl"></sx-image-preview>
+              <strong>{{ row.name | loc }}</strong>
+            </span>
             <span *ngSwitchCase="'merchant'">{{ merchantName(row.merchantId) }}</span>
-            <span *ngSwitchCase="'sortOrder'">{{ row.sortOrder | snum }}</span>
-            <sx-image-preview *ngSwitchCase="'image'" [url]="row.imageUrl"></sx-image-preview>
+            <span *ngSwitchCase="'sortOrder'" class="sx-num">{{ row.sortOrder | snum }}</span>
             <sx-badge *ngSwitchCase="'status'" kind="plan" [value]="row.isActive ? 'active' : 'inactive'"></sx-badge>
           </ng-container>
         </ng-template>
         <ng-template #actions let-row>
-          <button type="button" class="btn btn-icon" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
-          <button *ngIf="row.isActive" type="button" class="btn btn-icon" [attr.aria-label]="'categories.deactivate' | t" (click)="toggle(row, false)"><sx-icon name="pause"></sx-icon></button>
-          <button *ngIf="!row.isActive" type="button" class="btn btn-icon" [attr.aria-label]="'categories.activate' | t" (click)="toggle(row, true)"><sx-icon name="play"></sx-icon></button>
+          <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
+          <sx-menu [actions]="row.isActive ? activeMenu : inactiveMenu" (pick)="toggle(row, $event.id === 'activate')"></sx-menu>
         </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec" [class.is-quiet]="!row.isActive">
             <div class="sx-rec-top">
-              <span class="sx-rec-mark"><sx-icon name="tag"></sx-icon></span>
+              <sx-image-preview class="sx-rec-thumb" [thumb]="true" icon="tag" [url]="row.imageUrl"></sx-image-preview>
               <div class="sx-rec-title"><b>{{ row.name | loc }}</b><small *ngIf="session.isAdmin">{{ merchantName(row.merchantId) }}</small></div>
               <sx-badge class="sx-rec-end" kind="plan" [value]="row.isActive ? 'active' : 'inactive'"></sx-badge>
             </div>
-            <sx-image-preview [url]="row.imageUrl"></sx-image-preview>
             <dl class="sx-rec-facts">
-              <div><dt>{{ 'categories.sortOrder' | t }}</dt><dd>{{ row.sortOrder | snum }}</dd></div>
+              <div><dt>{{ 'categories.sortOrder' | t }}</dt><dd class="sx-num">{{ row.sortOrder | snum }}</dd></div>
             </dl>
             <footer class="sx-rec-foot">
               <span></span>
               <div class="sx-row-actions">
-                <button type="button" class="btn btn-icon" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
-                <button *ngIf="row.isActive" type="button" class="btn btn-icon" [attr.aria-label]="'categories.deactivate' | t" (click)="toggle(row, false)"><sx-icon name="pause"></sx-icon></button>
-                <button *ngIf="!row.isActive" type="button" class="btn btn-icon" [attr.aria-label]="'categories.activate' | t" (click)="toggle(row, true)"><sx-icon name="play"></sx-icon></button>
+                <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
+                <sx-menu [actions]="row.isActive ? activeMenu : inactiveMenu" (pick)="toggle(row, $event.id === 'activate')"></sx-menu>
               </div>
             </footer>
           </article>
         </ng-template>
       </sx-table>
 
-      <sx-modal [open]="!!form || formLoading" [title]="(form?.id ? 'categories.edit' : 'categories.create') | t" size="lg" [busy]="saving || formLoading" (closed)="closeForm()">
+      <sx-modal [drawer]="true" [open]="!!form || formLoading" [title]="(form?.id ? 'categories.edit' : 'categories.create') | t" size="lg" [busy]="saving || formLoading" (closed)="closeForm()">
         <p class="sx-hint" *ngIf="formLoading">{{ 'common.loading' | t }}</p>
         <form *ngIf="form as f" id="category-form" class="sx-form" (ngSubmit)="save()" novalidate>
           <h3 class="sx-section-title">{{ 'forms.basic' | t }}</h3>
@@ -137,6 +136,8 @@ export class CategoriesPageComponent implements OnInit {
   saving = false;
   saveError = '';
   errors: Record<string, string> = {};
+  readonly activeMenu: MenuAction[] = [{ id: 'deactivate', label: 'categories.deactivate', icon: 'pause', tone: 'warn' }];
+  readonly inactiveMenu: MenuAction[] = [{ id: 'activate', label: 'categories.activate', icon: 'play', tone: 'ok' }];
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -158,7 +159,6 @@ export class CategoriesPageComponent implements OnInit {
       { key: 'name', label: t('common.name') },
       ...(this.session.isAdmin ? [{ key: 'merchant', label: t('common.merchant'), hide: 'md' as const }] : []),
       { key: 'sortOrder', label: t('categories.sortOrder'), nowrap: true },
-      { key: 'image', label: t('categories.image'), hide: 'lg' },
       { key: 'status', label: t('common.status') },
     ];
     this.statusOptions = [

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>تصاميم بديلة - الكاشيرين</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--pink:#e11d74;--pink-soft:#fde7f1;--ink:#0f172a;--mute:#64748b;--line:#eef0f4;--ok:#10b981;--bg:#faf7f9;--card:#fff;
+--shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -12px rgba(15,23,42,.1)}
+*{box-sizing:border-box;margin:0}
+body{font-family:Cairo,system-ui,sans-serif;background:linear-gradient(180deg,#fff,#fbeef4);color:var(--ink);padding:32px;min-height:100vh}
+h1{font-size:26px;margin-bottom:6px}
+.sub{color:var(--mute);margin-bottom:28px}
+.variant{margin-bottom:56px}
+.tag{display:inline-flex;gap:8px;align-items:center;background:var(--ink);color:#fff;border-radius:99px;padding:4px 14px;font-weight:700;font-size:13px;margin-bottom:6px}
+.desc{color:var(--mute);font-size:14px;margin-bottom:14px}
+.stage{background:var(--bg);border:1px solid var(--line);border-radius:22px;padding:22px}
+.bar{display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+.search{flex:1;min-width:220px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 14px;color:var(--mute);font-size:14px}
+.btn{background:var(--pink);color:#fff;border:0;border-radius:14px;padding:10px 18px;font:700 14px Cairo;box-shadow:0 8px 18px -8px var(--pink);cursor:pointer}
+.chip{background:#fff;border:1px solid var(--line);border-radius:99px;padding:6px 14px;font-size:13px;color:var(--mute);cursor:pointer}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.av{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:#fff;font-weight:800;flex:none}
+.a1{background:linear-gradient(135deg,#e11d74,#f97316)}.a2{background:linear-gradient(135deg,#6366f1,#3b82f6)}.a3{background:linear-gradient(135deg,#10b981,#14b8a6)}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:3px 11px;font-size:12px;font-weight:700}
+.p-ok{background:#e8f9f2;color:#0a8f63}.p-ok:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.p-br{background:var(--pink-soft);color:var(--pink)}
+.p-mu{background:#f1f5f9;color:var(--mute)}
+.m{color:var(--mute);font-size:13px}.b{font-weight:800}
+.dots{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:#fff;display:grid;place-items:center;color:var(--mute);cursor:pointer}
+
+/* A: cards */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.card{background:var(--card);border-radius:20px;box-shadow:var(--shadow);padding:18px;position:relative;overflow:hidden;transition:.2s}
+.card:hover{transform:translateY(-3px);box-shadow:0 18px 32px -14px rgba(15,23,42,.18)}
+.card:before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:linear-gradient(90deg,var(--pink),#f97316)}
+.card .top{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.card .rows{display:grid;gap:8px;background:#faf7f9;border-radius:14px;padding:12px;font-size:13px}
+.card .rows div{display:flex;justify-content:space-between}
+.card .foot{display:flex;gap:8px;margin-top:14px}
+.card .foot .btn{flex:1;padding:8px}
+
+/* B: floating rows */
+.rowsB{display:grid;gap:10px}
+.rowB{display:grid;grid-template-columns:2.2fr 1.4fr 1.2fr 1fr 40px;gap:14px;align-items:center;background:#fff;border-radius:16px;padding:12px 16px;box-shadow:var(--shadow);border:1px solid transparent;transition:.15s}
+.rowB:hover{border-color:var(--pink);transform:translateX(-3px)}
+.rowB .who{display:flex;gap:12px;align-items:center}
+.head{display:grid;grid-template-columns:2.2fr 1.4fr 1.2fr 1fr 40px;gap:14px;padding:0 16px 8px;color:var(--mute);font-size:12px;font-weight:700}
+
+/* C: master-detail */
+.split{display:grid;grid-template-columns:340px 1fr;gap:16px}
+.list{background:#fff;border-radius:20px;box-shadow:var(--shadow);padding:10px;display:grid;gap:4px;align-content:start}
+.item{display:flex;gap:12px;align-items:center;padding:10px;border-radius:14px;cursor:pointer}
+.item.sel{background:var(--pink-soft)}
+.detail{background:#fff;border-radius:20px;box-shadow:var(--shadow);padding:24px}
+.detail .hero{display:flex;gap:16px;align-items:center;padding-bottom:18px;border-bottom:1px dashed var(--line);margin-bottom:18px}
+.detail .hero .av{width:64px;height:64px;font-size:24px;border-radius:20px}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kv div{background:#faf7f9;border-radius:14px;padding:12px}
+.kv small{display:block;color:var(--mute);font-size:12px;margin-bottom:3px}
+
+/* D: grouped by branch */
+.group{background:#fff;border-radius:20px;box-shadow:var(--shadow);margin-bottom:14px;overflow:hidden}
+.ghead{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:linear-gradient(90deg,var(--pink-soft),#fff)}
+.gbody{padding:6px 18px 14px}
+.line{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.line:last-child{border:0}
+.line .grow{flex:1}
+.toggle{width:38px;height:22px;border-radius:99px;background:var(--ok);position:relative}
+.toggle:after{content:"";position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+</style>
+</head>
+<body>
+<h1>تصاميم بديلة لصفحة الكاشيرين</h1>
+<p class="sub">4 أشكال مختلفة بنفس هوية Loya — قولي أي واحد عجبك وأطبقه على الكاشيرين والفروع والمتاجر.</p>
+
+<!-- A -->
+<section class="variant">
+  <span class="tag">A · كروت</span>
+  <p class="desc">كل كاشير في كارت بصورة رمزية وشريط لوني. مناسب للعدد القليل والمتوسط وأحلى بصرياً.</p>
+  <div class="stage">
+    <div class="bar"><div class="search">ابحث بالاسم أو اسم الدخول…</div><button class="btn">+ إضافة كاشير</button></div>
+    <div class="grid">
+      <div class="card"><div class="top"><div class="av a1">F</div><div><div class="b">Forto Cashier</div><div class="m" dir="ltr">+201223720804</div></div></div>
+        <div class="rows"><div><span class="m">الفرع</span><span class="pill p-br">Forto car center</span></div><div><span class="m">الحساب</span><span class="pill p-ok">مفعّل</span></div><div><span class="m">تاريخ الإنشاء</span><b>—</b></div></div>
+        <div class="foot"><button class="btn">تعديل</button><div class="dots">⋯</div></div></div>
+      <div class="card"><div class="top"><div class="av a2">ك</div><div><div class="b">كاشير روبيل</div><div class="m" dir="ltr">+201111111111</div></div></div>
+        <div class="rows"><div><span class="m">الفرع</span><span class="pill p-br">فرع روبيل</span></div><div><span class="m">الحساب</span><span class="pill p-ok">مفعّل</span></div><div><span class="m">تاريخ الإنشاء</span><b>—</b></div></div>
+        <div class="foot"><button class="btn">تعديل</button><div class="dots">⋯</div></div></div>
+      <div class="card"><div class="top"><div class="av a3">ك</div><div><div class="b">كاشير قبول آب</div><div class="m" dir="ltr">+201222222222</div></div></div>
+        <div class="rows"><div><span class="m">الفرع</span><span class="pill p-br">فرع قبول آب</span></div><div><span class="m">الحساب</span><span class="pill p-ok">مفعّل</span></div><div><span class="m">تاريخ الإنشاء</span><b>—</b></div></div>
+        <div class="foot"><button class="btn">تعديل</button><div class="dots">⋯</div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- B -->
+<section class="variant">
+  <span class="tag">B · صفوف عائمة</span>
+  <p class="desc">نفس فكرة الجدول لكن كل صف كارت صغير بأفاتار وتأثير hover. الأنسب لو العدد كبير.</p>
+  <div class="stage">
+    <div class="bar"><div class="search">ابحث…</div><span class="chip on">الكل 3</span><span class="chip">مفعّل</span><span class="chip">موقوف</span><button class="btn">+ إضافة كاشير</button></div>
+    <div class="head"><span>الكاشير</span><span>الفرع</span><span>الحساب</span><span>تاريخ الإنشاء</span><span></span></div>
+    <div class="rowsB">
+      <div class="rowB"><div class="who"><div class="av a1">F</div><div><div class="b">Forto Cashier</div><div class="m" dir="ltr">+201223720804</div></div></div><span class="pill p-br">Forto car center</span><span class="pill p-ok">مفعّل</span><span class="m">—</span><div class="dots">⋯</div></div>
+      <div class="rowB"><div class="who"><div class="av a2">ك</div><div><div class="b">كاشير روبيل</div><div class="m" dir="ltr">+201111111111</div></div></div><span class="pill p-br">فرع روبيل</span><span class="pill p-ok">مفعّل</span><span class="m">—</span><div class="dots">⋯</div></div>
+      <div class="rowB"><div class="who"><div class="av a3">ك</div><div><div class="b">كاشير قبول آب</div><div class="m" dir="ltr">+201222222222</div></div></div><span class="pill p-br">فرع قبول آب</span><span class="pill p-ok">مفعّل</span><span class="m">—</span><div class="dots">⋯</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- C -->
+<section class="variant">
+  <span class="tag">C · قائمة + تفاصيل</span>
+  <p class="desc">قائمة على الجنب وتفاصيل الكاشير المختار في الوسط — مفيش تنقل بين صفحات للتعديل.</p>
+  <div class="stage">
+    <div class="split">
+      <div class="list">
+        <div class="item sel"><div class="av a1">F</div><div><div class="b">Forto Cashier</div><div class="m">Forto car center</div></div></div>
+        <div class="item"><div class="av a2">ك</div><div><div class="b">كاشير روبيل</div><div class="m">فرع روبيل</div></div></div>
+        <div class="item"><div class="av a3">ك</div><div><div class="b">كاشير قبول آب</div><div class="m">فرع قبول آب</div></div></div>
+      </div>
+      <div class="detail">
+        <div class="hero"><div class="av a1">F</div><div style="flex:1"><div class="b" style="font-size:20px">Forto Cashier</div><span class="pill p-ok">مفعّل</span></div><button class="btn">تعديل</button></div>
+        <div class="kv"><div><small>الهاتف</small><b dir="ltr">+201223720804</b></div><div><small>الفرع</small><b>Forto car center</b></div><div><small>تاريخ الإنشاء</small><b>—</b></div><div><small>آخر دخول</small><b>—</b></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- D -->
+<section class="variant">
+  <span class="tag">D · مجمّعة بالفرع</span>
+  <p class="desc">الكاشيرين متجمعين تحت كل فرع، مع زرار تفعيل/إيقاف سريع. بتوضح الهيكل التنظيمي.</p>
+  <div class="stage">
+    <div class="group"><div class="ghead"><div><span class="b">Forto car center</span> <span class="m">· 1 كاشير</span></div><button class="btn">+ كاشير</button></div>
+      <div class="gbody"><div class="line"><div class="av a1" style="width:38px;height:38px">F</div><div class="grow"><div class="b">Forto Cashier</div><div class="m" dir="ltr">+201223720804</div></div><div class="toggle"></div><div class="dots">⋯</div></div></div></div>
+    <div class="group"><div class="ghead"><div><span class="b">فرع روبيل</span> <span class="m">· 1 كاشير</span></div><button class="btn">+ كاشير</button></div>
+      <div class="gbody"><div class="line"><div class="av a2" style="width:38px;height:38px">ك</div><div class="grow"><div class="b">كاشير روبيل</div><div class="m" dir="ltr">+201111111111</div></div><div class="toggle"></div><div class="dots">⋯</div></div></div></div>
+  </div>
+</section>
+</body>
+</html>

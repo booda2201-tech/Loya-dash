@@ -8,6 +8,7 @@ import { Offer, Plan, UsageGroup, UsageGroupInput, USAGE_LIMIT_TYPES, UsageLimit
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { ToastService } from '../../core/toast.service';
+import { MenuAction } from '../../ui/menu.component';
 
 interface MemberChoice {
   key: string;
@@ -34,17 +35,15 @@ const SHARED_LIMITS = USAGE_LIMIT_TYPES.filter((value) => value !== 'unlimited')
   selector: 'sx-shared-page',
   template: `
     <div class="sx-page">
-      <sx-head [title]="'shared.title' | t" [subtitle]="'shared.subtitle' | t" icon="gift" [count]="list.total ? (list.total | snum) : ''">
+      <sx-head [title]="'shared.title' | t" [subtitle]="('shared.subtitle' | t) + ' ' + ('shared.rules' | t)" icon="gift" [count]="list.total ? (list.total | snum) : ''">
         <button type="button" class="btn" (click)="open(null)"><sx-icon name="plus"></sx-icon>{{ 'shared.create' | t }}</button>
       </sx-head>
-      <sx-scope></sx-scope>
-      <p class="sx-hint">{{ 'shared.rules' | t }}</p>
-      <div class="sx-filters">
+      <div class="sx-toolbar card"><div class="sx-filters">
         <div class="sx-field is-inline"><app-pick [options]="activeOptions" [ngModel]="list.filters['active']" (ngModelChange)="list.setFilter('active', $event)" [placeholder]="'common.status' | t"></app-pick></div>
         <div class="sx-field is-inline"><app-pick [options]="planOptions" [ngModel]="list.filters['planId']" (ngModelChange)="list.setFilter('planId', $event)" [placeholder]="'common.plan' | t"></app-pick></div>
         <div class="sx-field is-inline"><app-pick [options]="limitFilterOptions" [ngModel]="list.filters['usageLimitType']" (ngModelChange)="list.setFilter('usageLimitType', $event)" [placeholder]="'benefit.limitType' | t"></app-pick></div>
         <button type="button" class="btn btn-ghost" (click)="list.clear()">{{ 'common.clearFilters' | t }}</button>
-      </div>
+      </div></div>
       <sx-state *ngIf="list.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="list.reload()"></sx-state>
       <sx-state *ngIf="list.empty" code="EMPTY"></sx-state>
       <div class="sx-table-card card" *ngIf="!list.error && list.items.length">
@@ -66,9 +65,10 @@ const SHARED_LIMITS = USAGE_LIMIT_TYPES.filter((value) => value !== 'unlimited')
                 <td>{{ ('benefit.limitType.' + group.usageLimitType) | t }} · {{ group.usageLimit | snum }}</td>
                 <td>{{ group.members.length ? (group.members.length | snum) : ('shared.noMembers' | t) }}</td>
                 <td class="col-actions">
-                  <button type="button" class="btn btn-ghost" (click)="view(group)">{{ 'shared.details' | t }}</button>
-                  <button type="button" class="btn btn-ghost" (click)="open(group)">{{ 'common.edit' | t }}</button>
-                  <button type="button" class="btn btn-ghost" (click)="toggle(group)">{{ (group.active ? 'plans.deactivate' : 'plans.activate') | t }}</button>
+                  <div class="sx-row-actions">
+                    <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="open(group)"><sx-icon name="edit"></sx-icon></button>
+                    <sx-menu [actions]="group.active ? activeMenu : inactiveMenu" (pick)="onMenu(group, $event)"></sx-menu>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -91,7 +91,7 @@ const SHARED_LIMITS = USAGE_LIMIT_TYPES.filter((value) => value !== 'unlimited')
         </footer>
       </div>
 
-      <sx-modal [open]="!!form" [title]="(form?.id ? 'shared.edit' : 'shared.create') | t" size="lg" [busy]="saving" (closed)="form = null">
+      <sx-modal [drawer]="true" [open]="!!form" [title]="(form?.id ? 'shared.edit' : 'shared.create') | t" size="lg" [busy]="saving" (closed)="form = null">
         <form *ngIf="form as f" id="group-form" class="sx-form" (ngSubmit)="save()" novalidate>
           <h3 class="sx-section-title">{{ 'forms.identity' | t }}</h3>
           <div class="sx-form-grid">
@@ -172,6 +172,14 @@ export class SharedGroupsPageComponent implements OnInit {
   planOptions: PickOption[] = [];
   detail: UsageGroup | null = null;
   readonly pageSizes: PickOption[] = ['12', '24', '48'].map((value) => ({ value, label: value }));
+  readonly activeMenu: MenuAction[] = [
+    { id: 'details', label: 'shared.details', icon: 'eye' },
+    { id: 'toggle', label: 'plans.deactivate', icon: 'pause', tone: 'warn' },
+  ];
+  readonly inactiveMenu: MenuAction[] = [
+    { id: 'details', label: 'shared.details', icon: 'eye' },
+    { id: 'toggle', label: 'plans.activate', icon: 'play', tone: 'ok' },
+  ];
   private takenKeys = new Set<string>();
 
   constructor(
@@ -187,7 +195,7 @@ export class SharedGroupsPageComponent implements OnInit {
 
   ngOnInit(): void {
     this.limitOptions = SHARED_LIMITS.map((value) => ({ value, label: this.i18n.t(`benefit.limitType.${value}`) }));
-    this.limitFilterOptions = [{ value: 'all', label: this.i18n.t('common.allStatuses') }, ...this.limitOptions];
+    this.limitFilterOptions = [{ value: 'all', label: this.i18n.t('common.allLimitTypes') }, ...this.limitOptions];
     this.activeOptions = [
       { value: 'all', label: this.i18n.t('common.allStatuses') },
       { value: 'true', label: this.i18n.t('status.plan.active') },
@@ -195,6 +203,11 @@ export class SharedGroupsPageComponent implements OnInit {
     ];
     this.lookups.load().subscribe(() => (this.planOptions = this.lookups.planOptions(this.scope.merchantId, true)));
     this.list.start();
+  }
+
+  onMenu(group: UsageGroup, action: MenuAction): void {
+    if (action.id === 'details') this.view(group);
+    else if (action.id === 'toggle') this.toggle(group);
   }
 
   view(group: UsageGroup): void {

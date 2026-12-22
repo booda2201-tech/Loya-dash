@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit } from '@angular/core';
+import { map } from 'rxjs';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
@@ -25,24 +26,67 @@ import { TableCol } from '../../ui/table.component';
       </div>
       </div>
 
+      <div class="sx-split" [class.has-rail]="!pendingClear">
+      <section class="sx-inbox" [class.is-clear]="pendingClear" [class.is-rail]="!pendingClear">
+        <header class="sx-inbox-head">
+          <span class="sx-inbox-pulse" [class.is-idle]="!pending.total" aria-hidden="true"></span>
+          <h2>{{ 'subs.pending' | t }}</h2>
+          <span class="sx-inbox-count sx-num">{{ pending.total | snum }}</span>
+          <div class="sx-inbox-tools" *ngIf="!pendingClear">
+            <label class="sx-search">
+              <sx-icon name="search"></sx-icon>
+              <input type="search" [(ngModel)]="pending.search" (ngModelChange)="pending.onSearch()" [placeholder]="'pending.search' | t" />
+            </label>
+          </div>
+          <p class="sx-inbox-clear" *ngIf="pendingClear"><sx-icon name="check"></sx-icon>{{ 'subs.pendingClear' | t }}</p>
+        </header>
+        <sx-state *ngIf="pending.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="pending.reload()"></sx-state>
+        <sx-state *ngIf="pending.empty && !pendingClear" [compact]="true" code="EMPTY"></sx-state>
+        <div class="sx-inbox-grid" *ngIf="pending.items.length">
+          <article class="sx-ticket" *ngFor="let row of pending.items">
+            <div class="sx-ticket-top">
+              <sx-ident [seed]="row.id" [name]="row.customerName || '—'" [sub]="row.reference || row.phone || ''"></sx-ident>
+              <span class="sx-ticket-amount sx-num">{{ row.amount | money }}</span>
+            </div>
+            <div class="sx-ticket-meta">
+              <span class="sx-chip"><sx-icon name="plans"></sx-icon>{{ row.plan | loc }}</span>
+              <span class="sx-chip" *ngIf="row.branch"><sx-icon name="store"></sx-icon>{{ row.branch | loc }}</span>
+              <span class="sx-chip is-time"><sx-icon name="calendar"></sx-icon>{{ row.date | sdatetime }}</span>
+            </div>
+            <div class="sx-ticket-actions" *ngIf="row.canConfirm">
+              <button type="button" class="btn btn-ghost" (click)="cancelPending(row)">{{ 'ops.cancelPending.confirm' | t }}</button>
+              <button type="button" class="btn" (click)="confirm(row)"><sx-icon name="check"></sx-icon>{{ 'ops.confirmPayment.confirm' | t }}</button>
+            </div>
+          </article>
+        </div>
+        <footer class="sx-pager" *ngIf="pending.total > pending.pageSize">
+          <span class="sx-pager-info">{{ 'pager.showing' | t: { from: i18n.num((pending.page - 1) * pending.pageSize + 1), to: i18n.num(pending.page * pending.pageSize < pending.total ? pending.page * pending.pageSize : pending.total), total: i18n.num(pending.total) } }}</span>
+          <nav class="sx-pager-nav">
+            <button type="button" class="btn btn-icon" [disabled]="pending.page <= 1 || pending.loading" (click)="pending.goTo(pending.page - 1)"><sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon></button>
+            <span class="sx-pager-page">{{ 'pager.page' | t: { page: pending.page, pages: pending.pages } }}</span>
+            <button type="button" class="btn btn-icon" [disabled]="pending.page >= pending.pages || pending.loading" (click)="pending.goTo(pending.page + 1)"><sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></button>
+          </nav>
+        </footer>
+      </section>
       <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="detail = $event">
         <ng-template #cell let-row let-col="col">
           <ng-container [ngSwitch]="col.key">
             <span *ngSwitchCase="'reference'" dir="ltr">{{ row.reference || '—' }}</span>
-            <span *ngSwitchCase="'customer'">{{ row.customerName || '—' }}</span>
+            <sx-ident *ngSwitchCase="'customer'" [seed]="row.customerName || row.id" [name]="row.customerName || '—'" [sub]="row.plan | loc"></sx-ident>
             <span *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</span>
             <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
             <span *ngSwitchCase="'place'">{{ (row.branch | loc) || '—' }}</span>
             <span *ngSwitchCase="'by'">{{ row.performedBy || '—' }}</span>
-            <span *ngSwitchCase="'card'">{{ row.cardNumber || '—' }}</span>
+            <ng-container *ngSwitchCase="'card'"><code *ngIf="row.cardNumber; else noPayCard" class="sx-code-tag" dir="ltr">{{ row.cardNumber }}</code><ng-template #noPayCard>—</ng-template></ng-container>
             <span *ngSwitchCase="'date'">{{ row.date | sdatetime }}</span>
-            <span *ngSwitchCase="'amount'">{{ row.amount | money }}</span>
+            <span *ngSwitchCase="'amount'" class="sx-value-pill sx-num">{{ row.amount | money }}</span>
             <sx-badge *ngSwitchCase="'operation'" kind="operation" [value]="row.operation"></sx-badge>
             <sx-badge *ngSwitchCase="'status'" kind="payment" [value]="row.status"></sx-badge>
           </ng-container>
         </ng-template>
         <ng-template #actions let-row>
           <button *ngIf="row.canConfirm" type="button" class="btn" (click)="confirm(row)">{{ 'ops.confirmPayment.confirm' | t }}</button>
+          <button *ngIf="!row.canConfirm" type="button" class="btn btn-ghost sx-view-btn" (click)="detail = row"><sx-icon name="eye"></sx-icon>{{ 'common.view' | t }}</button>
         </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec is-click" [class.is-pending]="row.status === 'pending'" tabindex="0" (click)="detail = row" (keydown.enter)="detail = row">
@@ -67,6 +111,7 @@ import { TableCol } from '../../ui/table.component';
           </article>
         </ng-template>
       </sx-table>
+      </div>
 
       <sx-modal [open]="!!detail" [title]="detail?.reference || ''" size="md" (closed)="detail = null">
         <ng-container *ngIf="detail as p">
@@ -95,6 +140,7 @@ import { TableCol } from '../../ui/table.component';
 })
 export class PaymentsPageComponent implements OnInit {
   readonly list: PagedList<Payment>;
+  readonly pending: PagedList<Payment>;
   cols: TableCol[] = [];
   detail: Payment | null = null;
   planOptions: PickOption[] = [];
@@ -104,12 +150,17 @@ export class PaymentsPageComponent implements OnInit {
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly ops: SubOpsService,
-    private readonly i18n: I18nService,
+    readonly i18n: I18nService,
     private readonly lookups: SubLookupsService,
     private readonly scope: SubScopeService,
     destroyRef: DestroyRef,
   ) {
-    this.list = new PagedList((query) => this.api.payments(query), destroyRef, scope, { merchant: true, branch: true, dates: true }, { planId: 'all', sort: 'all', sortDirection: 'desc' });
+    this.pending = new PagedList((query) => this.api.pendingPayments(query), destroyRef, scope, { merchant: true }, {});
+    // Waiting payments live in the side inbox, so the register only lists the settled ones.
+    this.list = new PagedList((query) => this.api.payments(query).pipe(map((page) => {
+      const items = page.items.filter((row) => row.status !== 'pending');
+      return { items, total: Math.max(0, page.total - (page.items.length - items.length)) };
+    })), destroyRef, scope, { merchant: true, branch: true, dates: true }, { planId: 'all', sort: 'all', sortDirection: 'desc' });
   }
 
   ngOnInit(): void {
@@ -117,14 +168,9 @@ export class PaymentsPageComponent implements OnInit {
     this.cols = [
       { key: 'reference', label: t('common.reference'), nowrap: true },
       { key: 'customer', label: t('common.customer') },
-      { key: 'merchant', label: t('common.merchant'), hide: 'lg' },
-      { key: 'plan', label: t('common.plan'), hide: 'md' },
-      { key: 'place', label: t('common.branch'), hide: 'md' },
       { key: 'amount', label: t('common.amount') },
-      { key: 'operation', label: t('common.operation'), hide: 'md' },
-      { key: 'by', label: t('common.by'), hide: 'lg' },
-      { key: 'card', label: t('common.cardNumber'), hide: 'lg' },
-      { key: 'date', label: t('common.date'), hide: 'md' },
+      { key: 'operation', label: t('common.operation') },
+      { key: 'date', label: t('common.date') },
       { key: 'status', label: t('common.status') },
     ];
     this.sortOptions = [
@@ -139,6 +185,18 @@ export class PaymentsPageComponent implements OnInit {
     ];
     this.lookups.load().subscribe(() => (this.planOptions = this.lookups.planOptions(this.scope.merchantId, true)));
     this.list.start();
+    this.pending.start();
+  }
+
+  get pendingClear(): boolean {
+    return this.pending.empty && !this.pending.search;
+  }
+
+  async cancelPending(payment: Payment): Promise<void> {
+    if (await this.ops.cancelPending(payment)) {
+      this.pending.reload();
+      this.list.reload();
+    }
   }
 
   async confirm(payment: Payment | null): Promise<void> {
@@ -148,6 +206,7 @@ export class PaymentsPageComponent implements OnInit {
     if (await this.ops.confirmPayment(payment)) {
       this.detail = null;
       this.list.reload();
+      this.pending.reload();
     }
   }
 }

@@ -4,6 +4,34 @@ import { I18nService } from '../core/i18n.service';
 
 /* ───────────── Page header ───────────── */
 
+/** Small (i) button; the explanation opens as a popover on hover, focus or tap. */
+@Component({
+  selector: 'sx-info',
+  template: `
+    <span class="sx-info" [class.is-open]="open">
+      <button type="button" class="sx-info-btn" [attr.aria-label]="'common.info' | t" [attr.aria-expanded]="open" (click)="toggle($event)">
+        <sx-icon name="info"></sx-icon>
+      </button>
+      <span class="sx-info-pop" role="tooltip">{{ text }}</span>
+    </span>
+  `,
+})
+export class InfoTipComponent {
+  @Input() text = '';
+  open = false;
+
+  toggle(event: MouseEvent): void {
+    event.stopPropagation();
+    this.open = !this.open;
+  }
+
+  @HostListener('document:click')
+  @HostListener('document:keydown.escape')
+  close(): void {
+    this.open = false;
+  }
+}
+
 @Component({
   selector: 'sx-head',
   template: `
@@ -11,8 +39,12 @@ import { I18nService } from '../core/i18n.service';
       <div class="sx-head-copy">
         <span class="sx-head-mark" *ngIf="icon" aria-hidden="true"><sx-icon [name]="icon"></sx-icon></span>
         <div class="sx-head-text">
-          <h1><span class="sx-head-title">{{ title }}</span><span class="sx-head-count" *ngIf="count">{{ count }}</span></h1>
-          <p *ngIf="subtitle">{{ subtitle }}</p>
+          <h1>
+            <span class="sx-head-title">{{ title }}</span>
+            <span class="sx-head-count" *ngIf="count">{{ count }}</span>
+            <sx-info *ngIf="subtitle" [text]="subtitle"></sx-info>
+            <ng-content select="[sx-head-meta]"></ng-content>
+          </h1>
         </div>
       </div>
       <div class="sx-head-actions"><ng-content></ng-content></div>
@@ -21,6 +53,7 @@ import { I18nService } from '../core/i18n.service';
 })
 export class PageHeadComponent {
   @Input() title = '';
+  /** One-line explanation, shown behind the (i) next to the title so the header stays a single line. */
   @Input() subtitle = '';
   /** Optional identity: a coloured icon next to the title (the colour comes from the page's `page-*` class). */
   @Input() icon = '';
@@ -30,7 +63,7 @@ export class PageHeadComponent {
 
 /* ───────────── Status badge ───────────── */
 
-type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'mute' | 'brand';
+type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'mute' | 'brand' | 'violet';
 
 const TONES: Record<string, Record<string, Tone>> = {
   card: { unassigned: 'mute', active: 'ok', expired: 'warn', disabled: 'mute', blocked: 'bad', replaced: 'info', revoked: 'bad' },
@@ -48,6 +81,7 @@ const TONES: Record<string, Record<string, Tone>> = {
   issue: { conflicting: 'bad', invalid: 'warn', review: 'info' },
   channel: { cash: 'mute', digital: 'info' },
   tx: { activation: 'brand', paymentConfirmation: 'info', renewal: 'info', redemption: 'ok' },
+  offer: { draft: 'info', published: 'ok', stopped: 'mute' },
   scan: {
     unassigned: 'mute', active: 'ok', notStarted: 'info', expired: 'warn',
     blocked: 'bad', suspended: 'warn', replaced: 'info', terminated: 'bad', disabled: 'mute', revoked: 'bad', invalid: 'bad',
@@ -78,11 +112,14 @@ export class StatusBadgeComponent {
 @Component({
   selector: 'sx-stat',
   template: `
-    <article class="sx-stat card" [ngClass]="tone ? 'tone-' + tone : null">
-      <span class="sx-stat-icon"><sx-icon [name]="icon"></sx-icon></span>
+    <article class="sx-stat card" [class.is-featured]="featured" [ngClass]="tone ? 'tone-' + tone : null">
+      <div class="sx-stat-top">
+        <span class="sx-stat-icon"><sx-icon [name]="icon"></sx-icon></span>
+        <span class="sx-tag-scope" *ngIf="tag">{{ tag }}</span>
+      </div>
       <div class="sx-stat-body">
         <small>{{ label }}<ng-container *ngIf="hint && !loading"> · {{ hint }}</ng-container></small>
-        <b *ngIf="!loading; else skeleton">{{ value }}</b>
+        <b *ngIf="!loading; else skeleton" [sxCountUp]="value"></b>
         <ng-template #skeleton><i class="sx-skel sx-skel-num"></i></ng-template>
       </div>
     </article>
@@ -93,8 +130,12 @@ export class StatCardComponent {
   @Input() value: string | number = '';
   @Input() icon = 'overview';
   @Input() hint = '';
+  /** Which time frame the number covers ("Today", "30 days", "Current"). */
+  @Input() tag = '';
   @Input() loading = false;
   @Input() tone: Tone | '' = '';
+  /** Featured hero KPI tile rendered with the Loya mesh gradient. */
+  @Input() featured = false;
 }
 
 /* ───────────── State (empty / error / forbidden / ...) ───────────── */
@@ -172,12 +213,15 @@ export class StateViewComponent {
 @Component({
   selector: 'sx-modal',
   template: `
-    <div class="sx-modal-wrap" *ngIf="open">
+    <div class="sx-modal-wrap" *ngIf="open" [class.is-drawer]="drawer">
       <div class="sx-backdrop" (click)="dismiss()"></div>
-      <section class="sx-modal card" sxSheetDrag [ngClass]="'size-' + size" role="dialog" aria-modal="true" [attr.aria-label]="title">
+      <section class="sx-modal card" sxSheetDrag [ngClass]="'size-' + size" [class.is-drawer]="drawer" role="dialog" aria-modal="true" [attr.aria-label]="title">
         <span class="sx-grip" aria-hidden="true"></span>
         <header>
-          <h2>{{ title }}</h2>
+          <div class="sx-modal-title">
+            <small class="sx-modal-kicker" *ngIf="kicker">{{ kicker }}</small>
+            <h2>{{ title }}</h2>
+          </div>
           <button type="button" class="btn btn-icon" [attr.aria-label]="'common.close' | t" (click)="dismiss()" [disabled]="busy">
             <sx-icon name="x"></sx-icon>
           </button>
@@ -193,6 +237,10 @@ export class ModalComponent {
   @Input() title = '';
   @Input() size: 'md' | 'lg' | 'xl' = 'md';
   @Input() busy = false;
+  /** Every dialog is a glass side panel on desktop (phones get the bottom sheet), so all pages behave the same. */
+  @Input() drawer = true;
+  /** Small line above the title (e.g. what kind of record is open). */
+  @Input() kicker = '';
   @Output() closed = new EventEmitter<void>();
 
   @HostListener('document:keydown.escape')

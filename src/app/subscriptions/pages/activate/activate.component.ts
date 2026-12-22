@@ -50,27 +50,18 @@ const PHONE = /^\+?\d{10,15}$/;
             <div *ngIf="applicantsLoading" class="sx-skel-stack" aria-busy="true"><i class="sx-skel sx-skel-chart"></i></div>
             <sx-state *ngIf="applicantsError as err" [compact]="true" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="loadApplicants()"></sx-state>
             <sx-state *ngIf="!applicantsLoading && !applicantsError && !applicants.length" [compact]="true" code="EMPTY"></sx-state>
-            <div class="sx-scroll" *ngIf="applicants.length">
-              <table class="sx-table">
-                <thead>
-                  <tr>
-                    <th>{{ 'common.customer' | t }}</th>
-                    <th *ngIf="applicantsHavePhone">{{ 'common.phone' | t }}</th>
-                    <th>{{ 'common.plan' | t }}</th>
-                    <th>{{ 'common.amount' | t }}</th>
-                    <th>{{ 'common.date' | t }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let row of applicants" class="is-clickable" [class.is-selected]="row.id === selectedApplicantId" (click)="pickApplicant(row)">
-                    <td>{{ row.customerName }}</td>
-                    <td *ngIf="applicantsHavePhone" dir="ltr">{{ row.phone }}</td>
-                    <td>{{ row.plan | loc }}</td>
-                    <td>{{ row.amount | money }}</td>
-                    <td>{{ row.date | sdate }}</td>
-                  </tr>
-                </tbody>
-              </table>
+            <div class="sx-inbox-grid sx-applicant-grid" *ngIf="applicants.length">
+              <article *ngFor="let row of applicants" class="sx-ticket is-pick" [class.is-selected]="row.id === selectedApplicantId" tabindex="0" role="button" (click)="pickApplicant(row)" (keydown.enter)="pickApplicant(row)">
+                <div class="sx-ticket-top">
+                  <sx-ident [seed]="row.id" [name]="row.customerName || '—'" [sub]="applicantsHavePhone ? (row.phone || '') : ''"></sx-ident>
+                  <span class="sx-ticket-amount sx-num">{{ row.amount | money }}</span>
+                </div>
+                <div class="sx-ticket-meta">
+                  <span class="sx-chip"><sx-icon name="plans"></sx-icon>{{ row.plan | loc }}</span>
+                  <span class="sx-chip is-time"><sx-icon name="calendar"></sx-icon>{{ row.date | sdate }}</span>
+                  <span class="sx-chip is-ok" *ngIf="row.id === selectedApplicantId"><sx-icon name="check"></sx-icon>{{ 'common.selected' | t }}</span>
+                </div>
+              </article>
             </div>
           </section>
           <form class="sx-form" (ngSubmit)="toCard()" novalidate>

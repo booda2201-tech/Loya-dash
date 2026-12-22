@@ -47,21 +47,47 @@ interface Banner {
 @Component({
   selector: 'sx-scan-page',
   template: `
-    <div class="sx-page">
-      <sx-head [title]="(session.isCashier ? 'scan.titleCashier' : 'scan.title') | t" [subtitle]="(session.isCashier ? 'scan.subtitleCashier' : 'scan.subtitle') | t"></sx-head>
-
-      <div class="sx-banner tone-warn" *ngIf="noAssignedBranch"><sx-icon name="info"></sx-icon><span>{{ 'cashier.noBranchOps' | t }}</span></div>
-      <div class="sx-toolbar card" *ngIf="needsBranch && !noAssignedBranch">
-        <div class="sx-filters">
-          <div class="sx-field is-inline">
-            <label>{{ 'scan.branch' | t }} *</label>
-            <app-pick [options]="branchOptions" [(ngModel)]="pickedBranch" [placeholder]="'common.choose' | t"></app-pick>
+    <div class="sx-page sx-scan-page">
+      <section class="sx-scan-focus">
+        <header class="sx-scan-hero">
+          <span class="sx-scan-glass" aria-hidden="true"><sx-icon name="scan"></sx-icon></span>
+          <div class="sx-scan-hero-copy">
+            <h1>
+              <span>{{ (session.isCashier ? 'scan.titleCashier' : 'scan.title') | t }}</span>
+              <sx-info [text]="(session.isCashier ? 'scan.subtitleCashier' : 'scan.subtitle') | t"></sx-info>
+            </h1>
           </div>
-          <small class="sx-error" *ngIf="branchError" role="alert">{{ branchError }}</small>
-        </div>
-      </div>
+        </header>
 
-      <sx-finder #finder [busy]="loading || noAssignedBranch" (search)="find($event)"></sx-finder>
+        <div class="sx-banner tone-warn" *ngIf="noAssignedBranch"><sx-icon name="info"></sx-icon><span>{{ 'cashier.noBranchOps' | t }}</span></div>
+
+        <sx-finder #finder recentKey="scan" [submitLabel]="'scan.checkCard' | t" [busy]="loading || noAssignedBranch" (search)="find($event)">
+          <div sx-finder-top class="sx-field sx-scan-branch" *ngIf="needsBranch && !noAssignedBranch">
+            <label><sx-icon name="mapPin"></sx-icon>{{ 'scan.branch' | t }} *</label>
+            <div class="sx-branch-chips" *ngIf="branchOptions.length && branchOptions.length <= 5; else branchDrop" role="radiogroup" [attr.aria-label]="'scan.branch' | t">
+              <button
+                *ngFor="let branch of branchOptions"
+                type="button"
+                class="sx-branch-chip"
+                role="radio"
+                [attr.aria-checked]="pickedBranch === branch.value"
+                [class.is-on]="pickedBranch === branch.value"
+                (click)="selectBranch(branch.value)"
+              >
+                <sx-icon name="mapPin"></sx-icon>
+                <span>{{ branch.label }}</span>
+              </button>
+            </div>
+            <ng-template #branchDrop>
+              <div class="sx-pick-with-icon">
+                <sx-icon name="mapPin"></sx-icon>
+                <app-pick [options]="branchOptions" [(ngModel)]="pickedBranch" (ngModelChange)="branchError = ''" [ngModelOptions]="{ standalone: true }" [placeholder]="'common.choose' | t"></app-pick>
+              </div>
+            </ng-template>
+            <small class="sx-error" *ngIf="branchError" role="alert">{{ branchError }}</small>
+          </div>
+        </sx-finder>
+      </section>
 
       <div *ngIf="loading && !results.length" class="sx-skel-stack" aria-busy="true"><i class="sx-skel sx-skel-title"></i><i class="sx-skel sx-skel-chart"></i></div>
 
@@ -225,6 +251,11 @@ export class ScanPageComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.sub?.unsubscribe();
+  }
+
+  selectBranch(value: string): void {
+    this.pickedBranch = value;
+    this.branchError = '';
   }
 
   find(query: string): void {

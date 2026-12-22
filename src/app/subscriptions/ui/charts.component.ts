@@ -1,4 +1,4 @@
-import { Component, ElementRef, Input, NgZone, OnChanges, OnDestroy, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, Input, NgZone, OnChanges, OnDestroy, ViewChild } from '@angular/core';
 import { I18nService } from '../core/i18n.service';
 
 export interface ChartSeries {
@@ -243,13 +243,12 @@ export interface CompareRow {
         <span *ngFor="let v of rows[0].values"><i [style.background]="v.color"></i>{{ v.name }}</span>
       </div>
       <p class="sx-chart-empty" *ngIf="!rows.length">{{ 'common.noData' | t }}</p>
-      <div class="sx-compare-row" *ngFor="let row of rows">
+      <div class="sx-compare-row" *ngFor="let row of rows; let r = index" [style.--r]="r">
         <span class="sx-compare-label">{{ row.label }}</span>
         <div class="sx-compare-bars">
-          <div class="sx-bar" *ngFor="let v of row.values" [style.--bar]="v.color">
-            <span class="sx-bar-fill" [style.width.%]="percent(v.name, v.value)">
-              <b>{{ v.text }}</b>
-            </span>
+          <div class="sx-bar" *ngFor="let v of row.values" [style.--bar]="v.color" [class.is-zero]="v.value <= 0" [attr.title]="v.name + ': ' + v.text">
+            <span class="sx-bar-track"><span class="sx-bar-fill" [style.width.%]="percent(v.name, v.value)"></span></span>
+            <b class="sx-num">{{ v.text }}</b>
           </div>
         </div>
       </div>
@@ -263,5 +262,354 @@ export class CompareChartComponent {
     const peak = Math.max(1, ...this.rows.flatMap((row) => row.values.filter((v) => v.name === name).map((v) => v.value)));
     if (value <= 0) return 0;
     return Math.max(6, (value / peak) * 100);
+  }
+}
+
+export interface StatusRingItem {
+  key: string;
+  label: string;
+  value: number;
+  text: string;
+  color: string;
+}
+
+interface RingSegment {
+  key: string;
+  color: string;
+  dash: string;
+  offset: number;
+  share: number;
+}
+
+const RING_R = 46;
+const RING_C = 2 * Math.PI * RING_R;
+
+/** Modern SVG Donut Ring + Stacked Bar + compact 2-column legend for status distribution. */
+@Component({
+  selector: 'sx-status-ring',
+  template: `
+    <div class="sx-ring-wrap">
+      <div class="sx-ring-visual">
+        <svg class="sx-ring-svg" viewBox="0 0 120 120" role="img" [attr.aria-label]="totalLabel">
+          <circle class="sx-ring-track" cx="60" cy="60" [attr.r]="r" fill="none" stroke-width="13" />
+          <circle
+            *ngFor="let seg of segments"
+            class="sx-ring-seg"
+            cx="60"
+            cy="60"
+            [attr.r]="r"
+            fill="none"
+            stroke-width="13"
+            [style.stroke]="seg.color"
+            [attr.stroke-dasharray]="seg.dash"
+            [attr.stroke-dashoffset]="seg.offset"
+          />
+        </svg>
+        <div class="sx-ring-center">
+          <strong class="sx-num">{{ totalText }}</strong>
+          <small *ngIf="totalLabel">{{ totalLabel }}</small>
+        </div>
+      </div>
+
+      <div class="sx-ring-stack" *ngIf="segments.length" aria-hidden="true">
+        <span *ngFor="let seg of segments" [style.width.%]="seg.share" [style.background]="seg.color"></span>
+      </div>
+
+      <ul class="sx-ring-legend">
+        <li *ngFor="let item of items" [class.is-zero]="item.value === 0">
+          <i [style.background]="item.color" aria-hidden="true"></i>
+          <span class="sx-ring-name">{{ item.label }}</span>
+          <b class="sx-num">{{ item.text }}</b>
+        </li>
+      </ul>
+    </div>
+  `,
+})
+export class StatusRingComponent implements OnChanges {
+  @Input() items: StatusRingItem[] = [];
+  @Input() totalLabel = '';
+
+  readonly r = RING_R;
+  segments: RingSegment[] = [];
+  total = 0;
+
+  constructor(private readonly i18n: I18nService) {}
+
+  get totalText(): string {
+    return this.i18n.num(this.total);
+  }
+
+  ngOnChanges(): void {
+    this.total = this.items.reduce((sum, item) => sum + Math.max(0, item.value), 0);
+    if (this.total <= 0) {
+      this.segments = [];
+      return;
+    }
+    const positive = this.items.filter((item) => item.value > 0);
+    const gap = positive.length > 1 ? 3 : 0;
+    let cursor = 0;
+    this.segments = positive.map((item) => {
+      const share = (item.value / this.total) * 100;
+      const rawLen = (item.value / this.total) * RING_C;
+      const len = Math.max(2, rawLen - gap);
+      const seg: RingSegment = {
+        key: item.key,
+        color: item.color,
+        dash: `${len} ${RING_C - len}`,
+        offset: RING_C * 0.25 - cursor,
+        share,
+      };
+      cursor += rawLen;
+      return seg;
+    });
+  }
+}
+
+/* ───────────── Living overview widgets (pure SVG / CSS, no chart library) ───────────── */
+
+function polar(angle: number, radius: number): Point {
+  const rad = (angle * Math.PI) / 180;
+  return { x: 100 + radius * Math.cos(rad), y: 100 + radius * Math.sin(rad) };
+}
+
+const GAUGE_START = 135;
+const GAUGE_SWEEP = 270;
+const GAUGE_TICKS = 40;
+
+/** Ticked radial gauge: a ring of small ticks that light up to the value, over a glowing progress arc. */
+@Component({
+  selector: 'sx-gauge',
+  template: `
+    <div class="sx-gauge" [class.is-armed]="armed">
+      <svg class="sx-gauge-svg" viewBox="0 0 200 200" role="img" [attr.aria-label]="label + ' ' + percentText">
+        <defs>
+          <linearGradient [attr.id]="gid" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" stop-color="#fb7185" />
+            <stop offset="1" stop-color="#e11d74" />
+          </linearGradient>
+        </defs>
+        <g class="sx-gauge-ticks">
+          <line
+            *ngFor="let tick of ticks; let i = index"
+            [attr.x1]="tick.a.x"
+            [attr.y1]="tick.a.y"
+            [attr.x2]="tick.b.x"
+            [attr.y2]="tick.b.y"
+            [class.is-lit]="armed && tick.at < value"
+            [style.transition-delay.ms]="i * 12"
+          />
+        </g>
+        <path class="sx-gauge-track" [attr.d]="arc" pathLength="100" />
+        <path class="sx-gauge-fill" [attr.d]="arc" pathLength="100" [attr.stroke]="'url(#' + gid + ')'" [style.stroke-dashoffset]="armed ? 100 - value : 100" />
+      </svg>
+      <div class="sx-gauge-center">
+        <strong class="sx-num" [sxCountUp]="percentText"></strong>
+        <small *ngIf="caption">{{ caption }}</small>
+      </div>
+    </div>
+  `,
+})
+export class TickedGaugeComponent implements OnChanges, AfterViewInit, OnDestroy {
+  /** 0–100. */
+  @Input() value = 0;
+  @Input() label = '';
+  @Input() caption = '';
+
+  readonly gid = `sx-gauge-${nextChartId++}`;
+  readonly arc: string;
+  readonly ticks: { a: Point; b: Point; at: number }[];
+  armed = false;
+  private timer = 0;
+
+  constructor(private readonly i18n: I18nService) {
+    const start = polar(GAUGE_START, 70);
+    const end = polar(GAUGE_START + GAUGE_SWEEP, 70);
+    this.arc = `M ${start.x} ${start.y} A 70 70 0 1 1 ${end.x} ${end.y}`;
+    this.ticks = Array.from({ length: GAUGE_TICKS }, (_, i) => {
+      const share = i / (GAUGE_TICKS - 1);
+      const angle = GAUGE_START + share * GAUGE_SWEEP;
+      return { a: polar(angle, 84), b: polar(angle, 95), at: share * 100 };
+    });
+  }
+
+  get percentText(): string {
+    return `${this.i18n.num(Math.round(this.value))}%`;
+  }
+
+  ngOnChanges(): void {
+    this.value = Math.max(0, Math.min(100, Number.isFinite(this.value) ? this.value : 0));
+  }
+
+  ngAfterViewInit(): void {
+    this.timer = window.setTimeout(() => (this.armed = true), 60);
+  }
+
+  ngOnDestroy(): void {
+    window.clearTimeout(this.timer);
+  }
+}
+
+export interface CapsuleBar {
+  label: string;
+  value: number;
+  text: string;
+}
+
+/** Thin capsule columns over faint tracks; hovering a column lifts it and shows the exact figure in a floating pill. */
+@Component({
+  selector: 'sx-capsules',
+  template: `
+    <div class="sx-caps" [class.is-armed]="armed" role="list">
+      <div
+        *ngFor="let bar of bars; let i = index"
+        class="sx-caps-col"
+        role="listitem"
+        tabindex="0"
+        [class.is-peak]="i === peak"
+        [style.--h]="armed ? share(bar) : 0"
+        [style.--d]="i * 30 + 'ms'"
+        [attr.aria-label]="bar.label + ': ' + bar.text"
+      >
+        <span class="sx-caps-tip">{{ bar.text }}</span>
+        <span class="sx-caps-track"><i class="sx-caps-fill"></i></span>
+        <small>{{ bar.label }}</small>
+      </div>
+    </div>
+  `,
+})
+export class CapsuleBarsComponent implements OnChanges, AfterViewInit, OnDestroy {
+  @Input() bars: CapsuleBar[] = [];
+
+  peak = -1;
+  armed = false;
+  private max = 0;
+  private timer = 0;
+
+  ngOnChanges(): void {
+    this.max = this.bars.reduce((top, bar) => Math.max(top, bar.value), 0);
+    this.peak = this.max > 0 ? this.bars.findIndex((bar) => bar.value === this.max) : -1;
+  }
+
+  ngAfterViewInit(): void {
+    this.timer = window.setTimeout(() => (this.armed = true), 60);
+  }
+
+  ngOnDestroy(): void {
+    window.clearTimeout(this.timer);
+  }
+
+  share(bar: CapsuleBar): number {
+    if (this.max <= 0) return 0.04;
+    return Math.max(0.06, bar.value / this.max);
+  }
+}
+
+/** Glowing area sparkline that draws itself in. Mirrored in RTL so time reads in the page direction. */
+@Component({
+  selector: 'sx-sparkline',
+  template: `
+    <svg class="sx-spark" viewBox="0 0 300 72" preserveAspectRatio="none" aria-hidden="true" *ngIf="line">
+      <defs>
+        <linearGradient [attr.id]="gid" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" [attr.stop-color]="color" stop-opacity="0.34" />
+          <stop offset="1" [attr.stop-color]="color" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <path class="sx-spark-area" [attr.d]="area" [attr.fill]="'url(#' + gid + ')'" />
+      <path class="sx-spark-line" [attr.d]="line" [attr.stroke]="color" pathLength="1" />
+    </svg>
+  `,
+})
+export class SparklineComponent implements OnChanges {
+  @Input() values: number[] = [];
+  @Input() color = '#e11d74';
+
+  readonly gid = `sx-spark-${nextChartId++}`;
+  line = '';
+  area = '';
+
+  ngOnChanges(): void {
+    const values = this.values.filter((value) => Number.isFinite(value));
+    if (values.length < 2) {
+      this.line = this.area = '';
+      return;
+    }
+    const max = Math.max(...values);
+    const min = Math.min(...values);
+    const span = max - min || 1;
+    const points: Point[] = values.map((value, i) => ({
+      x: (i / (values.length - 1)) * 300,
+      y: 64 - ((value - min) / span) * 52,
+    }));
+    let d = `M ${points[0].x} ${points[0].y}`;
+    for (let i = 0; i < points.length - 1; i++) {
+      const p0 = points[i - 1] ?? points[i];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[i + 2] ?? p2;
+      const c1 = { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 };
+      const c2 = { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 };
+      d += ` C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p2.x} ${p2.y}`;
+    }
+    this.line = d;
+    this.area = `${d} L 300 72 L 0 72 Z`;
+  }
+}
+
+export interface RatioItem {
+  key: string;
+  label: string;
+  value: number;
+  /** Visual treatment of the capsule: solid ink, brand, striped or soft outline. */
+  tone: 'ink' | 'brand' | 'stripe' | 'soft';
+}
+
+/** Connected horizontal capsules sized by share, each with its label above and percentage inside. */
+@Component({
+  selector: 'sx-ratio-strip',
+  template: `
+    <div class="sx-ratio" *ngIf="parts.length" [class.is-armed]="armed" role="list">
+      <div
+        *ngFor="let part of parts; let i = index"
+        class="sx-ratio-part"
+        role="listitem"
+        [ngClass]="'is-' + part.tone"
+        [style.flex-grow]="part.share"
+        [style.--d]="i * 70 + 'ms'"
+        [attr.aria-label]="part.label + ' ' + part.pct + '%'"
+      >
+        <small>{{ part.label }}</small>
+        <span class="sx-ratio-cap"><b class="sx-num">{{ part.pct }}%</b></span>
+      </div>
+    </div>
+  `,
+})
+export class RatioStripComponent implements OnChanges, AfterViewInit, OnDestroy {
+  @Input() items: RatioItem[] = [];
+
+  parts: (RatioItem & { share: number; pct: string })[] = [];
+  armed = false;
+  private timer = 0;
+
+  constructor(private readonly i18n: I18nService) {}
+
+  ngOnChanges(): void {
+    const total = this.items.reduce((sum, item) => sum + Math.max(0, item.value), 0);
+    this.parts = total > 0
+      ? this.items
+          .filter((item) => item.value > 0)
+          .map((item) => {
+            const share = (item.value / total) * 100;
+            return { ...item, share, pct: this.i18n.num(Math.round(share)) };
+          })
+      : [];
+  }
+
+  ngAfterViewInit(): void {
+    this.timer = window.setTimeout(() => (this.armed = true), 40);
+  }
+
+  ngOnDestroy(): void {
+    window.clearTimeout(this.timer);
   }
 }

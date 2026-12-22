@@ -64,39 +64,35 @@ const MAX_PER_BATCH = 200;
         </div>
       </div>
 
-      <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <span *ngSwitchCase="'code'" dir="ltr">{{ row.code }}</span>
-            <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
-            <span *ngSwitchCase="'quantity'">{{ row.quantity | snum }}</span>
-            <span *ngSwitchCase="'eligible'">{{ row.eligibleForPrint | snum }}</span>
-            <span *ngSwitchCase="'created'">{{ row.createdAt | sdatetime }}</span>
-            <span *ngSwitchCase="'exports'">{{ row.exports | snum }}</span>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <button type="button" class="btn btn-ghost" (click)="open(row)">{{ 'batches.details' | t }}</button>
-          <button type="button" class="btn btn-ghost" (click)="exportBatch(row)"><sx-icon name="download"></sx-icon>{{ ((row.exports ?? 0) > 0 ? 'batches.reexport' : 'batches.export') | t }}</button>
-        </ng-template>
+      <sx-table class="is-gallery is-bcards" [list]="list" [cols]="cols">
         <ng-template #card let-row>
-          <article class="sx-rec">
-            <div class="sx-rec-top">
-              <span class="sx-rec-mark"><sx-icon name="batch"></sx-icon></span>
-              <div class="sx-rec-title"><b dir="ltr" class="sx-num">{{ row.code }}</b><small>{{ row.plan | loc }} · {{ row.merchant | loc }}</small></div>
-              <span class="sx-chip sx-rec-end" *ngIf="(row.exports ?? 0) > 0" [attr.title]="'batches.exports' | t"><sx-icon name="download"></sx-icon>{{ row.exports | snum }}</span>
+          <article class="sx-rec sx-bcard is-click" [class.is-forto]="isForto(row)" tabindex="0" (click)="open(row)" (keydown.enter)="open(row)">
+            <div class="sx-bstack" aria-hidden="false">
+              <i class="sx-bstack-layer is-3"></i>
+              <i class="sx-bstack-layer is-2"></i>
+              <div class="sx-bstack-face">
+                <img *ngIf="!isForto(row)" class="sx-bstack-ghost" src="assets/brand/loya-mark.png" alt="" aria-hidden="true" />
+                <div class="sx-bstack-top">
+                  <code dir="ltr">{{ row.code }}</code>
+                  <span class="sx-bstack-qty"><b class="sx-num">{{ row.quantity | snum }}</b><small>{{ 'batches.quantity' | t }}</small></span>
+                </div>
+                <b class="sx-bstack-plan">{{ row.plan | loc }}</b>
+                <small class="sx-bstack-merchant">{{ row.merchant | loc }}</small>
+              </div>
             </div>
-            <div class="sx-rec-big"><strong>{{ row.quantity | snum }}</strong><span>{{ 'batches.quantity' | t }}</span></div>
             <div class="sx-rec-meter">
               <span class="sx-meter"><i [style.width.%]="row.quantity && row.eligibleForPrint != null ? (row.eligibleForPrint / row.quantity) * 100 : 0"></i></span>
               <div><span>{{ 'batches.eligible' | t }}</span><b dir="ltr">{{ row.eligibleForPrint | snum }} / {{ row.quantity | snum }}</b></div>
             </div>
             <footer class="sx-rec-foot is-stack">
-              <span class="sx-rec-meta"><b>{{ row.createdAt | sdatetime }}</b><small>{{ row.createdBy }}</small></span>
-              <button type="button" class="btn btn-ghost" (click)="open(row)">{{ 'batches.details' | t }}</button>
-              <button type="button" class="btn btn-ghost" (click)="exportBatch(row)">
-                <sx-icon name="download"></sx-icon>{{ ((row.exports ?? 0) > 0 ? 'batches.reexport' : 'batches.export') | t }}
-              </button>
+              <span class="sx-rec-meta">
+                <b>{{ row.createdAt | sdatetime }}</b>
+                <small>{{ row.createdBy }}<ng-container *ngIf="(row.exports ?? 0) > 0"> · {{ 'batches.exports' | t }}: {{ row.exports | snum }}</ng-container></small>
+              </span>
+              <div class="sx-row-actions" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
+                <button type="button" class="btn btn-ghost" (click)="open(row)"><sx-icon name="eye"></sx-icon>{{ 'batches.details' | t }}</button>
+                <button type="button" class="btn btn-ghost" (click)="exportBatch(row)"><sx-icon name="download"></sx-icon>{{ ((row.exports ?? 0) > 0 ? 'batches.reexport' : 'batches.export') | t }}</button>
+              </div>
             </footer>
           </article>
         </ng-template>
@@ -212,6 +208,11 @@ export class BatchesPageComponent implements OnInit {
         this.cardsError = asApiError(error);
       },
     });
+  }
+
+  /** Forto batches are drawn in the Forto Pass colours, everything else in Loya pink. */
+  isForto(batch: CardBatch): boolean {
+    return /forto|فورتو/i.test((batch.merchant?.ar ?? '') + ' ' + (batch.merchant?.en ?? ''));
   }
 
   closeDetail(): void {

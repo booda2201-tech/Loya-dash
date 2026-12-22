@@ -9,14 +9,23 @@ import { periodContentCard } from './content.components';
 @Component({
   selector: 'sx-image-preview',
   template: `
-    <div class="sx-image-preview">
+    <span class="sx-thumb" *ngIf="thumb; else full">
       <img *ngIf="src && !failed" [src]="src" alt="" loading="lazy" decoding="async" (error)="failed = true" />
-      <span class="sx-image-empty" *ngIf="!src || failed">{{ 'marketing.noImage' | t }}</span>
-    </div>
+      <sx-icon *ngIf="!src || failed" [name]="icon"></sx-icon>
+    </span>
+    <ng-template #full>
+      <div class="sx-image-preview">
+        <img *ngIf="src && !failed" [src]="src" alt="" loading="lazy" decoding="async" (error)="failed = true" />
+        <span class="sx-image-empty" *ngIf="!src || failed">{{ 'marketing.noImage' | t }}</span>
+      </div>
+    </ng-template>
   `,
 })
 export class ImagePreviewComponent implements OnChanges {
   @Input() url: string | null | undefined = '';
+  /** 36px rounded thumbnail for table rows; an icon stands in when there is no image. */
+  @Input() thumb = false;
+  @Input() icon = 'tag';
   failed = false;
 
   get src(): string | null {

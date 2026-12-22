@@ -315,6 +315,8 @@ export interface InventoryCard {
   assignment: 'digital' | 'physical' | 'unassigned' | null;
   assigned: boolean | null;
   createdAt: string;
+  /** Only when the catalog row carries the holder's name. */
+  customerName?: string | null;
 }
 
 export type OfferVersionStatus = 'current' | 'previous' | 'published' | 'draft';

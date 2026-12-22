@@ -6,37 +6,45 @@
 @import "@fontsource/inter/500.css";
 @import "@fontsource/inter/600.css";
 @import "@fontsource/inter/700.css";
+@import "@fontsource/tajawal/400.css";
+@import "@fontsource/tajawal/500.css";
+@import "@fontsource/tajawal/700.css";
+@import "@fontsource/tajawal/800.css";
 
 :root {
-  --primary: #ec1968;
-  --primary-hover: #c91055;
-  --primary-soft: #fdf0f5;
-  --grad: var(--primary);
-  --glow: none;
+  --primary: #e11d74;
+  --primary-hover: #be123c;
+  --primary-soft: rgba(225, 29, 116, 0.09);
+  --grad: linear-gradient(135deg, #e11d74 0%, #be123c 100%);
+  --glow: 0 8px 20px -6px rgba(225, 29, 116, 0.45);
   --glow-spot: transparent;
   --glow-spot-2: transparent;
   --aur-a: transparent;
   --aur-b: transparent;
   --aur-c: transparent;
-  --hi: transparent;
-  --ink: #182230;
-  --muted: #667085;
-  --faint: #98a2b3;
-  --line: #e4e7ec;
-  --paper: #f7f8fa;
+  --hi: rgba(255, 255, 255, 0.65);
+  --ink: #0f172a;
+  --muted: #64748b;
+  --faint: #94a3b8;
+  --line: rgba(15, 23, 42, 0.055);
+  --line-strong: rgba(15, 23, 42, 0.11);
+  --paper: #faf9f7;
   --surface: #ffffff;
+  --surface-2: #f8fafc;
   --beige: var(--primary-soft);
   --olive: var(--primary);
   --olive-hover: var(--primary-hover);
   --accent: var(--primary);
-  --success: #067647;
-  --success-soft: #ecfdf3;
-  --warn: #b54708;
-  --warn-soft: #fffaeb;
-  --danger: #b42318;
-  --danger-soft: #fef3f2;
-  --info: #175cd3;
-  --info-soft: #eff8ff;
+  --success: #059669;
+  --success-soft: rgba(16, 185, 129, 0.11);
+  --warn: #d97706;
+  --warn-soft: rgba(245, 158, 11, 0.12);
+  --danger: #e11d48;
+  --danger-soft: rgba(244, 63, 94, 0.11);
+  --info: #2563eb;
+  --info-soft: rgba(59, 130, 246, 0.11);
+  --violet: #6366f1;
+  --violet-soft: rgba(99, 102, 241, 0.11);
   --background: var(--paper);
   --foreground: var(--ink);
   --card: var(--surface);
@@ -49,15 +57,16 @@
   --sidebar: #ffffff;
   --sidebar-foreground: var(--ink);
   --ring: var(--primary);
-  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --shadow-lg: 0 8px 24px rgba(16, 24, 40, 0.08);
-  --sidebar-width: 16rem;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+  --shadow-hover: 0 4px 12px -2px rgba(15, 23, 42, 0.06), 0 16px 32px -12px rgba(15, 23, 42, 0.12);
+  --shadow-lg: 0 14px 36px -10px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --sidebar-width: 15.75rem;
   --sidebar-width-collapsed: 4.5rem;
-  --header-height: 4rem;
-  --radius: 0.75rem;
-  --radius-btn: 0.5rem;
-  --card-pad: 1rem;
-  --stage-max: none;
+  --header-height: 3.75rem;
+  --radius: 1.125rem;
+  --radius-btn: 999px;
+  --card-pad: 1.15rem;
+  --stage-max: 86.25rem;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -65,8 +74,9 @@
   --space-5: 1.25rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
-  --font-ar: "IBM Plex Sans Arabic", "Segoe UI", tahoma, sans-serif;
-  --font-en: "Inter", "Segoe UI", sans-serif;
+  --font-ar: "Inter", "IBM Plex Sans Arabic", "Segoe UI", tahoma, sans-serif;
+  --font-en: "Inter", "IBM Plex Sans Arabic", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --font-display: var(--font-ar);
   --font-body: var(--font-ar);
   color-scheme: light;
@@ -78,30 +88,36 @@ html[dir='ltr'] {
 }
 
 .dark {
-  --primary: #ec1968;
-  --primary-hover: #c91055;
-  --primary-soft: rgba(236, 25, 104, 0.16);
-  --grad: var(--primary);
-  --glow: none;
-  --ink: #f2f4f7;
-  --muted: #98a2b3;
-  --faint: #667085;
-  --line: #2a313b;
-  --paper: #101418;
-  --surface: #171c22;
-  --sidebar: #14181e;
-  --sidebar-foreground: #f2f4f7;
-  --success: #75e0a7;
-  --success-soft: rgba(18, 183, 106, 0.16);
-  --warn: #fec84b;
-  --warn-soft: rgba(247, 144, 9, 0.16);
-  --danger: #fda29b;
-  --danger-soft: rgba(240, 68, 56, 0.16);
-  --info: #84caff;
-  --info-soft: rgba(46, 144, 250, 0.16);
+  --primary: #f43f82;
+  --primary-hover: #e11d74;
+  --primary-soft: rgba(244, 63, 130, 0.16);
+  --grad: linear-gradient(135deg, #e11d74 0%, #be123c 100%);
+  --glow: 0 10px 26px -8px rgba(225, 29, 116, 0.5);
+  --hi: rgba(255, 255, 255, 0.05);
+  --ink: #f8fafc;
+  --muted: #94a3b8;
+  --faint: #64748b;
+  --line: rgba(255, 255, 255, 0.065);
+  --line-strong: rgba(255, 255, 255, 0.13);
+  --paper: #0b0b0e;
+  --surface: #16161c;
+  --surface-2: #1c1c23;
+  --sidebar: #111116;
+  --sidebar-foreground: #f8fafc;
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.15);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.15);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.15);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.15);
+  --violet: #818cf8;
+  --violet-soft: rgba(129, 140, 248, 0.16);
   --gold-foreground: #fff;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px -14px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-hover: 0 6px 18px -4px rgba(0, 0, 0, 0.55), 0 18px 36px -14px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-lg: 0 20px 44px -10px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.06);
   color-scheme: dark;
 }
 
@@ -205,7 +221,7 @@ a {
   padding: 0 0.9rem;
   border: 1px solid transparent;
   border-radius: var(--radius-btn);
-  background: var(--primary);
+  background: var(--grad);
   color: #fff;
   font-size: 0.875rem;
   font-weight: 600;
@@ -214,7 +230,8 @@ a {
 }
 
 .btn:hover {
-  background: var(--primary-hover);
+  background: var(--grad);
+  filter: brightness(1.07);
 }
 
 .btn:disabled {
@@ -841,6 +858,9 @@ a {
 @import "app/subscriptions/styles/mobile-home";
 @import "app/subscriptions/styles/customer";
 @import "app/subscriptions/styles/foundation";
+@import "app/subscriptions/styles/refresh";
+@import "app/subscriptions/styles/motion";
+@import "app/subscriptions/styles/luxe";
 
 // ───────────────────────── Native feel on phones (< 768px) ─────────────────────────
 // Controls behave like app controls: not selectable, no grey tap flash, at least 44px to hit, and a soft press.

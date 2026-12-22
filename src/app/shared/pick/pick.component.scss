@@ -11,18 +11,24 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.7rem;
+  gap: 0.65rem;
   width: 100%;
   height: 2.5rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 0.7rem;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-weight: 700;
+  font-size: 0.85rem;
+  font-weight: 500;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
   text-align: start;
   cursor: pointer;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--ink) 22%, transparent);
+  }
 }
 
 .face span {
@@ -68,10 +74,10 @@
   margin: 0;
   padding: 0.35rem;
   list-style: none;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 0.85rem;
   // Fully opaque: whatever sits behind the list must never show through the options.
-  background: var(--paper);
+  background: var(--surface);
   box-shadow: var(--shadow-lg), 0 0 0 1px var(--line);
   max-height: 21rem;
   overflow-y: auto;
@@ -85,15 +91,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.7rem;
-  min-height: 2.7rem;
-  padding: 0.45rem 0.75rem;
-  border-radius: 0.8rem;
+  min-height: 2.35rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 0.55rem;
   cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
 .menu li.hot,
 .menu li:hover {
-  background: var(--primary-soft);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
 .menu li.on {
@@ -103,8 +110,8 @@
 
 .menu b {
   display: block;
-  font-size: 0.92rem;
-  font-weight: 800;
+  font-size: 0.875rem;
+  font-weight: 600;
   line-height: 1.3;
 }
 

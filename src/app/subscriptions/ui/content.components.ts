@@ -64,8 +64,8 @@ export interface ContentCardModel {
           <span>{{ branchesLabel }}</span>
         </div>
         <p class="sx-offer-reject" *ngIf="item.canUse === false && item.rejection">{{ item.rejection }}</p>
-        <button type="button" class="sx-offer-more" (click)="open = !open">{{ (open ? 'content.hideDetails' : 'content.details') | t }}</button>
-        <div class="sx-offer-details" *ngIf="open">
+        <button type="button" class="sx-offer-more" *ngIf="hasDetails" (click)="open = !open">{{ (open ? 'content.hideDetails' : 'content.details') | t }}</button>
+        <div class="sx-offer-details" *ngIf="open && hasDetails">
           <p *ngIf="description">{{ description }}</p>
           <p *ngIf="terms">{{ terms }}</p>
           <p *ngIf="item.availableFrom || item.availableUntil">{{ item.availableFrom || '—' }} – {{ item.availableUntil || '—' }}</p>
@@ -131,6 +131,18 @@ export class ContentCardComponent {
     return this.item.description?.ar || this.item.description?.en ? this.i18n.loc(this.item.description) : '';
   }
 
+  get hasDetails(): boolean {
+    return !!(
+      this.description ||
+      this.terms ||
+      this.item.availableFrom ||
+      this.item.availableUntil ||
+      this.item.used != null ||
+      (this.item.sharedUsageRules || []).length ||
+      (this.item.sharedUsage || []).length
+    );
+  }
+
   get terms(): string {
     return this.item.terms && (this.item.terms.ar || this.item.terms.en) ? this.i18n.loc(this.item.terms) : '';
   }
@@ -165,7 +177,7 @@ export class ContentCardComponent {
           <button type="button" [class.is-on]="kind === 'guaranteed'" (click)="kind = 'guaranteed'">{{ 'customer.guaranteed' | t }}</button>
           <button type="button" [class.is-on]="kind === 'offer'" (click)="kind = 'offer'">{{ 'scan.offers' | t }}</button>
         </div>
-        <div class="sx-content-nav" *ngIf="categories.length">
+        <div class="sx-content-nav" *ngIf="categories.length > 1">
           <button type="button" [class.is-on]="!category" (click)="category = ''">{{ 'content.allCategories' | t }}</button>
           <button type="button" *ngFor="let name of categories" [class.is-on]="category === name" (click)="category = name">{{ name }}</button>
         </div>

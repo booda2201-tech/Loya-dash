@@ -309,3 +309,432 @@
     letter-spacing: 0.02em;
   }
 }
+
+// ───────────── gallery lists (cashiers, branches): ribbon cards on the bare page ─────────────
+sx-table.is-gallery {
+  display: block;
+
+  .sx-table-card.is-cards {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .sx-cards {
+    padding: 0.25rem 0 1rem;
+    grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+  }
+
+  .sx-pager {
+    padding-inline: 0.25rem;
+  }
+}
+
+.sx-rec.is-ribbon {
+  --ribbon-a: #e11d74;
+  --ribbon-b: #f97316;
+  position: relative;
+  padding-top: 1.35rem;
+  background: var(--surface);
+  box-shadow: var(--bento-shadow, 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.1));
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 1px auto 1px;
+    height: 4px;
+    border-radius: 1.2rem 1.2rem 0 0;
+    background: linear-gradient(90deg, var(--ribbon-a), var(--ribbon-b));
+    pointer-events: none;
+  }
+
+  &.is-quiet::before {
+    background: var(--line);
+  }
+
+  .sx-rec-mark.is-solid {
+    background: linear-gradient(135deg, var(--ribbon-a), var(--ribbon-b));
+    color: #fff;
+    box-shadow: 0 8px 16px -8px var(--ribbon-a);
+
+    sx-icon {
+      display: grid;
+      width: 1.3rem;
+      height: 1.3rem;
+    }
+  }
+
+  &.is-quiet .sx-rec-mark.is-solid {
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  .sx-rec-facts > div {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+
+  .sx-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+}
+
+// Rotate the brand ribbon so neighbouring cards do not look identical.
+.sx-cards > .sx-rec.is-ribbon {
+  &:nth-child(5n + 2) { --ribbon-a: #6366f1; --ribbon-b: #3b82f6; }
+  &:nth-child(5n + 3) { --ribbon-a: #10b981; --ribbon-b: #14b8a6; }
+  &:nth-child(5n + 4) { --ribbon-a: #f59e0b; --ribbon-b: #fb923c; }
+  &:nth-child(5n + 5) { --ribbon-a: #0ea5e9; --ribbon-b: #6366f1; }
+}
+
+// ───────────── layout switch (Bold / Cards / Rows / Tiles) ─────────────
+.sx-viewsw {
+  display: inline-flex;
+  flex: none;
+  gap: 0.2rem;
+  padding: 0.22rem;
+  border-radius: 0.95rem;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 2.2rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 0.72rem;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+
+    &:hover {
+      color: var(--ink);
+    }
+
+    &.on {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 4px 10px -4px rgba(15, 23, 42, 0.14);
+    }
+  }
+}
+
+.sx-viewsw-ico {
+  display: grid;
+  gap: 2px;
+  width: 0.95rem;
+  height: 0.95rem;
+
+  i {
+    border-radius: 2px;
+    background: currentColor;
+    opacity: 0.85;
+  }
+
+  &[data-ico='cards'] {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+
+  &[data-ico='bold'] {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 0.9fr 1.1fr;
+
+    i:nth-child(1),
+    i:nth-child(2) {
+      opacity: 1;
+    }
+  }
+
+  &[data-ico='rows'] {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(3, 1fr);
+
+    i:nth-child(4) {
+      display: none;
+    }
+  }
+
+  &[data-ico='tiles'] {
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 1.5px;
+
+    i:nth-child(n + 4) {
+      display: none;
+    }
+  }
+}
+
+@media (max-width: 640px) {
+  .sx-viewsw button span:last-child {
+    display: none;
+  }
+}
+
+// ── Bold: a colour band carries the identity ──
+sx-table.is-gallery[data-view='bold'] .sx-rec.is-ribbon:not(.is-quiet) {
+  &::before {
+    inset: 0 1px auto 1px;
+    height: 5rem;
+    background:
+      radial-gradient(120% 140% at 100% 0%, rgba(255, 255, 255, 0.28), transparent 55%),
+      linear-gradient(120deg, var(--ribbon-a), var(--ribbon-b));
+  }
+
+  .sx-rec-top {
+    position: relative;
+    z-index: 1;
+  }
+
+  .sx-rec-title b {
+    color: #fff;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
+  }
+
+  .sx-rec-title small {
+    color: rgba(255, 255, 255, 0.86);
+  }
+
+  .sx-rec-mark.is-solid {
+    background: #fff;
+    color: var(--ribbon-a);
+    box-shadow: 0 10px 20px -10px rgba(0, 0, 0, 0.45);
+  }
+
+  .sx-rec-end {
+    padding: 0.12rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.94);
+  }
+
+  .sx-rec-facts {
+    margin-top: 0.7rem;
+  }
+}
+
+// ── Rows: one slim line per record ──
+@media (min-width: 861px) {
+  sx-table.is-gallery[data-view='rows'] {
+    .sx-cards {
+      grid-template-columns: 1fr;
+      gap: 0.6rem;
+    }
+
+    .sx-rec.is-ribbon {
+      flex-direction: row;
+      align-items: center;
+      gap: 1.5rem;
+      padding: 0.8rem 1.25rem;
+
+      &::before {
+        inset: 0.75rem auto 0.75rem 0;
+        inset-inline-start: 0;
+        inset-inline-end: auto;
+        width: 4px;
+        height: auto;
+        border-radius: 999px;
+      }
+
+      .sx-rec-top {
+        flex: 0 0 24rem;
+        max-width: 34%;
+      }
+
+      .sx-rec-facts {
+        display: flex;
+        flex: 1;
+        flex-wrap: wrap;
+        gap: 0.35rem 1.8rem;
+
+        > div {
+          min-width: 7rem;
+          padding: 0;
+          background: none;
+
+          &.is-wide {
+            flex: 1 1 14rem;
+          }
+        }
+      }
+
+      .sx-rec-foot {
+        flex: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+
+        > span:first-child {
+          display: none;
+        }
+      }
+    }
+  }
+}
+
+// ── Tiles: compact grid, identity only ──
+sx-table.is-gallery[data-view='tiles'] {
+  .sx-cards {
+    grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+    gap: 0.85rem;
+  }
+
+  .sx-rec.is-ribbon {
+    align-items: center;
+    gap: 0.6rem;
+    padding: 1.4rem 0.9rem 0.8rem;
+    text-align: center;
+
+    .sx-rec-top {
+      flex-direction: column;
+      width: 100%;
+      gap: 0.55rem;
+    }
+
+    .sx-rec-end {
+      margin: 0;
+    }
+
+    .sx-rec-facts {
+      display: none;
+    }
+
+    .sx-rec-foot {
+      justify-content: center;
+      width: 100%;
+      padding-top: 0.55rem;
+
+      > span:first-child {
+        display: none;
+      }
+    }
+  }
+}
+
+// ── Merchants (store cards) variants ──
+.sx-store-grid[data-view='bold'] .sx-store {
+  padding-top: 1.45rem;
+
+  .sx-store-ribbon {
+    height: 5.1rem;
+    background:
+      radial-gradient(120% 140% at 100% 0%, rgba(255, 255, 255, 0.28), transparent 55%),
+      var(--brand-accent, var(--grad));
+  }
+
+  .sx-store-id {
+    position: relative;
+    z-index: 1;
+  }
+
+  .sx-store-title h2 a {
+    color: #fff;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
+  }
+
+  .sx-store-mark {
+    background: #fff;
+    color: #e11d74;
+    box-shadow: 0 10px 20px -10px rgba(0, 0, 0, 0.45);
+  }
+
+  .sx-store-tag {
+    background: rgba(255, 255, 255, 0.24);
+    color: #fff;
+  }
+
+  sx-badge {
+    padding: 0.1rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.94);
+  }
+
+  .sx-store-desc {
+    margin-top: 0.7rem;
+  }
+
+  .sx-store-facts {
+    margin-top: 0.5rem;
+  }
+}
+
+@media (min-width: 1000px) {
+  .sx-store-grid[data-view='rows'] {
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+
+    .sx-store {
+      flex-direction: row;
+      align-items: center;
+      gap: 1.5rem;
+      padding: 0.9rem 1.3rem;
+    }
+
+    .sx-store-ribbon {
+      inset: 0.75rem auto 0.75rem 0;
+      inset-inline-start: 0;
+      inset-inline-end: auto;
+      width: 4px;
+      height: auto;
+      border-radius: 999px;
+    }
+
+    .sx-store-id {
+      flex: 0 0 22rem;
+    }
+
+    .sx-store-desc,
+    .sx-store-chips {
+      display: none;
+    }
+
+    .sx-store-facts {
+      flex: 1;
+    }
+
+    .sx-store-foot {
+      flex: 0 0 15rem;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+  }
+}
+
+.sx-store-grid[data-view='tiles'] {
+  grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr));
+  gap: 0.85rem;
+
+  .sx-store {
+    align-items: center;
+    gap: 0.7rem;
+    padding: 1.4rem 1rem 0.9rem;
+    text-align: center;
+  }
+
+  .sx-store-id {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .sx-store-badges {
+    justify-content: center;
+  }
+
+  .sx-store-desc,
+  .sx-store-facts,
+  .sx-store-chips {
+    display: none;
+  }
+
+  .sx-store-foot {
+    width: 100%;
+  }
+}

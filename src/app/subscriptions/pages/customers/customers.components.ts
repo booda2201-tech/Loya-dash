@@ -30,35 +30,25 @@ import { TableCol } from '../../ui/table.component';
         <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'customers.readOnly' | t }}</span></div>
 
         <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="open($event)">
-          <ng-template #cell let-row let-col="col">
-            <ng-container [ngSwitch]="col.key">
-              <strong *ngSwitchCase="'name'">{{ row.name }}</strong>
-              <span *ngSwitchCase="'phone'" dir="ltr" class="sx-num">{{ row.phone || '—' }}</span>
-              <span *ngSwitchCase="'merchants'" class="sx-tags"><span class="sx-tag" *ngFor="let m of row.merchants">{{ m | loc }}</span></span>
-              <span *ngSwitchCase="'subs'" class="sx-num">{{ row.subscriptionsCount | snum }}</span>
-              <span *ngSwitchCase="'cards'" class="sx-num">{{ row.cardsCount | snum }}</span>
-              <span *ngSwitchCase="'created'">{{ row.createdAt | sdate }}</span>
-            </ng-container>
-          </ng-template>
-          <ng-template #actions let-row>
-            <button type="button" class="btn btn-icon" [attr.aria-label]="'common.view' | t" (click)="open(row)"><sx-icon name="eye"></sx-icon></button>
-          </ng-template>
           <ng-template #card let-row>
-            <article class="sx-rec is-click" tabindex="0" (click)="open(row)" (keydown.enter)="open(row)">
-              <div class="sx-rec-top">
-                <i class="sx-rec-mark" aria-hidden="true">{{ row.name.charAt(0) }}</i>
-                <div class="sx-rec-title"><b>{{ row.name }}</b><small dir="ltr" class="sx-num">{{ row.phone }}</small></div>
-              </div>
-              <dl class="sx-rec-facts">
-                <div><dt>{{ 'customers.subscriptions' | t }}</dt><dd class="sx-num">{{ row.subscriptionsCount | snum }}</dd></div>
-                <div><dt>{{ 'customers.cards' | t }}</dt><dd class="sx-num">{{ row.cardsCount | snum }}</dd></div>
-                <div class="is-wide"><dt>{{ 'common.merchant' | t }}</dt><dd><span class="sx-tags"><span class="sx-tag" *ngFor="let m of row.merchants">{{ m | loc }}</span></span></dd></div>
-              </dl>
-              <footer class="sx-rec-foot">
-                <span>{{ 'common.created' | t }}: {{ row.createdAt | sdate }}</span>
-                <div class="sx-row-actions" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
-                  <button type="button" class="btn btn-icon" [attr.title]="'common.view' | t" [attr.aria-label]="'common.view' | t" (click)="open(row)"><sx-icon name="eye"></sx-icon></button>
+            <article class="sx-cust is-click" [style.--hue]="hueOf(row)" tabindex="0" (click)="open(row)" (keydown.enter)="open(row)">
+              <header class="sx-cust-head">
+                <span class="sx-cust-ava" aria-hidden="true"><i>{{ initialsOf(row.name) }}</i></span>
+                <div class="sx-cust-id">
+                  <b>{{ row.name }}</b>
+                  <span dir="ltr" class="sx-num"><sx-icon name="phone"></sx-icon>{{ row.phone || '—' }}</span>
                 </div>
+              </header>
+              <div class="sx-cust-stats">
+                <div><b class="sx-num">{{ row.subscriptionsCount | snum }}</b><small>{{ 'customers.subscriptions' | t }}</small></div>
+                <div><b class="sx-num">{{ row.cardsCount | snum }}</b><small>{{ 'customers.cards' | t }}</small></div>
+              </div>
+              <div class="sx-cust-shops" *ngIf="row.merchants.length">
+                <span *ngFor="let m of row.merchants"><i></i>{{ m | loc }}</span>
+              </div>
+              <footer class="sx-cust-foot">
+                <span><sx-icon name="calendar"></sx-icon>{{ row.createdAt | sdate }}</span>
+                <button type="button" class="btn btn-ghost sx-view-btn" (click)="open(row); $event.stopPropagation()"><sx-icon name="eye"></sx-icon>{{ 'common.view' | t }}</button>
               </footer>
             </article>
           </ng-template>
@@ -121,6 +111,22 @@ export class CustomersPageComponent implements OnInit {
     this.list = new PagedList((query) => this.api.customers(query), destroyRef, scope, { merchant: true });
   }
 
+  private static readonly HUES = [330, 262, 199, 160, 38, 12, 222, 295];
+
+  /** Stable colour per customer, same palette as the table avatars. */
+  hueOf(customer: Customer): number {
+    const key = customer.id || customer.name || '';
+    let hash = 0;
+    for (let i = 0; i < key.length; i++) {
+      hash = (hash * 31 + key.charCodeAt(i)) | 0;
+    }
+    return CustomersPageComponent.HUES[Math.abs(hash) % CustomersPageComponent.HUES.length];
+  }
+
+  initialsOf(name: string): string {
+    const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+    return (parts.length > 1 ? parts[0].charAt(0) + parts[1].charAt(0) : (parts[0] ?? '').slice(0, 2)).toUpperCase();
+  }
   ngOnInit(): void {
     const t = (key: string) => this.i18n.t(key);
     this.cols = [
@@ -224,21 +230,29 @@ type CustomerTab = 'overview' | 'subscriptions' | 'cards' | 'payments' | 'redemp
       <div *ngIf="!loader.data && !loader.error" class="sx-skel-stack"><i class="sx-skel sx-skel-title"></i><i class="sx-skel sx-skel-chart"></i></div>
 
       <ng-container *ngIf="loader.data as c">
-        <header class="sx-record">
-          <div>
-            <h1>{{ c.name }}</h1>
-            <p dir="ltr">{{ c.phone || '—' }}</p>
-            <p class="sx-tags"><span class="sx-tag" *ngFor="let m of c.merchants">{{ m | loc }}</span></p>
+        <header class="sx-hero">
+          <div class="sx-hero-top">
+            <div class="sx-hero-id">
+              <span class="sx-ava sx-hero-ava" [style.--hue]="hue(c.id)" aria-hidden="true">{{ initials(c.name) }}</span>
+              <div class="sx-hero-text">
+                <h1>{{ c.name || '—' }}</h1>
+                <div class="sx-hero-meta">
+                  <a *ngIf="c.phone" class="sx-hero-chip is-link" dir="ltr" [attr.href]="'tel:' + c.phone"><sx-icon name="phone"></sx-icon>{{ c.phone }}</a>
+                  <span class="sx-hero-chip" *ngFor="let m of c.merchants"><sx-icon name="store"></sx-icon>{{ m | loc }}</span>
+                </div>
+              </div>
+            </div>
+            <span class="sx-hero-chip is-accent sx-hero-ro"><sx-icon name="shield"></sx-icon>{{ 'customers.readOnly' | t }}</span>
           </div>
-          <dl class="sx-metric-list">
-            <div><dt>{{ 'customers.subscriptions' | t }}</dt><dd>{{ c.subscriptionsCount | snum }}</dd></div>
-            <div><dt>{{ 'customers.cards' | t }}</dt><dd>{{ c.cardsCount | snum }}</dd></div>
-            <div><dt>{{ 'common.created' | t }}</dt><dd>{{ c.createdAt | sdate }}</dd></div>
-          </dl>
         </header>
-        <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'customers.readOnly' | t }}</span></div>
 
-        <nav class="sx-tabs" role="tablist">
+        <dl class="sx-stat-grid">
+          <div><span class="sx-stat-ico"><sx-icon name="subscriptions"></sx-icon></span><dt>{{ 'customers.subscriptions' | t }}</dt><dd>{{ c.subscriptionsCount | snum }}</dd></div>
+          <div><span class="sx-stat-ico"><sx-icon name="card"></sx-icon></span><dt>{{ 'customers.cards' | t }}</dt><dd>{{ c.cardsCount | snum }}</dd></div>
+          <div><span class="sx-stat-ico"><sx-icon name="calendar"></sx-icon></span><dt>{{ 'common.created' | t }}</dt><dd>{{ c.createdAt | sdate }}</dd></div>
+        </dl>
+
+        <nav class="sx-tabs is-pills" role="tablist">
           <button *ngFor="let item of tabs" type="button" role="tab" [class.on]="tab === item" (click)="show(item)">{{ 'customers.tab.' + item | t }}</button>
         </nav>
 
@@ -248,8 +262,6 @@ type CustomerTab = 'overview' | 'subscriptions' | 'cards' | 'payments' | 'redemp
             <div><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ c.phone || '—' }}</span></dd></div>
             <div><dt>{{ 'common.merchant' | t }}</dt><dd><span class="sx-tags"><span class="sx-tag" *ngFor="let m of c.merchants">{{ m | loc }}</span></span></dd></div>
             <div><dt>{{ 'common.created' | t }}</dt><dd>{{ c.createdAt | sdate }}</dd></div>
-            <div><dt>{{ 'customers.subscriptions' | t }}</dt><dd>{{ c.subscriptionsCount | snum }}</dd></div>
-            <div><dt>{{ 'customers.cards' | t }}</dt><dd>{{ c.cardsCount | snum }}</dd></div>
           </dl>
         </article>
 
@@ -258,7 +270,7 @@ type CustomerTab = 'overview' | 'subscriptions' | 'cards' | 'payments' | 'redemp
             <ng-container [ngSwitch]="col.key">
               <span *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</span>
               <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
-              <span *ngSwitchCase="'card'">{{ row.cardNumber || '—' }}</span>
+              <ng-container *ngSwitchCase="'card'"><code *ngIf="row.cardNumber" class="sx-code-tag" dir="ltr">{{ row.cardNumber }}</code><span *ngIf="!row.cardNumber">—</span></ng-container>
               <span *ngSwitchCase="'end'">{{ row.endDate | sdate }}</span>
               <sx-badge *ngSwitchCase="'status'" kind="subscription" [value]="row.status"></sx-badge>
             </ng-container>
@@ -296,7 +308,7 @@ type CustomerTab = 'overview' | 'subscriptions' | 'cards' | 'payments' | 'redemp
             <ng-container [ngSwitch]="col.key">
               <span *ngSwitchCase="'at'">{{ row.at | sdatetime }}</span>
               <span *ngSwitchCase="'benefit'">{{ row.benefit ? (row.benefit | loc) : '—' }}</span>
-              <span *ngSwitchCase="'card'">{{ row.cardNumber || '—' }}</span>
+              <ng-container *ngSwitchCase="'card'"><code *ngIf="row.cardNumber" class="sx-code-tag" dir="ltr">{{ row.cardNumber }}</code><span *ngIf="!row.cardNumber">—</span></ng-container>
               <span *ngSwitchCase="'branch'">{{ (row.branch | loc) || '—' }}</span>
               <sx-badge *ngSwitchCase="'status'" kind="redemption" [value]="row.status"></sx-badge>
             </ng-container>
@@ -373,6 +385,19 @@ export class CustomerDetailPageComponent implements OnInit, OnDestroy {
 
   load(): void {
     this.loader.run(this.api.customer(this.id));
+  }
+
+  initials(name: string | null | undefined): string {
+    const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+    return ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? '')).toUpperCase() || '•';
+  }
+
+  /** Stable avatar tint per customer. */
+  hue(seed: string): number {
+    const hues = [330, 262, 199, 160, 38, 12, 222, 295];
+    let hash = 0;
+    for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+    return hues[Math.abs(hash) % hues.length];
   }
 
   show(tab: CustomerTab): void {

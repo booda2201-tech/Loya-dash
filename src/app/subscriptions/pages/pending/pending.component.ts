@@ -34,41 +34,24 @@ import { TableCol } from '../../ui/table.component';
       </div>
 
       <sx-table [list]="list" [cols]="cols">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <span *ngSwitchCase="'customer'">{{ row.customerName || '—' }}</span>
-            <span *ngSwitchCase="'phone'" dir="ltr">{{ row.phone || '—' }}</span>
-            <span *ngSwitchCase="'plan'">{{ row.plan | loc }}</span>
-            <span *ngSwitchCase="'date'">{{ row.date | sdatetime }}</span>
-            <span *ngSwitchCase="'stock'">{{ row.availableCards == null ? '—' : (row.availableCards | snum) }}<ng-container *ngIf="row.stockStatus"> · {{ row.stockStatus }}</ng-container></span>
-            <span *ngSwitchCase="'amount'">{{ row.amount | money }}</span>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <button type="button" class="btn sx-touch" [disabled]="noBranch || needsBranch" (click)="confirm(row)">{{ 'ops.confirmPayment.confirm' | t }}</button>
-          <button type="button" class="btn btn-ghost sx-touch" (click)="cancel(row)">{{ 'ops.cancelPending.confirm' | t }}</button>
-        </ng-template>
         <ng-template #card let-row>
-          <article class="sx-rec">
-            <div class="sx-rec-top">
-              <div class="sx-rec-title"><b>{{ row.customerName || '—' }}</b><small dir="ltr">{{ row.phone || '—' }}</small></div>
+          <article class="sx-ticket">
+            <div class="sx-ticket-top">
+              <sx-ident [seed]="row.id" [name]="row.customerName || '—'" [sub]="row.phone || ''"></sx-ident>
+              <span class="sx-ticket-amount sx-num">{{ row.amount | money }}</span>
             </div>
-            <dl class="sx-rec-facts">
-              <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ row.plan | loc }}</dd></div>
-              <div><dt>{{ 'common.date' | t }}</dt><dd>{{ row.date | sdatetime }}</dd></div>
-              <div><dt>{{ 'pending.stock' | t }}</dt><dd>{{ row.availableCards == null ? '—' : (row.availableCards | snum) }}</dd></div>
-              <div><dt>{{ 'common.amount' | t }}</dt><dd>{{ row.amount | money }}</dd></div>
-            </dl>
+            <div class="sx-ticket-meta">
+              <span class="sx-chip"><sx-icon name="plans"></sx-icon>{{ row.plan | loc }}</span>
+              <span class="sx-chip is-time"><sx-icon name="calendar"></sx-icon>{{ row.date | sdatetime }}</span>
+              <span class="sx-chip" *ngIf="row.availableCards != null"><sx-icon name="card"></sx-icon>{{ 'pending.stock' | t }}: {{ row.availableCards | snum }}</span>
+            </div>
             <p class="sx-hint">{{ 'pending.assignmentHint' | t }}</p>
-            <footer class="sx-rec-foot">
-              <div class="sx-row-actions">
-                <button type="button" class="btn sx-touch" [disabled]="noBranch || needsBranch" (click)="confirm(row)">{{ 'ops.confirmPayment.confirm' | t }}</button>
-                <button type="button" class="btn btn-ghost sx-touch" (click)="cancel(row)">{{ 'ops.cancelPending.confirm' | t }}</button>
-              </div>
-            </footer>
+            <div class="sx-ticket-actions">
+              <button type="button" class="btn btn-ghost sx-touch" (click)="cancel(row)">{{ 'ops.cancelPending.confirm' | t }}</button>
+              <button type="button" class="btn sx-touch" [disabled]="noBranch || needsBranch" (click)="confirm(row)"><sx-icon name="check"></sx-icon>{{ 'ops.confirmPayment.confirm' | t }}</button>
+            </div>
           </article>
-        </ng-template>
-      </sx-table>
+        </ng-template>      </sx-table>
     </div>
   `,
 })

@@ -92,6 +92,50 @@ export function mobileNavFor(role: SubRole): MobileNav {
   };
 }
 
+/** A sidebar entry of the management dashboard. Its pages show as underline tabs above the page. */
+export interface NavSection {
+  key: string;
+  label: string;
+  icon: string;
+  tabs: NavLink[];
+}
+
+const SECTIONS: { key: string; label: string; icon: string; paths: string[] }[] = [
+  { key: 'overview', label: 'nav.overview', icon: 'overview', paths: [''] },
+  { key: 'sales', label: 'nav.section.sales', icon: 'subscriptions', paths: ['subscriptions', 'customers'] },
+  { key: 'cards', label: 'nav.cards', icon: 'card', paths: ['cards', 'batches'] },
+  { key: 'catalog', label: 'nav.section.catalog', icon: 'plans', paths: ['plans', 'offers', 'categories', 'shared-groups'] },
+  { key: 'finance', label: 'nav.section.finance', icon: 'payments', paths: ['payments', 'redemptions', 'audit'] },
+  { key: 'admin', label: 'nav.group.admin', icon: 'store', paths: ['merchants', 'merchant-profile', 'branches', 'cashiers', 'phone-review'] },
+  { key: 'reports', label: 'nav.reports', icon: 'reports', paths: ['reports'] },
+];
+
+/** Tab captions that differ from the page's own nav label. */
+const TAB_LABELS: Record<string, string> = { cards: 'nav.tab.inventory' };
+
+/** Sections for Super Admin and merchant; other roles keep the flat menu from `navFor`. */
+export function sectionsFor(role: SubRole): NavSection[] {
+  if (!MANAGERS.includes(role)) {
+    return [];
+  }
+  const items = SUB_NAV.filter((item) => item.roles.includes(role));
+  return SECTIONS.map((section) => ({
+    key: section.key,
+    label: section.label,
+    icon: section.icon,
+    tabs: section.paths
+      .map((path) => items.find((item) => item.path === path))
+      .filter((item): item is SubNavItem => !!item)
+      .map((item) => ({ path: item.path, label: TAB_LABELS[item.path] ?? item.label, icon: item.icon, exact: !!item.exact })),
+  })).filter((section) => section.tabs.length > 0);
+}
+
+/** The section that owns a URL, matched on its first segment so detail pages keep their section. */
+export function sectionOf(sections: NavSection[], url: string): NavSection | null {
+  const segment = url.split(/[?#]/)[0].split('/').filter(Boolean)[1] ?? '';
+  return sections.find((section) => section.tabs.some((tab) => tab.path === segment)) ?? null;
+}
+
 export function navFor(role: SubRole): NavGroup[] {
   const groups: NavGroup[] = [];
   SUB_NAV.filter((item) => item.roles.includes(role)).forEach((item) => {

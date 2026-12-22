@@ -6,6 +6,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { ThemeService } from '../../../core/services/theme.service';
 import { PickOption } from '../../../shared/pick/pick.component';
 import { SubscriptionsApi, asApiError } from '../../core/api';
+import { SubSessionService } from '../../core/session.service';
 import { benefitValue, branchText, groupByCategory, sharedRuleText } from '../../core/benefits';
 import { I18nService } from '../../core/i18n.service';
 import { Loader } from '../../core/loader';
@@ -26,6 +27,17 @@ import {
   SubscriptionStatus,
 } from '../../core/models';
 import { ToastService } from '../../core/toast.service';
+
+/** A stable hue per name, so every merchant keeps its own tint across the customer pages. */
+export function hueOf(text: string): number {
+  let hash = 0;
+  for (const ch of text || '') hash = (hash * 31 + ch.charCodeAt(0)) % 360;
+  return (hash * 7 + 320) % 360;
+}
+
+export function initialOf(text: string): string {
+  return (text || '—').trim().charAt(0).toUpperCase();
+}
 
 export type MembershipAction = 'subscribe' | 'pending' | 'active' | 'expired' | 'suspended';
 
@@ -55,130 +67,105 @@ export function expiredMembership(rows: MemberCard[], planId: string): MemberCar
 @Component({
   selector: 'sx-customer-home',
   template: `
-    <div class="cx">
+    <div class="sx-page sx-dash cx">
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
       <div *ngIf="loader.loading && !loader.data" class="cx-skel" aria-busy="true"></div>
       <ng-container *ngIf="loader.data as data">
-        <header class="cx-hello">
-          <div>
-            <p>{{ 'customer.homeTitle' | t }}</p>
-            <h2>{{ name }}</h2>
+        <section class="sx-hello">
+          <div class="sx-hello-copy">
+            <span class="sx-hello-kicker"><i class="sx-pulse" aria-hidden="true"></i>{{ todayText }}</span>
+            <h1>{{ firstName ? ('overview.hello' | t: { name: firstName }) : ('overview.helloNoName' | t) }}</h1>
+            <a class="btn sx-hello-cta" routerLink="/subscriptions/explore"><sx-icon name="store"></sx-icon>{{ 'nav.explore' | t }}</a>
           </div>
-        </header>
-
-        <nav class="cx-quick" [attr.aria-label]="'customer.quick' | t">
-          <a routerLink="/subscriptions/my-cards">{{ 'nav.myCards' | t }}</a>
-          <a routerLink="/subscriptions/history">{{ 'customer.subscriptions' | t }}</a>
-          <a routerLink="/subscriptions/explore">{{ 'nav.explore' | t }}</a>
-          <a routerLink="/subscriptions/history" [queryParams]="{ tab: 'redemptions' }">{{ 'nav.history' | t }}</a>
-        </nav>
-
-        <a class="cx-alert" *ngIf="pending.length" routerLink="/subscriptions/history" [queryParams]="{ tab: 'pending' }">
-          <strong>{{ 'customer.pendingBanner' | t: { n: pending.length } }}</strong>
-          <small>{{ 'customer.action.viewRequest' | t }}</small>
-        </a>
-
-        <div class="cx-split">
-          <section>
-            <div class="cx-row">
-              <h3>{{ 'customer.memberships' | t }}</h3>
-              <a routerLink="/subscriptions/history">{{ 'customer.subscriptions' | t }}</a>
+          <dl class="sx-hello-counters">
+            <div class="sx-hello-counter tone-ok">
+              <dt><span class="sx-hello-ico"><sx-icon name="subscriptions"></sx-icon></span><span class="sx-hello-label">{{ 'customer.memberships' | t }}</span></dt>
+              <dd><b class="sx-num" [sxCountUp]="active.length"></b></dd>
             </div>
-            <sx-state *ngIf="!active.length" [compact]="true" code="EMPTY" [message]="'customer.noMemberships' | t"></sx-state>
-            <div class="cx-list">
-              <a class="cx-member" *ngFor="let row of active" [routerLink]="['/subscriptions/my-cards', row.subscriptionId]">
-                <span class="cx-logo">
-                  <img *ngIf="row.merchantLogo; else mark" [src]="row.merchantLogo" alt="" loading="lazy" decoding="async" />
-                  <ng-template #mark>{{ (row.merchant | loc).charAt(0) }}</ng-template>
-                </span>
-                <span>
-                  <b>{{ row.plan | loc }}</b>
-                  <small>{{ row.merchant | loc }}</small>
-                  <small *ngIf="row.remainingDays !== null">{{ 'subs.remaining' | t }} · {{ 'common.days' | t: { n: row.remainingDays } }}</small>
-                </span>
-                <sx-badge *ngIf="row.subscriptionStatus" kind="subscription" [value]="row.subscriptionStatus"></sx-badge>
-              </a>
+            <div class="sx-hello-counter tone-warn">
+              <dt><span class="sx-hello-ico"><sx-icon name="history"></sx-icon></span><span class="sx-hello-label">{{ 'customer.tab.pending' | t }}</span></dt>
+              <dd><b class="sx-num" [sxCountUp]="pending.length"></b></dd>
             </div>
-          </section>
-
-          <section>
-            <div class="cx-row">
-              <h3>{{ 'customer.wallet' | t }}</h3>
-              <a routerLink="/subscriptions/my-cards">{{ 'nav.myCards' | t }}</a>
+            <div class="sx-hello-counter tone-brand">
+              <dt><span class="sx-hello-ico"><sx-icon name="gift"></sx-icon></span><span class="sx-hello-label">{{ 'customer.availableBenefits' | t }}</span></dt>
+              <dd><b class="sx-num" [sxCountUp]="benefits.length"></b></dd>
             </div>
-            <p class="cx-note" *ngIf="data.cards === null">{{ 'customer.cardsUnavailable' | t }}</p>
-            <sx-state *ngIf="data.cards && !data.cards.length" [compact]="true" code="EMPTY" [message]="'myCards.empty' | t"></sx-state>
-            <div class="cx-cards" *ngIf="data.cards?.length">
-              <a class="cx-pass" *ngFor="let card of data.cards" [style.--cx-accent]="card.accent || null" [routerLink]="card.subscriptionId ? ['/subscriptions/my-cards', card.subscriptionId] : '/subscriptions/my-cards'">
-                <img *ngIf="card.coverUrl" class="cx-cover" [src]="card.coverUrl" alt="" loading="lazy" decoding="async" />
-                <span class="cx-pass-top">
-                  <b>{{ card.merchant | loc }}</b>
-                  <sx-badge kind="card" [value]="card.cardStatus"></sx-badge>
-                </span>
-                <span class="cx-pass-plan">{{ card.plan | loc }}</span>
-                <code *ngIf="card.cardNumber" dir="ltr">{{ card.cardNumber }}</code>
-                <small *ngIf="card.remainingDays !== null">{{ 'common.days' | t: { n: card.remainingDays } }}</small>
-              </a>
+            <div class="sx-hello-counter tone-info">
+              <dt><span class="sx-hello-ico"><sx-icon name="card"></sx-icon></span><span class="sx-hello-label">{{ 'nav.myCards' | t }}</span></dt>
+              <dd><b class="sx-num" [sxCountUp]="data.cards?.length ?? 0"></b></dd>
             </div>
-          </section>
-        </div>
-
-        <section>
-          <div class="cx-row">
-            <h3>{{ 'customer.availableBenefits' | t }}</h3>
-          </div>
-          <p class="cx-note" *ngIf="benefitsUnavailable">{{ 'subs.benefitsUnavailable' | t }}</p>
-          <sx-state *ngIf="!benefitsUnavailable && !benefits.length" [compact]="true" code="EMPTY" [message]="'customer.noBenefits' | t"></sx-state>
-          <div class="sx-content-grid">
-            <a class="sx-offer-card" *ngFor="let item of benefits" [routerLink]="['/subscriptions/my-cards', item.subscriptionId]">
-              <img *ngIf="item.benefit.imageUrl" class="sx-offer-image" [src]="item.benefit.imageUrl" alt="" loading="lazy" decoding="async" />
-              <span class="sx-offer-body">
-                <b>{{ item.benefit.name | loc }}</b>
-                <small>{{ item.merchant }} · {{ item.plan }}</small>
-                <span class="sx-offer-price">
-                  <span class="sx-was" *ngIf="item.benefit.originalPrice != null && item.benefit.specialPrice != null">{{ item.benefit.originalPrice | money }}</span>
-                  <strong>{{ item.benefit.canUse ? ('content.eligible' | t) : (item.benefit.message || ('status.benefit.unavailable' | t)) }}</strong>
-                </span>
-              </span>
-            </a>
-          </div>
+          </dl>
         </section>
 
-        <div class="cx-split">
-          <section>
-            <div class="cx-row">
-              <h3>{{ 'customer.expired' | t }}</h3>
-            </div>
-            <sx-state *ngIf="!expired.length" [compact]="true" code="EMPTY"></sx-state>
-            <div class="cx-list">
-              <a class="cx-member" *ngFor="let row of expired" [routerLink]="['/subscriptions/my-cards', row.subscriptionId]">
-                <span>
-                  <b>{{ row.plan | loc }}</b>
-                  <small>{{ row.merchant | loc }}</small>
-                  <small>{{ renewalText(row) }}</small>
-                  <small *ngIf="row.renewalUnavailableReason">{{ row.renewalUnavailableReason }}</small>
-                </span>
-              </a>
-            </div>
-          </section>
-          <section>
-            <div class="cx-row">
-              <h3>{{ 'customer.recentRedemptions' | t }}</h3>
-              <a routerLink="/subscriptions/history" [queryParams]="{ tab: 'redemptions' }">{{ 'nav.history' | t }}</a>
-            </div>
-            <p class="cx-note" *ngIf="data.recent === null">{{ 'customer.historyUnavailable' | t }}</p>
-            <sx-state *ngIf="data.recent && !data.recent.length" [compact]="true" code="EMPTY"></sx-state>
-            <div class="cx-list" *ngIf="data.recent?.length">
-              <article class="cx-member" *ngFor="let row of data.recent">
-                <span>
+        <a class="sx-banner tone-warn" *ngIf="pending.length" routerLink="/subscriptions/history" [queryParams]="{ tab: 'pending' }">
+          <sx-icon name="alert"></sx-icon>
+          <span><strong>{{ 'customer.pendingBanner' | t: { n: pending.length } }}</strong> · {{ 'customer.action.viewRequest' | t }}</span>
+        </a>
+
+        <div class="cx-home">
+          <div class="cx-home-main">
+            <section>
+              <div class="cx-row">
+                <h3>{{ 'customer.memberships' | t }}</h3>
+              </div>
+              <sx-state *ngIf="!active.length" [compact]="true" code="EMPTY" [message]="'customer.noMemberships' | t"></sx-state>
+              <div class="cx-pcards" *ngIf="active.length">
+                <sx-pass-card *ngFor="let row of active" [card]="row" [holder]="name"></sx-pass-card>
+              </div>
+            </section>
+
+            <section *ngIf="benefits.length || benefitsUnavailable">
+              <div class="cx-row">
+                <h3>{{ 'customer.availableBenefits' | t }}</h3>
+              </div>
+              <p class="cx-note" *ngIf="benefitsUnavailable">{{ 'subs.benefitsUnavailable' | t }}</p>
+              <div class="cx-benefits">
+                <a class="cx-benefit" *ngFor="let item of benefits.slice(0, 6)" [style.--hue]="hue(item.merchant)" [routerLink]="['/subscriptions/my-cards', item.subscriptionId]">
+                  <span class="cx-benefit-dot"><sx-icon name="gift"></sx-icon></span>
+                  <span class="cx-benefit-body">
+                    <b>{{ item.benefit.name | loc }}</b>
+                    <small>{{ item.merchant }}</small>
+                  </span>
+                  <em [class.is-off]="!item.benefit.canUse">{{ item.benefit.canUse ? ('content.eligible' | t) : (item.benefit.message || ('status.benefit.unavailable' | t)) }}</em>
+                </a>
+              </div>
+            </section>
+          </div>
+
+          <aside class="cx-home-side">
+            <section class="cx-panel">
+              <div class="cx-row">
+                <h3>{{ 'customer.recentRedemptions' | t }}</h3>
+                <a routerLink="/subscriptions/history" [queryParams]="{ tab: 'redemptions' }">{{ 'nav.history' | t }}</a>
+              </div>
+              <p class="cx-note" *ngIf="data.recent === null">{{ 'customer.historyUnavailable' | t }}</p>
+              <sx-state *ngIf="data.recent && !data.recent.length" [compact]="true" code="EMPTY"></sx-state>
+              <ol class="cx-timeline" *ngIf="data.recent?.length">
+                <li *ngFor="let row of data.recent" [class.is-off]="row.isCancelled">
+                  <i></i>
                   <b>{{ row.benefit | loc }}</b>
                   <small>{{ row.merchant | loc }} · {{ row.redeemedAt | sdatetime }}</small>
                   <small *ngIf="row.isCancelled">{{ 'customer.cancelledRedemption' | t }}</small>
-                </span>
-              </article>
-            </div>
-          </section>
+                </li>
+              </ol>
+            </section>
+
+            <section class="cx-panel" *ngIf="expired.length">
+              <div class="cx-row"><h3>{{ 'customer.expired' | t }}</h3></div>
+              <div class="cx-list">
+                <a class="cx-member" *ngFor="let row of expired" [routerLink]="['/subscriptions/my-cards', row.subscriptionId]">
+                  <span>
+                    <b>{{ row.plan | loc }}</b>
+                    <small>{{ row.merchant | loc }}</small>
+                    <small>{{ renewalText(row) }}</small>
+                    <small *ngIf="row.renewalUnavailableReason">{{ row.renewalUnavailableReason }}</small>
+                  </span>
+                </a>
+              </div>
+            </section>
+          </aside>
         </div>
+
       </ng-container>
     </div>
   `,
@@ -191,15 +178,34 @@ export class CustomerHomeComponent implements OnInit, OnDestroy {
   benefits: { subscriptionId: string; merchant: string; plan: string; benefit: PeriodBenefit }[] = [];
   benefitsUnavailable = false;
 
+  readonly hue = hueOf;
+  readonly initial = initialOf;
+
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly auth: AuthService,
-    private readonly i18n: I18nService,
+    private readonly session: SubSessionService,
+    readonly i18n: I18nService,
   ) {}
 
   get name(): string {
-    return this.auth.user?.name || '';
+    return this.session.profile?.name || this.auth.user?.name || '';
   }
+
+  get firstName(): string {
+    return this.name.trim().split(/\s+/)[0] ?? '';
+  }
+
+  get todayText(): string {
+    if (this.today.lang !== this.i18n.lang) {
+      const locale = this.i18n.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB';
+      const text = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Cairo' }).format(new Date());
+      this.today = { lang: this.i18n.lang, text };
+    }
+    return this.today.text;
+  }
+
+  private today = { lang: '', text: '' };
 
   ngOnInit(): void {
     this.load();
@@ -259,19 +265,73 @@ export class CustomerHomeComponent implements OnInit, OnDestroy {
 @Component({
   selector: 'sx-explore-page',
   template: `
-    <div class="cx">
-      <p class="cx-note">{{ 'customer.payAtCashier' | t }}</p>
+    <div class="sx-page cx">
+      <sx-head [title]="'customer.exploreTitle' | t" [subtitle]="'customer.payAtCashier' | t" icon="store" [count]="merchant || plan ? '' : (merchants.length ? (merchants.length | snum) : '')"></sx-head>
       <sx-state *ngIf="error" code="UNKNOWN" [message]="error" [retryable]="true" (retry)="loadMerchants()"></sx-state>
       <div *ngIf="loading" class="cx-skel" aria-busy="true"></div>
 
-      <div class="cx-cards" *ngIf="!merchant && !plan && merchants.length">
-        <button type="button" class="cx-member" *ngFor="let row of merchants" (click)="openMerchant(row)">
-          <span class="cx-logo">
-            <img *ngIf="row.logoUrl; else mark" [src]="row.logoUrl" alt="" loading="lazy" decoding="async" />
-            <ng-template #mark>{{ (row.name | loc).charAt(0) }}</ng-template>
-          </span>
-          <span><b>{{ row.name | loc }}</b><small>{{ row.category }}<span *ngIf="row.city"> · {{ row.city }}</span></small></span>
-        </button>
+      <div class="cx-pcards" *ngIf="!merchant && !plan && merchants.length">
+        <article *ngFor="let row of merchants" class="sx-pcard" [class.is-forto]="isFortoName(row.name)" [class.is-flipped]="flipped.has(row.id)" (pointermove)="tilt($event)" (pointerleave)="untilt($event)">
+          <div class="sx-pcard-stage" role="button" tabindex="0" [attr.aria-label]="row.name | loc" (click)="openMerchant(row)" (keydown.enter)="openMerchant(row)">
+            <div class="sx-pcard-body">
+              <div class="sx-pcard-face is-front is-forto" *ngIf="isFortoName(row.name)">
+                <div class="sx-fp-brand">
+                  <svg class="sx-fp-shield" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 37 9v16c0 9-8 16-17 19C11 41 3 34 3 25V9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12.5 14h3.2v3h2.3v-3h4v3h2.3v-3h3.2v7l-2.2 2.2V33H14.7V23.2L12.5 21z" fill="currentColor"/><path d="M18 33v-5a2 2 0 0 1 4 0v5z" fill="#14110f"/></svg>
+                  <div class="sx-fp-title"><b>FORTO <em>PASS</em></b><small>CAR CENTER MEMBERSHIP</small></div>
+                </div>
+                <i class="sx-fp-chip" aria-hidden="true"></i>
+                <b class="sx-fp-plan">{{ row.name | loc }}</b>
+                <svg class="sx-fp-nfc" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7c2 3 2 7 0 10M11 5c3 4 3 10 0 14M15 3c4 5 4 13 0 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <div class="sx-fp-member"><small>MEMBER</small><b>{{ row.category || ('cards.membership' | t) }}</b></div>
+                <div class="sx-fp-no"><small>CITY</small><code>{{ row.city || '—' }}</code></div>
+                <i class="sx-fp-strip" aria-hidden="true"></i>
+                <span class="sx-pcard-glare" aria-hidden="true"></span>
+              </div>
+              <div class="sx-pcard-face is-back is-forto" *ngIf="isFortoName(row.name)">
+                <div class="sx-fp-brand is-small">
+                  <svg class="sx-fp-shield" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 37 9v16c0 9-8 16-17 19C11 41 3 34 3 25V9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12.5 14h3.2v3h2.3v-3h4v3h2.3v-3h3.2v7l-2.2 2.2V33H14.7V23.2L12.5 21z" fill="currentColor"/><path d="M18 33v-5a2 2 0 0 1 4 0v5z" fill="#14110f"/></svg>
+                  <div class="sx-fp-title"><b>FORTO <em>PASS</em></b></div>
+                </div>
+                <div class="sx-pcard-id"><small>{{ 'common.merchant' | t }}</small><code>{{ row.name | loc }}</code></div>
+                <dl>
+                  <div *ngIf="row.category"><dt>{{ 'merchants.category' | t }}</dt><dd>{{ row.category }}</dd></div>
+                  <div *ngIf="row.city"><dt>{{ 'merchants.city' | t }}</dt><dd>{{ row.city }}</dd></div>
+                </dl>
+                <i class="sx-fp-strip" aria-hidden="true"></i>
+                <span class="sx-pcard-glare" aria-hidden="true"></span>
+              </div>
+              <div class="sx-pcard-face is-front" *ngIf="!isFortoName(row.name)">
+                <i class="sx-pcard-bar is-tl" aria-hidden="true"></i>
+                <i class="sx-pcard-bar is-br" aria-hidden="true"></i>
+                <img class="sx-pcard-ghost" src="assets/brand/loya-mark.png" alt="" aria-hidden="true" />
+                <img class="sx-pcard-logo" src="assets/brand/loya-logo.png" alt="Loya" />
+                <b class="sx-pcard-plan">{{ row.name | loc }}</b>
+                <span class="sx-pcard-pill">{{ 'cards.membership' | t }}</span>
+                <p class="sx-pcard-issued" *ngIf="row.category || row.city">{{ row.category }}<span *ngIf="row.city"> · {{ row.city }}</span></p>
+                <span class="sx-pcard-glare" aria-hidden="true"></span>
+              </div>
+              <div class="sx-pcard-face is-back" *ngIf="!isFortoName(row.name)">
+                <img class="sx-pcard-logo is-brand" src="assets/brand/loya-logo.png" alt="Loya" />
+                <div class="sx-pcard-id"><small>{{ 'common.merchant' | t }}</small><code>{{ row.name | loc }}</code></div>
+                <dl>
+                  <div *ngIf="row.category"><dt>{{ 'merchants.category' | t }}</dt><dd>{{ row.category }}</dd></div>
+                  <div *ngIf="row.city"><dt>{{ 'merchants.city' | t }}</dt><dd>{{ row.city }}</dd></div>
+                </dl>
+                <span class="sx-pcard-glare" aria-hidden="true"></span>
+              </div>
+            </div>
+          </div>
+          <footer class="sx-pcard-meta">
+            <div class="sx-pcard-who">
+              <b>{{ row.name | loc }}</b>
+              <span class="cx-pcard-note" *ngIf="row.category || row.city">{{ row.category }}<span *ngIf="row.city"> · {{ row.city }}</span></span>
+            </div>
+            <div class="sx-row-actions">
+              <button type="button" class="btn btn-icon" [attr.title]="'cards.flip' | t" [attr.aria-label]="'cards.flip' | t" (click)="flip(row.id); $event.stopPropagation()"><sx-icon name="swap"></sx-icon></button>
+              <button type="button" class="btn btn-ghost sx-view-btn" (click)="openMerchant(row)"><sx-icon name="eye"></sx-icon>{{ 'common.view' | t }}</button>
+            </div>
+          </footer>
+        </article>
       </div>
       <sx-state *ngIf="!loading && !error && !merchant && !merchants.length" code="EMPTY"></sx-state>
 
@@ -292,35 +352,113 @@ export class CustomerHomeComponent implements OnInit, OnDestroy {
         </header>
         <img *ngIf="merchant.coverUrl" class="cx-cover" [src]="merchant.coverUrl" alt="" loading="lazy" decoding="async" />
         <sx-state *ngIf="!plans.length && !loading" code="EMPTY" [message]="'customer.noPlans' | t"></sx-state>
-        <div class="cx-cards">
-          <button type="button" class="cx-plan" *ngFor="let row of plans" [style.--cx-accent]="row.primaryColor || null" (click)="openPlan(row)">
-            <img *ngIf="row.cardCoverImageUrl" class="cx-cover" [src]="row.cardCoverImageUrl" alt="" loading="lazy" decoding="async" />
-            <span>
-              <b>{{ row.name | loc }}</b>
-              <small>{{ row.price | money }} · {{ 'common.days' | t: { n: row.durationDays } }}</small>
-            </span>
-            <em>{{ actionLabel(row) }}</em>
-          </button>
+        <div class="cx-pcards">
+          <article *ngFor="let row of plans" class="sx-pcard" [class.is-forto]="isFortoName(merchant.name)" [class.is-flipped]="flipped.has(row.id)" (pointermove)="tilt($event)" (pointerleave)="untilt($event)">
+            <div class="sx-pcard-stage" role="button" tabindex="0" [attr.aria-label]="row.name | loc" (click)="openPlan(row)" (keydown.enter)="openPlan(row)">
+              <div class="sx-pcard-body">
+                <div class="sx-pcard-face is-front is-forto" *ngIf="isFortoName(merchant.name)">
+                  <div class="sx-fp-brand">
+                    <svg class="sx-fp-shield" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 37 9v16c0 9-8 16-17 19C11 41 3 34 3 25V9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12.5 14h3.2v3h2.3v-3h4v3h2.3v-3h3.2v7l-2.2 2.2V33H14.7V23.2L12.5 21z" fill="currentColor"/><path d="M18 33v-5a2 2 0 0 1 4 0v5z" fill="#14110f"/></svg>
+                    <div class="sx-fp-title"><b>FORTO <em>PASS</em></b><small>CAR CENTER MEMBERSHIP</small></div>
+                  </div>
+                  <i class="sx-fp-chip" aria-hidden="true"></i>
+                  <b class="sx-fp-plan">{{ row.name | loc }}</b>
+                  <svg class="sx-fp-nfc" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7c2 3 2 7 0 10M11 5c3 4 3 10 0 14M15 3c4 5 4 13 0 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  <div class="sx-fp-member"><small>MEMBER</small><b>{{ merchant.name | loc }}</b></div>
+                  <div class="sx-fp-no"><small>PRICE</small><code>{{ row.price | money }}</code></div>
+                  <i class="sx-fp-strip" aria-hidden="true"></i>
+                  <span class="sx-pcard-glare" aria-hidden="true"></span>
+                </div>
+                <div class="sx-pcard-face is-back is-forto" *ngIf="isFortoName(merchant.name)">
+                  <div class="sx-fp-brand is-small">
+                    <svg class="sx-fp-shield" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 37 9v16c0 9-8 16-17 19C11 41 3 34 3 25V9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12.5 14h3.2v3h2.3v-3h4v3h2.3v-3h3.2v7l-2.2 2.2V33H14.7V23.2L12.5 21z" fill="currentColor"/><path d="M18 33v-5a2 2 0 0 1 4 0v5z" fill="#14110f"/></svg>
+                    <div class="sx-fp-title"><b>FORTO <em>PASS</em></b></div>
+                  </div>
+                  <div class="sx-pcard-id"><small>{{ 'common.plan' | t }}</small><code>{{ row.name | loc }}</code></div>
+                  <dl>
+                    <div><dt>{{ 'common.price' | t }}</dt><dd>{{ row.price | money }}</dd></div>
+                    <div><dt>{{ 'cards.validity' | t }}</dt><dd>{{ 'common.days' | t: { n: row.durationDays } }}</dd></div>
+                  </dl>
+                  <i class="sx-fp-strip" aria-hidden="true"></i>
+                  <span class="sx-pcard-glare" aria-hidden="true"></span>
+                </div>
+                <div class="sx-pcard-face is-front" *ngIf="!isFortoName(merchant.name)">
+                  <i class="sx-pcard-bar is-tl" aria-hidden="true"></i>
+                  <i class="sx-pcard-bar is-br" aria-hidden="true"></i>
+                  <img class="sx-pcard-ghost" src="assets/brand/loya-mark.png" alt="" aria-hidden="true" />
+                  <span class="sx-pcard-days"><sx-icon name="calendar"></sx-icon><b class="sx-num">{{ row.durationDays | snum }}</b><small>{{ 'cards.daysShort' | t }}</small></span>
+                  <img class="sx-pcard-logo" src="assets/brand/loya-logo.png" alt="Loya" />
+                  <b class="sx-pcard-plan">{{ row.name | loc }}</b>
+                  <span class="sx-pcard-pill">{{ 'cards.membership' | t }}</span>
+                  <p class="sx-pcard-issued">{{ 'cards.issuedBy' | t }} <b>{{ merchant.name | loc }}</b></p>
+                  <code class="sx-pcard-num">{{ row.price | money }}</code>
+                  <span class="sx-pcard-glare" aria-hidden="true"></span>
+                </div>
+                <div class="sx-pcard-face is-back" *ngIf="!isFortoName(merchant.name)">
+                  <img class="sx-pcard-logo is-brand" src="assets/brand/loya-logo.png" alt="Loya" />
+                  <div class="sx-pcard-id"><small>{{ 'common.plan' | t }}</small><code>{{ row.name | loc }}</code></div>
+                  <dl>
+                    <div><dt>{{ 'common.price' | t }}</dt><dd>{{ row.price | money }}</dd></div>
+                    <div><dt>{{ 'cards.validity' | t }}</dt><dd>{{ 'common.days' | t: { n: row.durationDays } }}</dd></div>
+                  </dl>
+                  <span class="sx-pcard-glare" aria-hidden="true"></span>
+                </div>
+              </div>
+            </div>
+            <footer class="sx-pcard-meta">
+              <div class="sx-pcard-who">
+                <b>{{ row.price | money }}</b>
+                <span class="cx-pcard-note">{{ 'common.days' | t: { n: row.durationDays } }} · {{ actionLabel(row) }}</span>
+              </div>
+              <div class="sx-row-actions">
+                <button type="button" class="btn btn-icon" [attr.title]="'cards.flip' | t" [attr.aria-label]="'cards.flip' | t" (click)="flip(row.id); $event.stopPropagation()"><sx-icon name="swap"></sx-icon></button>
+                <button type="button" class="btn btn-ghost sx-view-btn" (click)="openPlan(row)"><sx-icon name="eye"></sx-icon>{{ actionLabel(row) }}</button>
+              </div>
+            </footer>
+          </article>
         </div>
       </ng-container>
 
       <ng-container *ngIf="merchant && plan as current">
         <button type="button" class="cx-back" (click)="plan = null"><sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon>{{ merchant.name | loc }}</button>
-        <article class="cx-sheet" [style.--cx-accent]="current.primaryColor || null">
-          <img *ngIf="current.cardCoverImageUrl" class="cx-cover" [src]="current.cardCoverImageUrl" alt="" loading="lazy" decoding="async" />
-          <h2>{{ current.name | loc }}</h2>
-          <p *ngIf="current.description.ar || current.description.en">{{ current.description | loc }}</p>
-          <p class="cx-price">{{ current.price | money }} <small>{{ 'common.days' | t: { n: current.durationDays } }}</small></p>
-          <p class="cx-note">{{ 'plans.assignment' | t }}: {{ ('plans.mode.' + current.assignmentMode) | t }}</p>
-          <p class="cx-note" *ngIf="actionOf(current).kind === 'suspended'">{{ 'customer.suspended' | t }}</p>
-          <p class="cx-note" *ngIf="expiredOf(current) as old">{{ renewalText(old) }}</p>
-          <div class="cx-banner is-ok" *ngIf="requested"><span>{{ 'customer.requested' | t }}</span></div>
-          <div class="cx-banner is-bad" *ngIf="saveError"><span>{{ saveError }}</span></div>
-          <button *ngIf="actionOf(current).kind === 'subscribe' && !keepsCurrentCard(current) && !requested" type="button" class="cx-cta" [disabled]="saving" (click)="request(current)">{{ 'customer.request' | t }}</button>
-          <a *ngIf="expiredOf(current) as old" class="cx-quiet" [routerLink]="['/subscriptions/my-cards', old.subscriptionId]">{{ 'customer.action.viewMembership' | t }}</a>
-          <a *ngIf="actionOf(current).row?.subscriptionId && actionOf(current).kind !== 'subscribe'" class="cx-cta" [routerLink]="['/subscriptions/my-cards', actionOf(current).row!.subscriptionId]">{{ actionLabel(current) }}</a>
-        </article>
-        <sx-plan-content [plan]="current" [branches]="merchant?.branches || []"></sx-plan-content>
+        <header class="cxd-hero cxe-plan-hero" [class.is-forto]="isFortoName(merchant.name)" [style.--cx-accent]="isFortoName(merchant.name) ? null : (current.primaryColor || null)">
+          <img *ngIf="current.cardCoverImageUrl && !isFortoName(merchant.name)" class="cxd-cover" [src]="current.cardCoverImageUrl" alt="" loading="lazy" decoding="async" />
+          <i class="cxe-forto-strip" *ngIf="isFortoName(merchant.name)" aria-hidden="true"></i>
+          <div class="cxd-hero-main">
+            <span class="cxd-forto" *ngIf="isFortoName(merchant.name)">
+              <svg viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 37 9v16c0 9-8 16-17 19C11 41 3 34 3 25V9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12.5 14h3.2v3h2.3v-3h4v3h2.3v-3h3.2v7l-2.2 2.2V33H14.7V23.2L12.5 21z" fill="currentColor"/><path d="M18 33v-5a2 2 0 0 1 4 0v5z" fill="#14110f"/></svg>
+              <span><b>FORTO <em>PASS</em></b><small>CAR CENTER MEMBERSHIP</small></span>
+            </span>
+            <span class="cxd-merchant" *ngIf="!isFortoName(merchant.name)">
+              <span class="cx-logo">
+                <img *ngIf="merchant.logoUrl; else mark" [src]="merchant.logoUrl" alt="" loading="lazy" decoding="async" />
+                <ng-template #mark>{{ (merchant.name | loc).charAt(0) }}</ng-template>
+              </span>
+              <b>{{ merchant.name | loc }}</b>
+            </span>
+            <h1>{{ current.name | loc }}</h1>
+            <p class="cxd-msg" *ngIf="current.description.ar || current.description.en">{{ current.description | loc }}</p>
+            <div class="cxd-pills">
+              <span class="cxd-pill">{{ 'plans.assignment' | t }}: {{ ('plans.mode.' + current.assignmentMode) | t }}</span>
+              <span class="cxd-pill" *ngIf="actionOf(current).kind === 'suspended'">{{ 'customer.suspended' | t }}</span>
+              <span class="cxd-pill" *ngIf="expiredOf(current) as old">{{ renewalText(old) }}</span>
+            </div>
+          </div>
+          <div class="cxd-hero-side">
+            <div class="cxe-buy">
+              <div class="cxe-buy-price">
+                <b class="sx-num">{{ current.price | money }}</b>
+                <small>{{ 'common.days' | t: { n: current.durationDays } }}</small>
+              </div>
+              <div class="cx-banner is-ok" *ngIf="requested"><span>{{ 'customer.requested' | t }}</span></div>
+              <div class="cx-banner is-bad" *ngIf="saveError"><span>{{ saveError }}</span></div>
+              <button *ngIf="actionOf(current).kind === 'subscribe' && !keepsCurrentCard(current) && !requested" type="button" class="cx-cta" [disabled]="saving" (click)="request(current)">{{ 'customer.request' | t }}</button>
+              <a *ngIf="expiredOf(current) as old" class="cx-quiet" [routerLink]="['/subscriptions/my-cards', old.subscriptionId]">{{ 'customer.action.viewMembership' | t }}</a>
+              <a *ngIf="actionOf(current).row?.subscriptionId && actionOf(current).kind !== 'subscribe'" class="cx-cta" [routerLink]="['/subscriptions/my-cards', actionOf(current).row!.subscriptionId]">{{ actionLabel(current) }}</a>
+            </div>
+          </div>
+        </header>
+        <sx-plan-content class="cxe-content" [class.is-forto]="isFortoName(merchant.name)" [plan]="current" [branches]="merchant?.branches || []"></sx-plan-content>
       </ng-container>
     </div>
   `,
@@ -343,8 +481,40 @@ export class ExplorePageComponent implements OnInit {
     readonly i18n: I18nService,
   ) {}
 
+  readonly hue = hueOf;
+  readonly initial = initialOf;
+  readonly flipped = new Set<string>();
+
   ngOnInit(): void {
     this.loadMerchants();
+  }
+
+  isFortoName(name: { ar?: string; en?: string } | string | null | undefined): boolean {
+    const text = typeof name === 'string' ? name : `${name?.ar ?? ''} ${name?.en ?? ''}`;
+    return /forto|فورتو/i.test(text);
+  }
+
+  flip(id: string): void {
+    if (!this.flipped.delete(id)) this.flipped.add(id);
+  }
+
+  tilt(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return;
+    const stage = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.sx-pcard-stage');
+    if (!stage) return;
+    const box = stage.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width;
+    const y = (event.clientY - box.top) / box.height;
+    stage.style.setProperty('--ry', `${((x - 0.5) * 14).toFixed(2)}deg`);
+    stage.style.setProperty('--rx', `${((0.5 - y) * 12).toFixed(2)}deg`);
+    stage.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`);
+    stage.style.setProperty('--gy', `${(y * 100).toFixed(1)}%`);
+  }
+
+  untilt(event: PointerEvent): void {
+    const stage = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.sx-pcard-stage');
+    stage?.style.removeProperty('--ry');
+    stage?.style.removeProperty('--rx');
   }
 
   loadMerchants(): void {
@@ -506,43 +676,46 @@ type HistoryTab = 'subscriptions' | 'pending' | 'redemptions' | 'payments' | 'pe
 @Component({
   selector: 'sx-customer-history',
   template: `
-    <div class="cx">
-      <div class="cx-tabs" role="tablist">
-        <button type="button" *ngFor="let item of tabs" [class.on]="tab === item" (click)="setTab(item)">{{ ('customer.tab.' + item) | t }}</button>
-      </div>
+    <div class="sx-page cx">
+      <sx-head [title]="'customer.historyTitle' | t" [subtitle]="'customer.historySubtitle' | t" icon="history"></sx-head>
+      <nav class="sx-tabs is-pills" role="tablist">
+        <button type="button" role="tab" *ngFor="let item of tabs" [class.on]="tab === item" (click)="setTab(item)">{{ ('customer.tab.' + item) | t }}</button>
+      </nav>
 
       <ng-container *ngIf="tab === 'subscriptions' || tab === 'pending'">
         <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
         <div *ngIf="loader.loading && !loader.data" class="cx-skel" aria-busy="true"></div>
         <sx-state *ngIf="loader.data && !visibleRows.length" code="EMPTY" [message]="(tab === 'pending' ? 'customer.noPending' : 'customer.noMemberships') | t"></sx-state>
-        <div class="cx-cards" *ngIf="visibleRows.length">
-          <article class="cx-sheet" *ngFor="let row of visibleRows">
-            <div class="cx-row">
-              <h2>{{ row.plan | loc }}</h2>
-              <sx-badge *ngIf="row.subscriptionStatus" kind="subscription" [value]="row.subscriptionStatus"></sx-badge>
+        <div class="cx-cards cx-grid" *ngIf="visibleRows.length">
+          <article class="sx-rec" *ngFor="let row of visibleRows" [style.--acc]="'hsl(' + hue(i18n.loc(row.merchant)) + ' 75% 52%)'">
+            <div class="sx-rec-top">
+              <span class="sx-rec-mark">{{ initial(i18n.loc(row.merchant)) }}</span>
+              <div class="sx-rec-title"><b>{{ row.plan | loc }}</b><small>{{ row.merchant | loc }}</small></div>
+              <sx-badge *ngIf="row.subscriptionStatus" class="sx-rec-end" kind="subscription" [value]="row.subscriptionStatus"></sx-badge>
             </div>
-            <p>{{ row.merchant | loc }}</p>
-            <p *ngIf="row.agreementStatus">{{ 'customer.agreement' | t }}: {{ row.agreementStatus }}</p>
-            <p class="cx-note" *ngIf="row.subscriptionStatus === 'pendingPayment'">{{ 'customer.pendingNoCard' | t }}</p>
-            <p class="cx-note" *ngIf="row.subscriptionStatus === 'pendingPayment'">{{ 'customer.pendingSteps' | t }}</p>
-            <p *ngIf="row.recordedPrice != null">{{ 'customer.recordedPrice' | t }}: {{ row.recordedPrice | money }}</p>
-            <p *ngIf="row.subscriptionStatus === 'pendingPayment' && row.listedPrice != null && row.listedPrice !== row.recordedPrice">{{ 'customer.listedPrice' | t }}: {{ row.listedPrice | money }}</p>
-            <p *ngIf="row.recordedDurationDays != null">{{ 'customer.recordedDuration' | t }}: {{ 'common.days' | t: { n: row.recordedDurationDays } }}</p>
-            <p *ngIf="row.requestedAt">{{ 'customer.requestedAt' | t }}: {{ row.requestedAt | sdatetime }}</p>
-            <p *ngIf="row.startDate || row.endDate">{{ row.startDate | sdate }} – {{ row.endDate | sdate }}</p>
-            <p *ngIf="row.remainingDays !== null">{{ 'subs.remaining' | t }} · {{ 'common.days' | t: { n: row.remainingDays } }}</p>
-            <p *ngIf="row.canRenew !== null && row.canRenew !== undefined">{{ renewalText(row) }}</p>
-            <p *ngIf="row.renewalUnavailableReason">{{ row.renewalUnavailableReason }}</p>
-            <div class="cx-actions">
-              <a *ngIf="row.subscriptionId" class="cx-cta" [routerLink]="['/subscriptions/my-cards', row.subscriptionId]">{{ 'myCards.details' | t }}</a>
-              <button *ngIf="row.subscriptionStatus === 'pendingPayment' && row.subscriptionId" type="button" class="cx-quiet" (click)="cancel(row)">{{ 'customer.cancelRequest' | t }}</button>
-            </div>
+            <p class="sx-rec-note" *ngIf="row.subscriptionStatus === 'pendingPayment'">{{ 'customer.pendingNoCard' | t }} {{ 'customer.pendingSteps' | t }}</p>
+            <dl class="sx-rec-facts">
+              <div *ngIf="row.recordedPrice != null"><dt>{{ 'customer.recordedPrice' | t }}</dt><dd>{{ row.recordedPrice | money }}</dd></div>
+              <div *ngIf="row.subscriptionStatus === 'pendingPayment' && row.listedPrice != null && row.listedPrice !== row.recordedPrice"><dt>{{ 'customer.listedPrice' | t }}</dt><dd>{{ row.listedPrice | money }}</dd></div>
+              <div *ngIf="row.recordedDurationDays != null"><dt>{{ 'customer.recordedDuration' | t }}</dt><dd>{{ 'common.days' | t: { n: row.recordedDurationDays } }}</dd></div>
+              <div *ngIf="row.requestedAt"><dt>{{ 'customer.requestedAt' | t }}</dt><dd>{{ row.requestedAt | sdatetime }}</dd></div>
+              <div *ngIf="row.startDate || row.endDate"><dt>{{ 'subs.start' | t }} – {{ 'subs.end' | t }}</dt><dd>{{ row.startDate | sdate }} – {{ row.endDate | sdate }}</dd></div>
+              <div *ngIf="row.remainingDays !== null"><dt>{{ 'subs.remaining' | t }}</dt><dd>{{ 'common.days' | t: { n: row.remainingDays } }}</dd></div>
+              <div *ngIf="row.agreementStatus"><dt>{{ 'customer.agreement' | t }}</dt><dd>{{ row.agreementStatus }}</dd></div>
+              <div *ngIf="row.canRenew !== null && row.canRenew !== undefined" class="is-wide"><dt>{{ 'customer.canRenew' | t }}</dt><dd>{{ renewalText(row) }}</dd></div>
+            </dl>
+            <p class="sx-rec-note" *ngIf="row.renewalUnavailableReason">{{ row.renewalUnavailableReason }}</p>
+            <footer class="sx-rec-foot">
+              <button *ngIf="row.subscriptionStatus === 'pendingPayment' && row.subscriptionId; else noCancel" type="button" class="btn btn-ghost" (click)="cancel(row)">{{ 'customer.cancelRequest' | t }}</button>
+              <ng-template #noCancel><span></span></ng-template>
+              <button type="button" class="btn btn-ghost sx-view-btn" (click)="detail = row"><sx-icon name="eye"></sx-icon>{{ 'common.view' | t }}</button>
+            </footer>
           </article>
         </div>
       </ng-container>
 
       <ng-container *ngIf="tab === 'redemptions' || tab === 'payments' || tab === 'periods'">
-        <div class="cx-filters">
+        <div class="sx-toolbar card cx-filters">
           <app-pick [options]="merchantOptions" [(ngModel)]="merchantId" (ngModelChange)="reloadHistory()" [placeholder]="'scope.allMerchants' | t"></app-pick>
           <app-pick [options]="cardOptions" [(ngModel)]="cardId" (ngModelChange)="reloadHistory()" [placeholder]="'customer.allCards' | t"></app-pick>
           <app-pick [options]="subscriptionOptions" [(ngModel)]="subscriptionId" (ngModelChange)="reloadHistory()" [placeholder]="'customer.allSubscriptions' | t"></app-pick>
@@ -554,56 +727,69 @@ type HistoryTab = 'subscriptions' | 'pending' | 'redemptions' | 'payments' | 'pe
         <sx-state *ngIf="historyError" code="UNKNOWN" [message]="historyError" [retryable]="true" (retry)="reloadHistory()"></sx-state>
         <div *ngIf="historyLoading" class="cx-skel" aria-busy="true"></div>
 
-        <div class="cx-cards" *ngIf="tab === 'redemptions' && !historyLoading">
-          <article class="cx-sheet" *ngFor="let row of redemptions">
-            <h2>{{ row.benefit | loc }}</h2>
-            <p>{{ row.merchant | loc }} · {{ row.plan | loc }}</p>
-            <p *ngIf="row.branch.ar || row.branch.en">{{ row.branch | loc }}</p>
-            <p *ngIf="row.sourceType">{{ row.sourceType }}</p>
-            <p *ngIf="row.cardNumber" dir="ltr">{{ row.cardNumber }}</p>
-            <p class="cx-note" *ngIf="!row.cardNumber && !row.cardId">{{ 'customer.noHistoricalCard' | t }}</p>
-            <p>{{ 'customer.subscriptionRef' | t }}: {{ row.subscriptionId }}</p>
-            <p *ngIf="row.quantity != null">{{ 'customer.quantity' | t }}: {{ row.quantity | snum }}</p>
-            <p>{{ row.redeemedAt | sdatetime }}</p>
-            <p *ngIf="row.originalPrice != null || row.specialPrice != null">
-              <span class="cx-was" *ngIf="row.originalPrice != null && row.specialPrice != null">{{ row.originalPrice | money }}</span>
-              <span *ngIf="row.specialPrice != null">{{ row.specialPrice | money }}</span>
-              <span *ngIf="row.specialPrice == null && row.originalPrice != null">{{ row.originalPrice | money }}</span>
-            </p>
-            <p *ngIf="row.isCancelled">{{ 'customer.cancelledRedemption' | t }}<span *ngIf="row.cancelledAt"> · {{ row.cancelledAt | sdatetime }}</span></p>
-          </article>
-        </div>
-
-        <div class="cx-cards" *ngIf="tab === 'payments' && !historyLoading">
-          <article class="cx-sheet" *ngFor="let row of payments">
-            <h2>{{ row.amount == null ? '—' : (row.amount | money) }}</h2>
-            <p>{{ row.merchant | loc }} · {{ row.plan | loc }}</p>
-            <p>{{ row.operationType || '—' }}</p>
-            <p *ngIf="row.cardNumber" dir="ltr">{{ row.cardNumber }}</p>
-            <p class="cx-note" *ngIf="!row.cardNumber && !row.cardId">{{ 'customer.noHistoricalCard' | t }}</p>
-            <p>{{ 'customer.subscriptionRef' | t }}: {{ row.subscriptionId }}</p>
-            <p *ngIf="row.branch.ar || row.branch.en">{{ row.branch | loc }}</p>
-            <p>{{ row.paidAt | sdatetime }}</p>
-            <p *ngIf="row.paymentId">{{ 'customer.paymentId' | t }}: {{ row.paymentId }}</p>
-          </article>
-        </div>
-
-        <div class="cx-cards" *ngIf="tab === 'periods' && !historyLoading">
-          <article class="cx-sheet" *ngFor="let row of periods">
-            <h2>{{ row.plan | loc }}</h2>
-            <p>{{ row.merchant | loc }}</p>
-            <p *ngIf="row.subscriptionPeriodId">{{ 'customer.periodId' | t }}: {{ row.subscriptionPeriodId }}</p>
-            <p>{{ row.startsAt | sdate }} – {{ row.endsAt | sdate }}</p>
-            <p *ngIf="row.recordedPrice != null">{{ 'customer.recordedPrice' | t }}: {{ row.recordedPrice | money }}</p>
-            <p *ngIf="row.recordedDurationDays != null">{{ 'customer.recordedDuration' | t }}: {{ 'common.days' | t: { n: row.recordedDurationDays } }}</p>
-            <p>{{ row.status }}<span *ngIf="row.agreementStatus"> · {{ row.agreementStatus }}</span></p>
-            <p *ngIf="row.cardNumber" dir="ltr">{{ row.cardNumber }}</p>
-            <p *ngIf="row.renewedFromSubscriptionId">{{ 'customer.renewedFrom' | t }}: {{ row.renewedFromSubscriptionId }}</p>
-            <p *ngIf="row.nextSubscriptionId">{{ 'customer.renewedTo' | t }}: {{ row.nextSubscriptionId }}</p>
-            <div *ngFor="let payment of row.payments">
-              <small>{{ payment.amount == null ? '—' : (payment.amount | money) }} · {{ payment.paidAt | sdatetime }}</small>
+        <div class="cx-cards cx-grid" *ngIf="tab === 'redemptions' && !historyLoading">
+          <article class="sx-rec" [class.is-quiet]="row.isCancelled" *ngFor="let row of redemptions" [style.--acc]="'hsl(' + hue(i18n.loc(row.merchant)) + ' 75% 52%)'">
+            <div class="sx-rec-top">
+              <span class="sx-rec-mark"><sx-icon name="redeem"></sx-icon></span>
+              <div class="sx-rec-title"><b>{{ row.benefit | loc }}</b><small>{{ row.merchant | loc }} · {{ row.redeemedAt | sdatetime }}</small></div>
+              <sx-badge class="sx-rec-end" kind="redemption" [value]="row.isCancelled ? 'cancelled' : 'completed'"></sx-badge>
             </div>
-            <a class="cx-quiet" [routerLink]="['/subscriptions/my-cards', row.subscriptionId]">{{ 'myCards.details' | t }}</a>
+            <div class="sx-rec-price" *ngIf="row.specialPrice != null || row.originalPrice != null">
+              <b class="sx-num">{{ (row.specialPrice != null ? row.specialPrice : row.originalPrice) | money }}</b>
+              <span class="cx-was" *ngIf="row.originalPrice != null && row.specialPrice != null">{{ row.originalPrice | money }}</span>
+            </div>
+            <dl class="sx-rec-facts">
+              <div class="is-wide"><dt>{{ 'common.plan' | t }}</dt><dd>{{ row.plan | loc }}</dd></div>
+              <div *ngIf="row.branch.ar || row.branch.en"><dt>{{ 'common.branch' | t }}</dt><dd>{{ row.branch | loc }}</dd></div>
+              <div *ngIf="row.cardNumber"><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code" dir="ltr">{{ row.cardNumber }}</code></dd></div>
+              <div *ngIf="row.quantity != null && row.quantity !== 1"><dt>{{ 'customer.quantity' | t }}</dt><dd>{{ row.quantity | snum }}</dd></div>
+            </dl>
+            <p class="sx-rec-note" *ngIf="!row.cardNumber && !row.cardId">{{ 'customer.noHistoricalCard' | t }}</p>
+            <p class="sx-rec-note" *ngIf="row.isCancelled && row.cancelledAt">{{ 'customer.cancelledRedemption' | t }} · {{ row.cancelledAt | sdatetime }}</p>
+          </article>
+        </div>
+
+        <div class="cx-cards cx-grid" *ngIf="tab === 'payments' && !historyLoading">
+          <article class="sx-rec" *ngFor="let row of payments" [style.--acc]="'hsl(' + hue(i18n.loc(row.merchant)) + ' 75% 52%)'">
+            <div class="sx-rec-top">
+              <span class="sx-rec-mark"><sx-icon name="payments"></sx-icon></span>
+              <div class="sx-rec-title"><b>{{ row.operationType || '—' }}</b><small>{{ row.paidAt | sdatetime }}</small></div>
+            </div>
+            <div class="sx-rec-price"><b class="sx-num">{{ row.amount == null ? '—' : (row.amount | money) }}</b></div>
+            <dl class="sx-rec-facts">
+              <div><dt>{{ 'common.merchant' | t }}</dt><dd>{{ row.merchant | loc }}</dd></div>
+              <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ row.plan | loc }}</dd></div>
+              <div *ngIf="row.branch.ar || row.branch.en"><dt>{{ 'common.branch' | t }}</dt><dd>{{ row.branch | loc }}</dd></div>
+              <div *ngIf="row.cardNumber"><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code" dir="ltr">{{ row.cardNumber }}</code></dd></div>
+            </dl>
+            <p class="sx-rec-note" *ngIf="!row.cardNumber && !row.cardId">{{ 'customer.noHistoricalCard' | t }}</p>
+            <footer class="sx-rec-foot" *ngIf="row.paymentId">
+              <span>{{ 'customer.paymentId' | t }}: {{ row.paymentId }}</span>
+            </footer>
+          </article>
+        </div>
+
+        <div class="cx-cards cx-grid" *ngIf="tab === 'periods' && !historyLoading">
+          <article class="sx-rec" *ngFor="let row of periods" [style.--acc]="'hsl(' + hue(i18n.loc(row.merchant)) + ' 75% 52%)'">
+            <div class="sx-rec-top">
+              <span class="sx-rec-mark">{{ initial(i18n.loc(row.merchant)) }}</span>
+              <div class="sx-rec-title"><b>{{ row.plan | loc }}</b><small>{{ row.merchant | loc }}</small></div>
+              <span class="sx-tag sx-rec-end">{{ row.status }}</span>
+            </div>
+            <dl class="sx-rec-facts">
+              <div class="is-wide"><dt>{{ 'subs.start' | t }} – {{ 'subs.end' | t }}</dt><dd>{{ row.startsAt | sdate }} – {{ row.endsAt | sdate }}</dd></div>
+              <div *ngIf="row.recordedPrice != null"><dt>{{ 'customer.recordedPrice' | t }}</dt><dd>{{ row.recordedPrice | money }}</dd></div>
+              <div *ngIf="row.recordedDurationDays != null"><dt>{{ 'customer.recordedDuration' | t }}</dt><dd>{{ 'common.days' | t: { n: row.recordedDurationDays } }}</dd></div>
+              <div *ngIf="row.cardNumber"><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code" dir="ltr">{{ row.cardNumber }}</code></dd></div>
+              <div *ngIf="row.agreementStatus"><dt>{{ 'customer.agreement' | t }}</dt><dd>{{ row.agreementStatus }}</dd></div>
+              <div *ngIf="row.renewedFromSubscriptionId"><dt>{{ 'customer.renewedFrom' | t }}</dt><dd>{{ row.renewedFromSubscriptionId }}</dd></div>
+              <div *ngIf="row.nextSubscriptionId"><dt>{{ 'customer.renewedTo' | t }}</dt><dd>{{ row.nextSubscriptionId }}</dd></div>
+            </dl>
+            <p class="sx-rec-note" *ngFor="let payment of row.payments">{{ payment.amount == null ? '—' : (payment.amount | money) }} · {{ payment.paidAt | sdatetime }}</p>
+            <footer class="sx-rec-foot">
+              <span></span>
+              <a class="btn btn-ghost sx-view-btn" [routerLink]="['/subscriptions/my-cards', row.subscriptionId]"><sx-icon name="eye"></sx-icon>{{ 'common.view' | t }}</a>
+            </footer>
           </article>
         </div>
 
@@ -615,6 +801,38 @@ type HistoryTab = 'subscriptions' | 'pending' | 'redemptions' | 'payments' | 'pe
         </div>
         <p class="cx-note" *ngIf="historyTotal !== null">{{ 'customer.totalRows' | t: { n: historyTotal } }}</p>
       </ng-container>
+      <sx-modal [open]="!!detail" [title]="'customer.subscriptions' | t" size="md" (closed)="detail = null">
+        <div class="sx-audit-story" *ngIf="detail as r">
+          <header>
+            <span class="sx-audit-mark tone-brand"><sx-icon name="subscriptions"></sx-icon></span>
+            <div>
+              <b>{{ r.plan | loc }}</b>
+              <small>{{ r.merchant | loc }}</small>
+            </div>
+            <sx-badge *ngIf="r.subscriptionStatus" kind="subscription" [value]="r.subscriptionStatus"></sx-badge>
+          </header>
+          <p class="sx-rec-note" *ngIf="r.subscriptionStatus === 'pendingPayment'">{{ 'customer.pendingNoCard' | t }} {{ 'customer.pendingSteps' | t }}</p>
+          <dl class="sx-kv">
+            <div *ngIf="r.cardNumber"><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code" dir="ltr">{{ r.cardNumber }}</code></dd></div>
+            <div *ngIf="r.cardStatus"><dt>{{ 'common.status' | t }}</dt><dd><sx-badge kind="card" [value]="r.cardStatus"></sx-badge></dd></div>
+            <div *ngIf="r.startDate"><dt>{{ 'subs.start' | t }}</dt><dd>{{ r.startDate | sdate }}</dd></div>
+            <div *ngIf="r.endDate"><dt>{{ 'subs.end' | t }}</dt><dd>{{ r.endDate | sdate }}</dd></div>
+            <div *ngIf="r.remainingDays !== null"><dt>{{ 'subs.remaining' | t }}</dt><dd>{{ 'common.days' | t: { n: r.remainingDays } }}</dd></div>
+            <div *ngIf="r.recordedPrice != null"><dt>{{ 'customer.recordedPrice' | t }}</dt><dd>{{ r.recordedPrice | money }}</dd></div>
+            <div *ngIf="r.subscriptionStatus === 'pendingPayment' && r.listedPrice != null && r.listedPrice !== r.recordedPrice"><dt>{{ 'customer.listedPrice' | t }}</dt><dd>{{ r.listedPrice | money }}</dd></div>
+            <div *ngIf="r.recordedDurationDays != null"><dt>{{ 'customer.recordedDuration' | t }}</dt><dd>{{ 'common.days' | t: { n: r.recordedDurationDays } }}</dd></div>
+            <div *ngIf="r.requestedAt"><dt>{{ 'customer.requestedAt' | t }}</dt><dd>{{ r.requestedAt | sdatetime }}</dd></div>
+            <div *ngIf="r.agreementStatus"><dt>{{ 'customer.agreement' | t }}</dt><dd>{{ r.agreementStatus }}</dd></div>
+            <div *ngIf="r.canRenew !== null && r.canRenew !== undefined"><dt>{{ 'customer.canRenew' | t }}</dt><dd>{{ renewalText(r) }}</dd></div>
+            <div *ngIf="r.renewalUnavailableReason"><dt>{{ 'dialog.reason' | t }}</dt><dd>{{ r.renewalUnavailableReason }}</dd></div>
+          </dl>
+        </div>
+        <div sx-footer>
+          <button type="button" class="btn btn-ghost" (click)="detail = null">{{ 'common.close' | t }}</button>
+          <button *ngIf="detail?.subscriptionStatus === 'pendingPayment' && detail?.subscriptionId" type="button" class="btn btn-ghost tone-danger" (click)="cancel(detail!); detail = null">{{ 'customer.cancelRequest' | t }}</button>
+          <a *ngIf="detail?.subscriptionId" class="btn" [routerLink]="['/subscriptions/my-cards', detail!.subscriptionId]" (click)="detail = null">{{ 'myCards.details' | t }}</a>
+        </div>
+      </sx-modal>
     </div>
   `,
 })
@@ -643,13 +861,17 @@ export class CustomerHistoryComponent implements OnInit, OnDestroy {
   historyTotal: number | null = null;
   historyLoading = false;
   historyError = '';
+  detail: MemberCard | null = null;
 
   constructor(
     private readonly api: SubscriptionsApi,
     private readonly toast: ToastService,
-    private readonly i18n: I18nService,
+    readonly i18n: I18nService,
     private readonly route: ActivatedRoute,
   ) {}
+
+  readonly hue = hueOf;
+  readonly initial = initialOf;
 
   get visibleRows(): MemberCard[] {
     if (this.tab === 'pending') return this.rows.filter((row) => row.subscriptionStatus === 'pendingPayment');
@@ -805,7 +1027,8 @@ export class CustomerHistoryComponent implements OnInit, OnDestroy {
 @Component({
   selector: 'sx-customer-profile',
   template: `
-    <div class="cx">
+    <div class="sx-page cx">
+      <sx-head [title]="'customer.profileTitle' | t" [subtitle]="'customer.profileSubtitle' | t" icon="user"></sx-head>
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
       <div class="cx-split" *ngIf="loader.data as profile">
         <article class="cx-sheet">

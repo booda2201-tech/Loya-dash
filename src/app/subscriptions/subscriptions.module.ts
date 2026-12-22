@@ -20,7 +20,7 @@ import { ActivatePageComponent } from './pages/activate/activate.component';
 import { BatchesPageComponent } from './pages/batches/batches.component';
 import { BranchesPageComponent } from './pages/branches/branches.component';
 import { CustomerHistoryComponent, CustomerHomeComponent, CustomerProfileComponent, ExplorePageComponent } from './pages/customer/customer.pages';
-import { MemberQrComponent, MyCardDetailPageComponent, MyCardsPageComponent } from './pages/my-cards/my-cards.components';
+import { MemberQrComponent, MyCardDetailPageComponent, MyCardsPageComponent, PassCardComponent } from './pages/my-cards/my-cards.components';
 import { CardsPageComponent } from './pages/cards/cards.component';
 import { CashiersPageComponent } from './pages/cashiers/cashiers.component';
 import { MerchantsPageComponent } from './pages/merchants/merchants.component';
@@ -40,10 +40,20 @@ import { ScanPageComponent } from './pages/scan/scan.component';
 import { PendingRequestsPageComponent } from './pages/pending/pending.component';
 import { SubscriptionDetailPageComponent, SubscriptionsPageComponent } from './pages/subscriptions/subscriptions.components';
 import { SubShellComponent } from './shell/shell.component';
-import { PageHeadComponent, ModalComponent, StatCardComponent, StateViewComponent, StatusBadgeComponent } from './ui/basic.components';
+import { InfoTipComponent, PageHeadComponent, ModalComponent, StatCardComponent, StateViewComponent, StatusBadgeComponent } from './ui/basic.components';
 import { BenefitCardComponent, BenefitsEditorComponent, ImagePreviewComponent, PlanBenefitsComponent } from './ui/benefits.components';
 import { ContentBrowserComponent, ContentCardComponent, MembershipContentComponent, PlanContentComponent } from './ui/content.components';
-import { CompareChartComponent, LineChartComponent } from './ui/charts.component';
+import {
+  CapsuleBarsComponent,
+  CompareChartComponent,
+  LineChartComponent,
+  RatioStripComponent,
+  SparklineComponent,
+  StatusRingComponent,
+  TickedGaugeComponent,
+} from './ui/charts.component';
+import { ColumnToggleComponent, FilterPillsComponent, IdentCellComponent, ViewStyleSwitchComponent } from './ui/luxe.components';
+import { CountUpDirective, SlideIndicatorDirective } from './ui/motion.directives';
 import { OverlaysComponent } from './ui/dialogs.component';
 import { FinderComponent } from './ui/finder.component';
 import { SxIconComponent } from './ui/icon.component';
@@ -111,6 +121,7 @@ const routes: Routes = [
     SubShellComponent,
     SxIconComponent,
     PageHeadComponent,
+    InfoTipComponent,
     StatusBadgeComponent,
     StatCardComponent,
     StateViewComponent,
@@ -124,6 +135,17 @@ const routes: Routes = [
     FinderComponent,
     LineChartComponent,
     CompareChartComponent,
+    StatusRingComponent,
+    TickedGaugeComponent,
+    CapsuleBarsComponent,
+    SparklineComponent,
+    RatioStripComponent,
+    IdentCellComponent,
+    FilterPillsComponent,
+    ColumnToggleComponent,
+    ViewStyleSwitchComponent,
+    CountUpDirective,
+    SlideIndicatorDirective,
     ActionMenuComponent,
     BenefitCardComponent,
     PlanBenefitsComponent,
@@ -134,6 +156,7 @@ const routes: Routes = [
     BenefitsEditorComponent,
     ImagePreviewComponent,
     MemberQrComponent,
+    PassCardComponent,
     // helpers
     TPipe,
     StatusTextPipe,

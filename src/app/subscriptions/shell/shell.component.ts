@@ -15,7 +15,7 @@ import { SubLookupsService } from '../core/lookups.service';
 import { SubRole } from '../core/models';
 import { SubScopeService } from '../core/scope.service';
 import { PREVIEW_ROLES, SubSessionService } from '../core/session.service';
-import { MobileNav, NavGroup, mobileNavFor, navFor } from './nav';
+import { MobileNav, NavGroup, NavSection, mobileNavFor, navFor, sectionOf, sectionsFor } from './nav';
 
 @Component({
   selector: 'sx-shell',
@@ -24,6 +24,9 @@ import { MobileNav, NavGroup, mobileNavFor, navFor } from './nav';
 export class SubShellComponent implements OnInit, OnDestroy {
   readonly previewRoles = PREVIEW_ROLES;
   groups: NavGroup[] = [];
+  /** Management sidebar: seven sections, their pages shown as tabs above the page. */
+  sections: NavSection[] = [];
+  activeSection: NavSection | null = null;
   titleKey = 'nav.overview';
   merchantOptions: PickOption[] = [];
   branchOptions: PickOption[] = [];
@@ -75,6 +78,7 @@ export class SubShellComponent implements OnInit, OnDestroy {
         this.navigations++;
         this.readTitle();
         this.readBack();
+        this.readSection();
         this.sidebar.setMobileOpen(false);
         this.setMore(false);
         if (this.isPhone) {
@@ -83,8 +87,23 @@ export class SubShellComponent implements OnInit, OnDestroy {
       });
   }
 
+  /** True from tablet width up. The cashier and the customer share the floating management shell there; phones keep their own dock and scan orb. */
+  desk = !window.matchMedia('(max-width: 767.98px)').matches;
+
+  /** The customer keeps its own tablet layout, so it joins the floating shell from 1024px. */
+  wide = window.matchMedia('(min-width: 1024px)').matches;
+
+  private readonly deskQuery = window.matchMedia('(max-width: 767.98px)');
+  private readonly wideQuery = window.matchMedia('(min-width: 1024px)');
+  private readonly onDeskChange = (): void => {
+    this.zone.run(() => {
+      this.desk = !this.deskQuery.matches;
+      this.wide = this.wideQuery.matches;
+    });
+  };
+
   get isManagement(): boolean {
-    return this.session.isAdmin || this.session.isMerchant;
+    return this.session.isAdmin || this.session.isMerchant || (this.session.isCashier && this.desk) || (this.session.isCustomer && this.wide);
   }
 
   /** Collapsed rail hides labels. The tablet and phone drawer always shows them. */
@@ -125,10 +144,14 @@ export class SubShellComponent implements OnInit, OnDestroy {
     // Scroll events fire constantly: listen outside Angular and only re-enter the zone when the state flips.
     this.zone.runOutsideAngular(() => window.addEventListener('scroll', this.onScroll, { passive: true }));
     this.onScroll();
+    this.deskQuery.addEventListener('change', this.onDeskChange);
+    this.wideQuery.addEventListener('change', this.onDeskChange);
   }
 
   ngOnDestroy(): void {
     window.removeEventListener('scroll', this.onScroll);
+    this.deskQuery.removeEventListener('change', this.onDeskChange);
+    this.wideQuery.removeEventListener('change', this.onDeskChange);
     this.setMore(false);
     this.i18n.release();
   }
@@ -260,8 +283,24 @@ export class SubShellComponent implements OnInit, OnDestroy {
 
   private buildNav(role: SubRole = this.session.role): void {
     this.groups = navFor(role);
+    this.sections = sectionsFor(role);
     this.mobile = mobileNavFor(role);
     this.readBack();
+    this.readSection();
+  }
+
+  trackSection(_: number, section: NavSection): string {
+    return section.key;
+  }
+
+  /** First page of a section: the sidebar entry opens it. */
+  sectionLink(section: NavSection): string[] {
+    const path = section.tabs[0]?.path ?? '';
+    return path ? ['/subscriptions', path] : ['/subscriptions'];
+  }
+
+  private readSection(): void {
+    this.activeSection = sectionOf(this.sections, this.router.url);
   }
 
   private loadReference(): void {

@@ -8,6 +8,8 @@ import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { SubSessionService } from '../../core/session.service';
 import { ToastService } from '../../core/toast.service';
+import { MenuAction } from '../../ui/menu.component';
+import { ViewStyleService } from '../../ui/luxe.components';
 import { TableCol } from '../../ui/table.component';
 
 interface BranchForm {
@@ -36,44 +38,34 @@ const PHONE = /^\+?[\d\s-]{7,20}$/;
           <sx-icon name="search"></sx-icon>
           <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'branches.search' | t" />
         </label>
+        <sx-view-style></sx-view-style>
       </div></div>
 
-      <sx-table [list]="list" [cols]="cols">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <strong *ngSwitchCase="'name'">{{ row.name | loc }}</strong>
-            <span *ngSwitchCase="'address'">{{ (row.address | loc) || '—' }}</span>
-            <span *ngSwitchCase="'phone'" dir="ltr">{{ row.phone || '—' }}</span>
-            <sx-badge *ngSwitchCase="'status'" kind="account" [value]="row.active ? 'enabled' : 'disabled'"></sx-badge>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <button *ngIf="session.isMerchant" type="button" class="btn btn-icon" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
-          <button *ngIf="session.isMerchant" type="button" class="btn btn-icon tone-danger" [attr.aria-label]="'branches.delete' | t" (click)="remove(row)"><sx-icon name="xCircle"></sx-icon></button>
-        </ng-template>
+      <sx-table class="is-gallery" [attr.data-view]="view.value" [list]="list" [cols]="cols">
         <ng-template #card let-row>
-          <article class="sx-rec" [class.is-quiet]="!row.active">
+          <article class="sx-rec is-ribbon has-menu" [class.is-quiet]="!row.active">
             <div class="sx-rec-top">
-              <span class="sx-rec-mark"><sx-icon name="store"></sx-icon></span>
+              <span class="sx-rec-mark is-solid"><sx-icon name="store"></sx-icon></span>
               <div class="sx-rec-title"><b>{{ row.name | loc }}</b><small *ngIf="session.isAdmin">{{ row.merchant | loc }}</small></div>
               <sx-badge class="sx-rec-end" kind="account" [value]="row.active ? 'enabled' : 'disabled'"></sx-badge>
             </div>
             <dl class="sx-rec-facts">
               <div class="is-wide"><dt>{{ 'branches.address' | t }}</dt><dd>{{ (row.address | loc) || '—' }}</dd></div>
               <div><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ row.phone || '—' }}</span></dd></div>
+              <div><dt>{{ 'common.status' | t }}</dt><dd>{{ ('status.account.' + (row.active ? 'enabled' : 'disabled')) | t }}</dd></div>
             </dl>
             <footer class="sx-rec-foot">
               <span></span>
-              <div class="sx-row-actions">
-                <button *ngIf="session.isMerchant" type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
-                <button *ngIf="session.isMerchant" type="button" class="btn btn-icon tone-danger" [attr.title]="'branches.delete' | t" [attr.aria-label]="'branches.delete' | t" (click)="remove(row)"><sx-icon name="xCircle"></sx-icon></button>
+              <div class="sx-row-actions" *appCan="'branches.manage'">
+                <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
+                <sx-menu [actions]="menuFor(row)" (pick)="onMenu(row, $event)"></sx-menu>
               </div>
             </footer>
           </article>
         </ng-template>
       </sx-table>
 
-      <sx-modal [open]="!!form" [title]="(editing ? 'branches.edit' : 'branches.add') | t" size="md" [busy]="saving" (closed)="closeForm()">
+      <sx-modal [drawer]="true" [open]="!!form" [title]="(editing ? 'branches.edit' : 'branches.add') | t" size="md" [busy]="saving" (closed)="closeForm()">
         <form class="sx-form" id="branch-form" *ngIf="form as f" (ngSubmit)="save()" novalidate>
           <div class="sx-form-grid">
             <div class="sx-field">
@@ -123,6 +115,7 @@ export class BranchesPageComponent implements OnInit {
   errors: Record<string, string> = {};
   saving = false;
   saveError: ApiError | null = null;
+  private readonly menus = new Map<string, MenuAction[]>();
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -132,6 +125,7 @@ export class BranchesPageComponent implements OnInit {
     private readonly scope: SubScopeService,
     private readonly i18n: I18nService,
     readonly session: SubSessionService,
+    readonly view: ViewStyleService,
     destroyRef: DestroyRef,
   ) {
     this.list = new PagedList((query) => this.api.branches(query), destroyRef, scope, { merchant: true });
@@ -171,6 +165,50 @@ export class BranchesPageComponent implements OnInit {
           phone: '',
           active: true,
         };
+  }
+
+  menuFor(row: BranchRecord): MenuAction[] {
+    const key = `${row.active}:${this.session.isMerchant}`;
+    let actions = this.menus.get(key);
+    if (!actions) {
+      actions = [
+        row.active
+          ? { id: 'deactivate', label: 'branches.deactivate', icon: 'pause', tone: 'warn' as const }
+          : { id: 'activate', label: 'branches.activate', icon: 'play', tone: 'ok' as const },
+        ...(this.session.isMerchant ? [{ id: 'delete', label: 'branches.delete', icon: 'xCircle', tone: 'danger' as const }] : []),
+      ];
+      this.menus.set(key, actions);
+    }
+    return actions;
+  }
+
+  onMenu(row: BranchRecord, action: MenuAction): void {
+    if (action.id === 'delete') void this.remove(row);
+    else void this.toggle(row, action.id === 'activate');
+  }
+
+  /** Flips the active flag through the same upsert the edit form uses, keeping every other field. */
+  async toggle(row: BranchRecord, active: boolean): Promise<void> {
+    const confirmed = await this.dialog.confirm({
+      title: this.i18n.t(active ? 'branches.activate' : 'branches.deactivate'),
+      message: this.i18n.loc(row.name),
+      tone: active ? 'default' : 'warn',
+      reason: 'none',
+      confirmLabel: this.i18n.t(active ? 'branches.activate' : 'branches.deactivate'),
+      run: () =>
+        this.api.saveBranch(row.id, {
+          merchantId: row.merchantId,
+          name: row.name,
+          address: row.address,
+          phone: row.phone,
+          active,
+        }),
+    });
+    if (!confirmed) return;
+    this.toast.success(this.i18n.t('branches.statusSaved'));
+    this.lookups.reset();
+    this.lookups.load().subscribe();
+    this.list.reload();
   }
 
   async remove(row: BranchRecord): Promise<void> {

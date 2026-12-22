@@ -16,8 +16,8 @@ const SCAN_INTERVAL_MS = 280;
   selector: 'sx-qr-scanner',
   template: `
     <div class="sx-scanner">
-      <button type="button" class="btn" *ngIf="supported && !scanning" (click)="start()" [disabled]="disabled">
-        <sx-icon name="camera"></sx-icon>{{ 'scan.camera' | t }}
+      <button type="button" class="btn sx-camera-btn" *ngIf="supported && !scanning" (click)="start()" [disabled]="disabled">
+        <sx-icon name="camera"></sx-icon>{{ 'scan.cameraDevice' | t }}
       </button>
       <button type="button" class="btn btn-ghost" *ngIf="scanning" (click)="stop()">
         <sx-icon name="x"></sx-icon>{{ 'scan.stopCamera' | t }}

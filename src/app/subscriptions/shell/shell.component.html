@@ -11,31 +11,59 @@
       </div>
     </div>
 
-    <nav>
+    <a
+      *ngIf="sections.length || (session.isCashier && isManagement)"
+      class="sx-side-cta"
+      routerLink="/subscriptions/scan"
+      routerLinkActive="is-active"
+      [attr.title]="showNavLabel ? null : ('nav.scanCta' | t)"
+      [attr.aria-label]="'nav.scanCta' | t"
+    >
+      <span class="sx-nav-ico" aria-hidden="true"><sx-icon name="scan"></sx-icon></span>
+      <span *ngIf="showNavLabel">{{ 'nav.scanCta' | t }}</span>
+    </a>
+
+    <nav *ngIf="sections.length">
+      <a
+        *ngFor="let section of sections; trackBy: trackSection"
+        class="sx-nav-item"
+        [class.is-active]="section === activeSection"
+        [routerLink]="sectionLink(section)"
+        [attr.aria-current]="section === activeSection ? 'page' : null"
+        [attr.title]="showNavLabel ? null : (section.label | t)"
+      >
+        <span class="sx-nav-ico" aria-hidden="true"><sx-icon [name]="section.icon"></sx-icon></span>
+        <span *ngIf="showNavLabel">{{ section.label | t }}</span>
+      </a>
+    </nav>
+
+    <nav *ngIf="!sections.length">
       <ng-container *ngFor="let group of groups; trackBy: trackGroup">
         <p class="sx-nav-group" *ngIf="!sidebar.collapsed">{{ group.label | t }}</p>
+        <ng-container *ngFor="let item of group.items">
         <a
-          *ngFor="let item of group.items"
+          *ngIf="!(isManagement && session.isCashier && item.path === 'scan')"
           class="sx-nav-item"
           [routerLink]="item.path ? ['/subscriptions', item.path] : ['/subscriptions']"
           routerLinkActive="is-active"
           [routerLinkActiveOptions]="{ exact: item.exact }"
           [attr.title]="showNavLabel ? null : (item.label | t)"
         >
-          <sx-icon [name]="item.icon"></sx-icon>
+          <span class="sx-nav-ico" aria-hidden="true"><sx-icon [name]="item.icon"></sx-icon></span>
           <span *ngIf="showNavLabel">{{ item.label | t }}</span>
         </a>
+        </ng-container>
       </ng-container>
     </nav>
 
     <div class="sx-side-foot">
       <button type="button" class="sx-nav-item as-button" (click)="leave()" [attr.title]="showNavLabel ? null : ('nav.exit' | t)">
-        <sx-icon name="logout"></sx-icon>
+        <span class="sx-nav-ico" aria-hidden="true"><sx-icon name="logout"></sx-icon></span>
         <span *ngIf="showNavLabel">{{ 'nav.exit' | t }}</span>
       </button>
-      <button *ngIf="!session.isCustomer" type="button" class="sx-nav-item as-button sx-collapse" (click)="sidebar.toggleCollapsed()" [attr.title]="(sidebar.collapsed ? 'nav.expand' : 'nav.collapse') | t">
-        <sx-icon name="menu"></sx-icon>
-        <span *ngIf="showNavLabel">{{ 'nav.collapse' | t }}</span>
+      <button *ngIf="!session.isCustomer" type="button" class="sx-nav-item as-button sx-collapse" (click)="sidebar.toggleCollapsed()" [attr.title]="(sidebar.collapsed ? 'nav.expand' : 'nav.collapse') | t" [attr.aria-label]="(sidebar.collapsed ? 'nav.expand' : 'nav.collapse') | t">
+        <span class="sx-nav-ico" aria-hidden="true"><sx-icon [name]="sidebar.collapsed === i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></span>
+        <span *ngIf="showNavLabel && !sections.length">{{ 'nav.collapse' | t }}</span>
       </button>
     </div>
   </aside>
@@ -79,51 +107,65 @@
     </div>
 
     <header class="sx-top">
-      <button type="button" class="btn btn-icon sx-menu" [attr.aria-label]="'nav.title' | t" (click)="sidebar.setMobileOpen(true)">
-        <sx-icon name="menu"></sx-icon>
-      </button>
-      <h1 class="sx-top-title" *ngIf="!isManagement">{{ titleKey | t }}</h1>
-      <div class="sx-top-context" *ngIf="isManagement">
-        <div class="sx-top-merchant" *ngIf="session.isAdmin">
-          <app-pick [options]="merchantOptions" [ngModel]="scope.merchantId" (ngModelChange)="scope.setMerchant($event)" [placeholder]="'scope.allMerchants' | t"></app-pick>
-        </div>
-        <strong class="sx-merchant-name" *ngIf="session.isMerchant" [class.is-warn]="!hasCashierMerchant">{{ hasCashierMerchant ? cashierMerchant : ('scope.noMerchant' | t) }}</strong>
-        <div class="sx-preview" *ngIf="session.isPreview">
-          <div class="sx-seg" role="group" [attr.aria-label]="'preview.label' | t">
-            <button *ngFor="let role of previewRoles" type="button" [class.on]="session.role === role" [disabled]="switching" (click)="switchRole(role)">{{ 'role.' + role | t }}</button>
+      <div class="sx-top-inner">
+        <button type="button" class="btn btn-icon sx-menu" [attr.aria-label]="'nav.title' | t" (click)="sidebar.setMobileOpen(true)">
+          <sx-icon name="menu"></sx-icon>
+        </button>
+        <h1 class="sx-top-title" *ngIf="!isManagement">{{ titleKey | t }}</h1>
+        <div class="sx-top-context" *ngIf="isManagement">
+          <div class="sx-top-merchant" *ngIf="session.isAdmin">
+            <sx-icon name="store" class="sx-top-merchant-ico"></sx-icon>
+            <app-pick [options]="merchantOptions" [ngModel]="scope.merchantId" (ngModelChange)="scope.setMerchant($event)" [placeholder]="'scope.allMerchants' | t"></app-pick>
+          </div>
+          <strong class="sx-merchant-name" *ngIf="session.isMerchant || session.isCashier" [class.is-warn]="!hasCashierMerchant">
+            <sx-icon name="store"></sx-icon>{{ hasCashierMerchant ? cashierMerchant : ('scope.noMerchant' | t) }}
+          </strong>
+          <ng-container *ngIf="session.isCashier">
+            <strong class="sx-merchant-name is-warn" *ngIf="!session.profile?.branches?.length"><sx-icon name="mapPin"></sx-icon>{{ 'scope.noBranches' | t }}</strong>
+            <strong class="sx-merchant-name" *ngIf="singleBranch"><sx-icon name="mapPin"></sx-icon>{{ singleBranch }}</strong>
+            <div class="sx-top-merchant" *ngIf="(session.profile?.branches?.length ?? 0) > 1">
+              <sx-icon name="mapPin" class="sx-top-merchant-ico"></sx-icon>
+              <app-pick [options]="branchOptions" [ngModel]="scope.branchId" (ngModelChange)="setBranch($event)" [placeholder]="'common.branch' | t"></app-pick>
+            </div>
+          </ng-container>
+          <div class="sx-preview" *ngIf="session.isPreview">
+            <div class="sx-seg" role="group" [attr.aria-label]="'preview.label' | t">
+              <button *ngFor="let role of previewRoles" type="button" [class.on]="session.role === role" [disabled]="switching" (click)="switchRole(role)">{{ 'role.' + role | t }}</button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="sx-top-tools">
-        <button type="button" class="btn btn-icon" [attr.aria-label]="'common.language' | t" [attr.title]="'common.language' | t" (click)="toggleLang()">
-          <span class="sx-lang">{{ i18n.lang === 'ar' ? 'EN' : 'ع' }}</span>
-        </button>
-        <button type="button" class="btn btn-icon" [attr.aria-label]="'common.theme' | t" (click)="flipTheme($event)">
-          <sx-icon [name]="theme.theme === 'dark' ? 'sun' : 'moon'"></sx-icon>
-        </button>
-        <div class="sx-account" *ngIf="isManagement && session.profile">
-          <button type="button" class="sx-account-btn" [attr.aria-expanded]="accountOpen" (click)="accountOpen = !accountOpen">
-            <span class="sx-avatar">{{ initials }}</span>
-            <span class="sx-who-meta">
+        <div class="sx-top-tools">
+          <button type="button" class="btn btn-icon sx-tool-btn" [attr.aria-label]="'common.language' | t" [attr.title]="'common.language' | t" (click)="toggleLang()">
+            <span class="sx-lang">{{ i18n.lang === 'ar' ? 'EN' : 'ع' }}</span>
+          </button>
+          <button type="button" class="btn btn-icon sx-tool-btn" [attr.aria-label]="'common.theme' | t" (click)="flipTheme($event)">
+            <sx-icon [name]="theme.theme === 'dark' ? 'sun' : 'moon'"></sx-icon>
+          </button>
+          <div class="sx-account" *ngIf="isManagement && session.profile">
+            <button type="button" class="sx-account-btn" [attr.aria-expanded]="accountOpen" (click)="accountOpen = !accountOpen">
+              <span class="sx-avatar">{{ initials }}</span>
+              <span class="sx-who-meta">
+                <strong>{{ profileName }}</strong>
+                <small>{{ 'role.' + session.role | t }}</small>
+              </span>
+              <sx-icon name="chevronDown" class="sx-account-caret"></sx-icon>
+            </button>
+            <div class="sx-account-pop" *ngIf="accountOpen">
               <strong>{{ profileName }}</strong>
               <small>{{ 'role.' + session.role | t }}</small>
-            </span>
-          </button>
-          <div class="sx-account-pop" *ngIf="accountOpen">
-            <strong>{{ profileName }}</strong>
-            <small>{{ 'role.' + session.role | t }}</small>
-            <button type="button" (click)="openPassword()"><sx-icon name="lock"></sx-icon>{{ 'account.password' | t }}</button>
-            <button type="button" (click)="leave()"><sx-icon name="logout"></sx-icon>{{ 'nav.exit' | t }}</button>
+              <button type="button" (click)="openPassword()"><sx-icon name="lock"></sx-icon>{{ 'account.password' | t }}</button>
+              <button type="button" (click)="leave()"><sx-icon name="logout"></sx-icon>{{ 'nav.exit' | t }}</button>
+            </div>
           </div>
-        </div>
-        <div class="sx-who" *ngIf="!isManagement && session.profile">
-          <span class="sx-avatar">{{ initials }}</span>
-          <div class="sx-who-meta">
-            <strong>{{ profileName }}</strong>
-            <small>{{ 'role.' + session.role | t }}</small>
+          <div class="sx-who" *ngIf="!isManagement && session.profile">
+            <span class="sx-avatar">{{ initials }}</span>
+            <div class="sx-who-meta">
+              <strong>{{ profileName }}</strong>
+              <small>{{ 'role.' + session.role | t }}</small>
+            </div>
+            <button *ngIf="session.isCashier" type="button" class="btn btn-ghost" (click)="openPassword()">{{ 'account.password' | t }}</button>
           </div>
-          <button *ngIf="session.isCashier" type="button" class="btn btn-ghost" (click)="openPassword()">{{ 'account.password' | t }}</button>
         </div>
       </div>
     </header>
@@ -168,6 +210,18 @@
         </div>
       </div>
     </section>
+
+    <div class="sx-subtabs-bar" *ngIf="activeSection && activeSection.tabs.length > 1">
+      <nav class="sx-subtabs" sxSlide [attr.aria-label]="activeSection.label | t">
+        <a
+          *ngFor="let tab of activeSection.tabs"
+          class="sx-subtab"
+          [routerLink]="tab.path ? ['/subscriptions', tab.path] : ['/subscriptions']"
+          routerLinkActive="is-active"
+          [routerLinkActiveOptions]="{ exact: tab.exact }"
+        >{{ tab.label | t }}</a>
+      </nav>
+    </div>
 
     <div class="sx-banner tone-bad sx-ref-error" *ngIf="refDataError" role="alert">
       <sx-icon name="cloudOff"></sx-icon>

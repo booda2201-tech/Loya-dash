@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { AccountProfile, CatalogMerchant, CatalogPlan, CustomerHistoryQuery, CustomerRedemptionHistory } from '../models';
 import { Observable, of } from 'rxjs';
 import { addDays, cairoDate } from '../dates';
 import { ApiError, ApiErrorCode, ScopeQuery, SubscriptionsApi, asApiError } from '../api';
@@ -1756,7 +1757,8 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
   override payments(query: ListQuery): Observable<Page<Payment>> {
     return this.reply(() => {
       this.adminOnly();
-      return this.payments_(query, false);
+      // Like the real register, only recorded payments; waiting ones come from pendingPayments().
+      return this.payments_({ ...query, status: 'confirmed' }, false);
     });
   }
 
@@ -2130,6 +2132,82 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
     });
   }
 
+  override myRequests(): Observable<MemberCard[]> {
+    return this.myCards();
+  }
+
+  override account(): Observable<AccountProfile> {
+    return this.reply(() => {
+      const me = this.cust(this.db.meCustomer);
+      return { name: me?.name ?? '', email: '', phone: me?.phone ?? '' };
+    });
+  }
+
+  override catalogMerchants(): Observable<CatalogMerchant[]> {
+    return this.reply(() =>
+      this.db.merchants
+        .filter((item) => item.active)
+        .map((item) => ({ id: item.id, name: item.name, category: 'عضويات', city: 'القاهرة', logoUrl: null })),
+    );
+  }
+
+  override catalogMerchant(merchantId: string): Observable<CatalogMerchant> {
+    return this.reply(() => {
+      const merchant = this.db.merchants.find((item) => item.id === merchantId);
+      if (!merchant) {
+        this.fail('NOT_FOUND', 'msg.NOT_FOUND', 404);
+      }
+      return {
+        id: merchant.id,
+        name: merchant.name,
+        category: 'عضويات',
+        city: 'القاهرة',
+        logoUrl: null,
+        branches: this.db.branches.filter((item) => item.merchantId === merchantId).map((item) => ({ id: item.id, name: item.name })),
+      };
+    });
+  }
+
+  override catalogPlans(merchantId: string): Observable<CatalogPlan[]> {
+    return this.reply(() => this.db.plans.filter((item) => item.merchantId === merchantId && item.active).map((item) => ({ ...this.planView(item), offers: [] })));
+  }
+
+  override catalogPlan(planId: string): Observable<CatalogPlan> {
+    return this.reply(() => ({ ...this.planView(this.planRec(planId)), offers: [] }));
+  }
+  override myRedemptions(query: CustomerHistoryQuery): Observable<Page<CustomerRedemptionHistory>> {
+    return this.reply(() => {
+      const mine = this.db.subs.filter((sub) => sub.customerId === this.db.meCustomer);
+      const rows = this.db.redemptions
+        .filter((red) => mine.some((sub) => sub.id === red.subId))
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .map((red): CustomerRedemptionHistory => {
+          const sub = mine.find((item) => item.id === red.subId) as SubRec;
+          const card = this.cardOfSub(sub);
+          return {
+            redemptionId: red.id,
+            subscriptionId: sub.id,
+            merchant: this.merchantName(sub.merchantId),
+            branch: this.branchName(red.branchId),
+            plan: this.planRec(sub.planId).name,
+            benefit: this.benefitNameOf(red) ?? { ar: '—', en: '—' },
+            sourceType: 'Guaranteed',
+            offerId: null,
+            offerVersionId: null,
+            cardId: card?.id ?? null,
+            cardNumber: card?.number ?? null,
+            originalPrice: null,
+            specialPrice: null,
+            quantity: 1,
+            redeemedAt: red.at,
+            isCancelled: red.status === 'cancelled',
+            cancelledAt: null,
+          };
+        });
+      const start = (query.page - 1) * query.pageSize;
+      return { items: rows.slice(start, start + query.pageSize), total: rows.length };
+    });
+  }
   override mySubscription(id: string): Observable<MemberSubscription> {
     return this.reply(() => {
       if (!this.isCustomer) {

@@ -12,6 +12,7 @@ import { BENEFIT_TYPES, BenefitType, Offer, OfferAudienceName, OfferInput, Offer
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { ToastService } from '../../core/toast.service';
+import { MenuAction } from '../../ui/menu.component';
 
 interface OfferForm {
   id: string | null;
@@ -55,15 +56,16 @@ interface OfferForm {
   selector: 'sx-offers-page',
   template: `
     <div class="sx-page page-pink">
-      <sx-head [title]="'offers.title' | t" [subtitle]="'offers.subtitle' | t" icon="spark" [count]="list.total ? (list.total | snum) : ''">
+      <sx-head [title]="'offers.title' | t" [subtitle]="('offers.subtitle' | t) + ' ' + ('offers.versionNote' | t)" icon="spark" [count]="list.total ? (list.total | snum) : ''">
         <button type="button" class="btn" (click)="open(null)"><sx-icon name="plus"></sx-icon>{{ 'offers.create' | t }}</button>
       </sx-head>
-      <div class="sx-toolbar card"><div class="sx-filters">
-        <div class="sx-field is-inline"><app-pick [options]="planOptions" [ngModel]="list.filters['planId']" (ngModelChange)="list.setFilter('planId', $event)"></app-pick></div>
-        <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)"></app-pick></div>
-        <div class="sx-field is-inline"><app-pick [options]="categoryFilterOptions" [ngModel]="list.filters['categoryId']" (ngModelChange)="list.setFilter('categoryId', $event)"></app-pick></div>
-      </div></div>
-      <p class="sx-hint">{{ 'offers.versionNote' | t }}</p>
+      <div class="sx-toolbar card">
+        <div class="sx-filters">
+          <div class="sx-field is-inline"><app-pick [options]="planOptions" [ngModel]="list.filters['planId']" (ngModelChange)="list.setFilter('planId', $event)"></app-pick></div>
+          <div class="sx-field is-inline"><app-pick [options]="categoryFilterOptions" [ngModel]="list.filters['categoryId']" (ngModelChange)="list.setFilter('categoryId', $event)"></app-pick></div>
+        </div>
+        <sx-filter-pills [options]="statusOptions" [value]="list.filters['status']" [count]="list.total ? (list.total | snum) : ''" [label]="'offers.status' | t" (valueChange)="list.setFilter('status', $event)"></sx-filter-pills>
+      </div>
       <sx-state *ngIf="list.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="list.reload()"></sx-state>
       <sx-state *ngIf="list.empty" code="EMPTY"></sx-state>
       <div class="sx-table-card card" *ngIf="!list.error && list.items.length">
@@ -73,33 +75,36 @@ interface OfferForm {
               <tr>
                 <th>{{ 'common.name' | t }}</th>
                 <th>{{ 'offers.status' | t }}</th>
-                <th>{{ 'nav.categories' | t }}</th>
-                <th>{{ 'offers.audience' | t }}</th>
-                <th>{{ 'benefit.limit' | t }}</th>
-                <th>{{ 'offers.plans' | t }}</th>
+                <th class="hide-md">{{ 'offers.audience' | t }}</th>
+                <th class="hide-lg">{{ 'benefit.limit' | t }}</th>
+                <th class="hide-md">{{ 'offers.plans' | t }}</th>
+                <th class="align-end">{{ 'benefit.value' | t }}</th>
                 <th class="col-actions">{{ 'common.actions' | t }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let offer of list.items">
+              <tr *ngFor="let offer of list.items" class="is-clickable" [class.is-selected]="peek?.id === offer.id" (click)="peekOffer(offer)">
                 <td>
-                  <strong>{{ offer.name | loc }}</strong>
-                  <div *ngIf="offer.originalPrice != null || offer.specialPrice != null">
-                    <span class="sx-was" *ngIf="offer.originalPrice != null">{{ offer.originalPrice | money }}</span>
-                    <span *ngIf="offer.specialPrice != null">{{ offer.specialPrice | money }}</span>
-                  </div>
+                  <sx-ident
+                    icon="spark"
+                    [seed]="offer.id"
+                    [name]="offer.name | loc"
+                    [sub]="(offer.categoryName ? (offer.categoryName | loc) : (('benefit.type.' + offer.type) | t)) + (offer.categoryIsActive === false ? ' · ' + ('categories.inactive' | t) : '')"
+                  ></sx-ident>
                 </td>
-                <td>{{ ('offers.state.' + offer.status) | t }}</td>
-                <td>{{ offer.categoryName ? (offer.categoryName | loc) : '—' }}<small *ngIf="offer.categoryIsActive === false"> · {{ 'categories.inactive' | t }}</small></td>
-                <td>{{ ('offers.audience.' + offer.audience) | t }}</td>
-                <td>{{ offer.usageLimitType ? (('benefit.limitType.' + offer.usageLimitType) | t) : '—' }}</td>
-                <td>{{ offer.appliesToAllPlans ? ('offers.allPlans' | t) : (offer.planIds.length | snum) }}</td>
-                <td class="col-actions">
-                  <button type="button" class="btn btn-ghost" (click)="open(offer)">{{ 'common.edit' | t }}</button>
-                  <button type="button" class="btn btn-ghost" (click)="history(offer)">{{ 'offers.history' | t }}</button>
-                  <button *ngIf="offer.status === 'draft'" type="button" class="btn" (click)="act(offer, 'publish')">{{ 'offers.publish' | t }}</button>
-                  <button *ngIf="offer.status === 'published'" type="button" class="btn btn-ghost" (click)="act(offer, 'stop')">{{ 'offers.stop' | t }}</button>
-                  <button *ngIf="offer.status === 'stopped'" type="button" class="btn" (click)="act(offer, 'reactivate')">{{ 'offers.reactivate' | t }}</button>
+                <td><sx-badge kind="offer" [value]="offer.status"></sx-badge></td>
+                <td class="hide-md">{{ ('offers.audience.' + offer.audience) | t }}</td>
+                <td class="hide-lg">{{ offer.usageLimitType ? (('benefit.limitType.' + offer.usageLimitType) | t) : '—' }}</td>
+                <td class="hide-md">{{ offer.appliesToAllPlans ? ('offers.allPlans' | t) : (offer.planIds.length | snum) }}</td>
+                <td class="align-end nowrap">
+                  <span class="sx-was" *ngIf="offer.originalPrice != null">{{ offer.originalPrice | money }}</span>
+                  <span class="sx-value-pill sx-num">{{ discount(offer) }}</span>
+                </td>
+                <td class="col-actions" (click)="$event.stopPropagation()">
+                  <div class="sx-row-actions">
+                    <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="open(offer)"><sx-icon name="edit"></sx-icon></button>
+                    <sx-menu [actions]="menuFor(offer.status)" (pick)="onMenu(offer, $event)"></sx-menu>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -122,7 +127,37 @@ interface OfferForm {
         </footer>
       </div>
 
-      <sx-modal [open]="!!form || formLoading" [title]="(form?.id ? 'offers.edit' : 'offers.create') | t" size="xl" [busy]="saving || formLoading" (closed)="closeForm()">
+      <sx-modal [open]="!!peek" [drawer]="true" [kicker]="'offers.details' | t" [title]="peek ? (peek.name | loc) : ''" (closed)="peek = null">
+        <ng-container *ngIf="peek as o">
+          <div class="sx-detail-head">
+            <sx-badge kind="offer" [value]="o.status"></sx-badge>
+            <span class="sx-was" *ngIf="o.originalPrice != null">{{ o.originalPrice | money }}</span>
+            <span class="sx-value-pill is-solid sx-num">{{ discount(o) }}</span>
+          </div>
+          <sx-image-preview *ngIf="o.imageUrl" [url]="o.imageUrl"></sx-image-preview>
+          <dl class="sx-kv is-drawer">
+            <div><dt>{{ 'common.description' | t }}</dt><dd>{{ o.description | loc }}</dd></div>
+            <div><dt>{{ 'benefit.type' | t }}</dt><dd>{{ ('benefit.type.' + o.type) | t }}</dd></div>
+            <div><dt>{{ 'nav.categories' | t }}</dt><dd>{{ o.categoryName ? (o.categoryName | loc) : '—' }}<ng-container *ngIf="o.categoryIsActive === false"> · {{ 'categories.inactive' | t }}</ng-container></dd></div>
+            <div><dt>{{ 'offers.audience' | t }}</dt><dd>{{ ('offers.audience.' + o.audience) | t }}</dd></div>
+            <div><dt>{{ 'benefit.limit' | t }}</dt><dd>{{ o.usageLimitType ? (('benefit.limitType.' + o.usageLimitType) | t) : '—' }}<ng-container *ngIf="o.usageLimit != null"> · {{ o.usageLimit | snum }}</ng-container></dd></div>
+            <div><dt>{{ 'offers.plans' | t }}</dt><dd>{{ o.appliesToAllPlans ? ('offers.allPlans' | t) : (o.planIds.length | snum) }}</dd></div>
+            <div><dt>{{ 'benefit.branches' | t }}</dt><dd>{{ branchNames(o.branchIds) }}</dd></div>
+            <div><dt>{{ 'forms.availability' | t }}</dt><dd>{{ windowOf(o) }}</dd></div>
+            <div *ngIf="o.currentVersionNumber"><dt>{{ 'offers.history' | t }}</dt><dd>{{ 'offers.currentVersion' | t: { n: o.currentVersionNumber } }}</dd></div>
+          </dl>
+        </ng-container>
+        <div sx-footer>
+          <ng-container *ngIf="peek as o">
+            <button *ngFor="let action of menuFor(o.status)" type="button" class="btn btn-ghost" [ngClass]="action.tone ? 'tone-' + action.tone : ''" (click)="peekAction(o, action)">
+              <sx-icon [name]="action.icon"></sx-icon>{{ action.label | t }}
+            </button>
+            <button type="button" class="btn" (click)="editFromPeek(o)"><sx-icon name="edit"></sx-icon>{{ 'common.edit' | t }}</button>
+          </ng-container>
+        </div>
+      </sx-modal>
+
+      <sx-modal [drawer]="true" [open]="!!form || formLoading" [title]="(form?.id ? 'offers.edit' : 'offers.create') | t" size="xl" [busy]="saving || formLoading" (closed)="closeForm()">
         <p class="sx-hint" *ngIf="formLoading">{{ 'common.loading' | t }}</p>
         <form *ngIf="form as f" id="offer-form" class="sx-form" (ngSubmit)="save()" novalidate>
           <p class="sx-hint" *ngIf="f.currentVersionNumber">{{ 'offers.currentVersion' | t: { n: f.currentVersionNumber } }}</p>
@@ -249,6 +284,8 @@ interface OfferForm {
 })
 export class OffersPageComponent implements OnInit {
   readonly list: PagedList<Offer>;
+  /** Offer open in the side drawer. */
+  peek: Offer | null = null;
   form: OfferForm | null = null;
   formLoading = false;
   saving = false;
@@ -269,6 +306,21 @@ export class OffersPageComponent implements OnInit {
   readonly pageSizes: PickOption[] = ['12', '24', '48'].map((value) => ({ value, label: value }));
   branchChoices: { id: string; label: string }[] = [];
   private snapshot: OfferForm | null = null;
+  private readonly menus: Record<string, MenuAction[]> = {
+    draft: [
+      { id: 'publish', label: 'offers.publish', icon: 'check', tone: 'ok' },
+      { id: 'history', label: 'offers.history', icon: 'history' },
+    ],
+    published: [
+      { id: 'stop', label: 'offers.stop', icon: 'pause', tone: 'warn' },
+      { id: 'history', label: 'offers.history', icon: 'history' },
+    ],
+    stopped: [
+      { id: 'reactivate', label: 'offers.reactivate', icon: 'play', tone: 'ok' },
+      { id: 'history', label: 'offers.history', icon: 'history' },
+    ],
+    other: [{ id: 'history', label: 'offers.history', icon: 'history' }],
+  };
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -493,6 +545,40 @@ export class OffersPageComponent implements OnInit {
     }
   }
 
+  menuFor(status: string): MenuAction[] {
+    return this.menus[status] ?? this.menus['other'];
+  }
+
+  peekOffer(offer: Offer): void {
+    this.peek = offer;
+  }
+
+  editFromPeek(offer: Offer): void {
+    this.peek = null;
+    this.open(offer);
+  }
+
+  peekAction(offer: Offer, action: MenuAction): void {
+    this.peek = null;
+    this.onMenu(offer, action);
+  }
+
+  /** Dates, hours and days only; branches get their own row with names. */
+  windowOf(offer: Offer): string {
+    return this.availability({ ...offer, branchIds: [] });
+  }
+
+  branchNames(ids: string[]): string {
+    if (!ids.length) return this.i18n.t('benefit.allBranches');
+    const names = ids.map((id) => this.branchChoices.find((branch) => branch.id === id)?.label ?? id);
+    return names.join('، ');
+  }
+
+  onMenu(offer: Offer, action: MenuAction): void {
+    if (action.id === 'history') this.history(offer);
+    else if (action.id === 'publish' || action.id === 'stop' || action.id === 'reactivate') void this.act(offer, action.id);
+  }
+
   history(offer: Offer): void {
     this.versions = [];
     this.historyError = null;
@@ -510,7 +596,7 @@ export class OffersPageComponent implements OnInit {
     });
   }
 
-  discount(version: OfferVersionView): string {
+  discount(version: Pick<OfferVersionView, 'type' | 'percentage' | 'fixedAmount' | 'specialPrice'>): string {
     if (version.type === 'percentageDiscount' && version.percentage != null) return `${version.percentage}%`;
     if (version.type === 'fixedDiscount' && version.fixedAmount != null) return this.i18n.money(version.fixedAmount);
     if (version.type === 'specialPrice' && version.specialPrice != null) return this.i18n.money(version.specialPrice);
@@ -518,7 +604,7 @@ export class OffersPageComponent implements OnInit {
     return '—';
   }
 
-  availability(version: OfferVersionView): string {
+  availability(version: Pick<OfferVersionView, 'availableFrom' | 'availableUntil' | 'startTime' | 'endTime' | 'daysOfWeek' | 'branchIds'>): string {
     const parts = [
       version.availableFrom || version.availableUntil ? `${version.availableFrom || '—'} → ${version.availableUntil || '—'}` : '',
       version.startTime || version.endTime ? `${version.startTime || '—'}–${version.endTime || '—'}` : '',

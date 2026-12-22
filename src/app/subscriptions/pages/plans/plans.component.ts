@@ -13,6 +13,7 @@ import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { SubSessionService } from '../../core/session.service';
 import { ToastService } from '../../core/toast.service';
+import { MenuAction } from '../../ui/menu.component';
 import { TableCol } from '../../ui/table.component';
 
 interface PlanForm {
@@ -51,33 +52,11 @@ interface PlanForm {
       </div></div>
 
       <sx-table [list]="list" [cols]="cols" [clickable]="true" (rowClick)="view($event)">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <strong *ngSwitchCase="'name'">{{ row.name | loc }}</strong>
-            <span *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</span>
-            <span *ngSwitchCase="'description'">{{ (row.description | loc) || '—' }}</span>
-            <span *ngSwitchCase="'duration'">{{ 'common.days' | t: { n: row.durationDays } }}</span>
-            <span *ngSwitchCase="'price'">{{ row.price | money }}</span>
-            <span *ngSwitchCase="'mode'">{{ ('plans.mode.' + row.assignmentMode) | t }}</span>
-            <span *ngSwitchCase="'stock'">{{ stockOf(row.id) }}</span>
-            <span *ngSwitchCase="'benefits'">{{ contentCount(row) }}</span>
-            <sx-badge *ngSwitchCase="'status'" kind="plan" [value]="row.status"></sx-badge>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <button type="button" class="btn btn-icon" [attr.aria-label]="'common.view' | t" (click)="view(row)"><sx-icon name="eye"></sx-icon></button>
-          <ng-container *appCan="'plans.manage'">
-            <button type="button" class="btn btn-icon" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
-            <button *ngIf="row.status === 'active'" type="button" class="btn btn-icon" [attr.aria-label]="'plans.deactivate' | t" (click)="toggle(row, false)"><sx-icon name="pause"></sx-icon></button>
-            <button *ngIf="row.status === 'inactive'" type="button" class="btn btn-icon" [attr.aria-label]="'plans.activate' | t" (click)="toggle(row, true)"><sx-icon name="play"></sx-icon></button>
-            <button *ngIf="session.isMerchant" type="button" class="btn btn-icon tone-danger" [attr.aria-label]="'plans.delete' | t" (click)="remove(row)"><sx-icon name="trash"></sx-icon></button>
-          </ng-container>
-        </ng-template>
         <ng-template #card let-row>
           <article class="sx-rec is-click" [class.is-quiet]="row.status === 'inactive'" tabindex="0" (click)="view(row)" (keydown.enter)="view(row)">
             <div class="sx-rec-top">
               <i class="sx-rec-mark" aria-hidden="true">{{ (row.name | loc).charAt(0) }}</i>
-              <div class="sx-rec-title"><b>{{ row.name | loc }}</b><small *ngIf="has(row.merchant)">{{ row.merchant | loc }}</small></div>
+              <div class="sx-rec-title"><b>{{ row.name | loc }}</b><small *ngIf="has(merchantOf(row))">{{ merchantOf(row) | loc }}</small></div>
               <sx-badge *ngIf="session.isManager" class="sx-rec-end" kind="plan" [value]="row.status"></sx-badge>
             </div>
             <div class="sx-rec-price"><b class="sx-num">{{ row.price | money }}</b><span>/ {{ 'common.days' | t: { n: row.durationDays } }}</span></div>
@@ -91,7 +70,7 @@ interface PlanForm {
             <footer class="sx-rec-foot">
               <span>{{ hasDate(row.createdAt) ? ('common.created' | t) + ': ' + (row.createdAt | sdate) : '' }}</span>
               <div class="sx-row-actions" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
-                <button type="button" class="btn btn-icon" [attr.title]="'common.view' | t" [attr.aria-label]="'common.view' | t" (click)="view(row)"><sx-icon name="eye"></sx-icon></button>
+                <button type="button" class="btn btn-ghost sx-view-btn" (click)="view(row)"><sx-icon name="eye"></sx-icon>{{ 'common.view' | t }}</button>
                 <ng-container *appCan="'plans.manage'">
                   <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
                   <button *ngIf="row.status === 'active'" type="button" class="btn btn-icon is-warn" [attr.title]="'plans.deactivate' | t" [attr.aria-label]="'plans.deactivate' | t" (click)="toggle(row, false)"><sx-icon name="pause"></sx-icon></button>
@@ -105,11 +84,11 @@ interface PlanForm {
       </sx-table>
 
       <!-- Details -->
-      <sx-modal [open]="!!detail" [title]="(detail?.name | loc) || ''" size="xl" (closed)="detail = null">
+      <sx-modal [open]="!!detail" [drawer]="true" [kicker]="'plans.title' | t" [title]="(detail?.name | loc) || ''" size="md" (closed)="detail = null">
         <ng-container *ngIf="detail as plan">
           <div class="sx-detail-head">
             <sx-badge kind="plan" [value]="plan.status"></sx-badge>
-            <span *ngIf="session.isAdmin && has(plan.merchant)">{{ plan.merchant | loc }}</span>
+            <span *ngIf="session.isAdmin && has(merchantOf(plan))">{{ merchantOf(plan) | loc }}</span>
           </div>
           <p class="sx-lead" *ngIf="has(plan.description)">{{ plan.description | loc }}</p>
           <sx-image-preview *ngIf="plan.cardCoverImageUrl" [url]="plan.cardCoverImageUrl"></sx-image-preview>
@@ -133,7 +112,7 @@ interface PlanForm {
       </sx-modal>
 
       <!-- Create / edit -->
-      <sx-modal [open]="!!form || formLoading" [title]="(form?.id ? 'plans.edit' : 'plans.create') | t" size="xl" [busy]="saving || formLoading" (closed)="form = null; formLoading = false">
+      <sx-modal [drawer]="true" [open]="!!form || formLoading" [title]="(form?.id ? 'plans.edit' : 'plans.create') | t" size="xl" [busy]="saving || formLoading" (closed)="form = null; formLoading = false">
         <p class="sx-hint" *ngIf="formLoading">{{ 'common.loading' | t }}</p>
         <form *ngIf="form as f" id="plan-form" (ngSubmit)="save()" novalidate class="sx-form">
           <div class="sx-field" *ngIf="!f.id && session.isAdmin">
@@ -214,6 +193,7 @@ export class PlansPageComponent implements OnInit {
   benefitErrors: Record<number, Record<string, string>> = {};
   benefitListError = '';
   private stock = new Map<string, number | null>();
+  private readonly menus = new Map<string, MenuAction[]>();
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -322,8 +302,33 @@ export class PlansPageComponent implements OnInit {
     return (plan.offers ?? []).filter((item) => !item.status || item.status === 'published').length;
   }
 
-  contentCount(plan: Plan): string {
-    return `${this.i18n.num(this.activeCount(plan))} · ${this.i18n.num(this.publishedCount(plan))}`;
+  /** The plans list does not always carry the merchant name, so fall back to the merchants lookup. */
+  merchantOf(plan: Plan): Loc | null {
+    if (this.has(plan.merchant)) return plan.merchant;
+    return this.lookups.merchant(plan.merchantId)?.name ?? null;
+  }
+
+  menuFor(plan: Plan): MenuAction[] {
+    const key = `${plan.status}:${this.session.isMerchant}`;
+    let actions = this.menus.get(key);
+    if (!actions) {
+      actions = [
+        { id: 'view', label: 'common.view', icon: 'eye' },
+        plan.status === 'active'
+          ? { id: 'deactivate', label: 'plans.deactivate', icon: 'pause', tone: 'warn' as const }
+          : { id: 'activate', label: 'plans.activate', icon: 'play', tone: 'ok' as const },
+        ...(this.session.isMerchant ? [{ id: 'delete', label: 'plans.delete', icon: 'trash', tone: 'danger' as const }] : []),
+      ];
+      this.menus.set(key, actions);
+    }
+    return actions;
+  }
+
+  onMenu(plan: Plan, action: MenuAction): void {
+    if (action.id === 'view') this.view(plan);
+    else if (action.id === 'activate') void this.toggle(plan, true);
+    else if (action.id === 'deactivate') void this.toggle(plan, false);
+    else if (action.id === 'delete') void this.remove(plan);
   }
 
   editFromDetail(): void {

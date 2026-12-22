@@ -9,6 +9,7 @@ import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
 import { ToastService } from '../../core/toast.service';
 import { MenuAction } from '../../ui/menu.component';
+import { ViewStyleService } from '../../ui/luxe.components';
 import { TableCol } from '../../ui/table.component';
 
 type FormMode = 'create' | 'edit' | 'branches';
@@ -27,29 +28,38 @@ type FormMode = 'create' | 'edit' | 'branches';
           <input type="search" [(ngModel)]="list.search" (ngModelChange)="list.onSearch()" [placeholder]="'cashiers.search' | t" />
         </label>
         <div class="sx-field is-inline"><app-pick [options]="statusOptions" [ngModel]="list.filters['status']" (ngModelChange)="list.setFilter('status', $event)"></app-pick></div>
+        <sx-view-style></sx-view-style>
       </div>
 
-      <sx-table [list]="list" [cols]="cols">
-        <ng-template #cell let-row let-col="col">
-          <ng-container [ngSwitch]="col.key">
-            <ng-container *ngSwitchCase="'name'"><strong>{{ row.name }}</strong><small class="sx-sub" dir="ltr">{{ row.login }}</small></ng-container>
-            <ng-container *ngSwitchCase="'merchant'">{{ row.merchant | loc }}</ng-container>
-            <ng-container *ngSwitchCase="'branches'">
-              <span class="sx-tags"><span class="sx-tag" *ngFor="let b of row.branches">{{ b.name | loc }}</span></span>
-              <small *ngIf="!row.branches.length">—</small>
-            </ng-container>
-            <ng-container *ngSwitchCase="'account'"><sx-badge kind="account" [value]="row.accountStatus"></sx-badge></ng-container>
-            <ng-container *ngSwitchCase="'assignment'"><sx-badge kind="assignment" [value]="row.assignmentStatus"></sx-badge></ng-container>
-            <ng-container *ngSwitchCase="'created'">{{ row.createdAt | sdate }}</ng-container>
-          </ng-container>
-        </ng-template>
-        <ng-template #actions let-row>
-          <sx-menu [actions]="actionsFor(row)" (pick)="onAction($event, row)"></sx-menu>
+      <sx-table class="is-gallery" [attr.data-view]="view.value" [list]="list" [cols]="cols">
+        <ng-template #card let-row>
+          <article class="sx-rec is-ribbon has-menu" [class.is-quiet]="row.accountStatus === 'disabled'">
+            <div class="sx-rec-top">
+              <i class="sx-rec-mark is-solid" aria-hidden="true">{{ row.name | slice: 0 : 1 }}</i>
+              <div class="sx-rec-title"><b>{{ row.name }}</b><small dir="ltr">{{ row.login }}</small></div>
+              <sx-badge class="sx-rec-end" kind="account" [value]="row.accountStatus"></sx-badge>
+            </div>
+            <dl class="sx-rec-facts">
+              <div><dt>{{ 'common.merchant' | t }}</dt><dd>{{ row.merchant | loc }}</dd></div>
+              <div><dt>{{ 'cashiers.assignment' | t }}</dt><dd><sx-badge kind="assignment" [value]="row.assignmentStatus"></sx-badge></dd></div>
+              <div class="is-wide">
+                <dt>{{ 'cashiers.branches' | t }}</dt>
+                <dd>
+                  <span class="sx-tags"><span class="sx-tag" *ngFor="let b of row.branches">{{ b.name | loc }}</span></span>
+                  <span *ngIf="!row.branches.length">—</span>
+                </dd>
+              </div>
+            </dl>
+            <footer class="sx-rec-foot">
+              <span>{{ 'common.created' | t }}: {{ row.createdAt ? (row.createdAt | sdate) : '—' }}</span>
+              <div class="sx-row-actions"><sx-menu [actions]="actionsFor(row)" (pick)="onAction($event, row)"></sx-menu></div>
+            </footer>
+          </article>
         </ng-template>
       </sx-table>
 
       <!-- Create / edit / assign branches -->
-      <sx-modal [open]="mode !== null" [title]="modalTitle" size="md" [busy]="saving" (closed)="closeForm()">
+      <sx-modal [drawer]="true" [open]="mode !== null" [title]="modalTitle" size="md" [busy]="saving" (closed)="closeForm()">
         <form class="sx-form" id="cashier-form" (ngSubmit)="save()" novalidate>
           <div class="sx-field" *ngIf="mode !== 'branches'">
             <label for="c-name">{{ 'cashiers.name' | t }} *</label>
@@ -157,6 +167,7 @@ export class CashiersPageComponent implements OnInit {
     private readonly lookups: SubLookupsService,
     private readonly scope: SubScopeService,
     readonly i18n: I18nService,
+    readonly view: ViewStyleService,
     destroyRef: DestroyRef,
   ) {
     this.list = new PagedList((query) => this.api.cashiers(query), destroyRef, scope, { merchant: true }, { status: 'all' });

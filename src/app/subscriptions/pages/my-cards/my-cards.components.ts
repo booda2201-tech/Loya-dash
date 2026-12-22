@@ -3,7 +3,9 @@ import { toDataURL } from 'qrcode';
 import { ActivatedRoute } from '@angular/router';
 import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
+import { AuthService } from '../../../core/services/auth.service';
 import { SubscriptionsApi, asApiError } from '../../core/api';
+import { SubSessionService } from '../../core/session.service';
 import { groupByCategory } from '../../core/benefits';
 import { I18nService } from '../../core/i18n.service';
 import { Loader } from '../../core/loader';
@@ -19,43 +21,17 @@ const BLOCKED: MemberCard['cardStatus'][] = ['blocked', 'disabled', 'replaced', 
 @Component({
   selector: 'sx-my-cards-page',
   template: `
-    <div class="cx">
+    <div class="sx-page cx">
+      <sx-head [title]="'myCards.title' | t" icon="card" [count]="loader.data?.length ? ((loader.data?.length ?? 0) | snum) : ''"></sx-head>
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
       <div *ngIf="!loader.data && !loader.error" class="cx-skel" aria-busy="true"></div>
 
       <ng-container *ngIf="loader.data as cards">
         <sx-state *ngIf="!cards.length" code="EMPTY" [message]="'myCards.empty' | t"></sx-state>
-        <section *ngFor="let group of groups(cards)">
-          <h3>{{ ('myCards.group.' + group.key) | t }}</h3>
-          <div class="cx-cards">
-            <article *ngFor="let c of group.cards; trackBy: trackCard" class="cx-pass" [style.--cx-accent]="c.accent || null" [class.is-quiet]="c.cardStatus !== 'active'">
-              <img *ngIf="c.coverUrl" class="cx-cover" [src]="c.coverUrl" alt="" loading="lazy" decoding="async" />
-              <span class="cx-pass-top">
-                <span class="cx-logo">
-                  <img *ngIf="c.merchantLogo; else initial" [src]="c.merchantLogo" alt="" loading="lazy" decoding="async" />
-                  <ng-template #initial>{{ (c.merchant | loc).charAt(0) }}</ng-template>
-                </span>
-                <span>
-                  <b>{{ c.merchant | loc }}</b>
-                  <small>{{ c.plan | loc }}</small>
-                </span>
-                <sx-badge kind="card" [value]="c.cardStatus"></sx-badge>
-              </span>
-              <code *ngIf="c.cardNumber" dir="ltr">{{ c.cardNumber }}</code>
-              <span class="cx-pass-meta" *ngIf="c.subscriptionStatus"><sx-badge kind="subscription" [value]="c.subscriptionStatus"></sx-badge></span>
-              <span class="cx-pass-meta" *ngIf="c.subscriptionId">{{ 'customer.subscriptionRef' | t }}: {{ c.subscriptionId }}</span>
-              <span class="cx-pass-meta" *ngIf="c.startDate">{{ 'subs.start' | t }} · {{ c.startDate | sdate }}</span>
-              <span class="cx-pass-meta" *ngIf="c.endDate">{{ 'subs.end' | t }} · {{ c.endDate | sdate }}</span>
-              <span class="cx-pass-meta" *ngIf="c.remainingDays !== null">{{ 'subs.remaining' | t }} · {{ 'common.days' | t: { n: c.remainingDays } }}</span>
-              <span class="cx-pass-meta" *ngIf="c.canRenew === true || c.canRenew === false">{{ c.canRenew ? ('customer.canRenew' | t) : ('customer.renewClosed' | t) }}</span>
-              <span class="cx-pass-meta" *ngIf="c.renewalUnavailableReason">{{ c.renewalUnavailableReason }}</span>
-              <span class="cx-actions">
-                <a *ngIf="c.subscriptionId" class="cx-quiet" [routerLink]="['/subscriptions/my-cards', c.subscriptionId]">{{ 'myCards.details' | t }}</a>
-              </span>
-              <span class="cx-pass-meta" *ngIf="c.subscriptionId && contents[c.subscriptionId] as membership">
-                {{ 'content.membership' | t }} · {{ membership.benefits?.length || 0 }}
-              </span>
-            </article>
+        <section *ngFor="let group of groups(cards); trackBy: trackGroup">
+          <h3 class="cx-group">{{ ('myCards.group.' + group.key) | t }}<em class="sx-num">{{ group.cards.length | snum }}</em></h3>
+          <div class="cx-pcards">
+            <sx-pass-card *ngFor="let c of group.cards; trackBy: trackCard" [card]="c" [holder]="holder" [benefits]="c.subscriptionId && contents[c.subscriptionId] ? (contents[c.subscriptionId].benefits?.length || 0) : null"></sx-pass-card>
           </div>
         </section>
       </ng-container>
@@ -68,8 +44,14 @@ export class MyCardsPageComponent implements OnInit, OnDestroy {
 
   constructor(
     private readonly api: SubscriptionsApi,
+    private readonly auth: AuthService,
+    private readonly session: SubSessionService,
     readonly i18n: I18nService,
   ) {}
+
+  get holder(): string {
+    return this.session.profile?.name || this.auth.user?.name || '—';
+  }
 
   ngOnInit(): void {
     this.load();
@@ -101,7 +83,26 @@ export class MyCardsPageComponent implements OnInit, OnDestroy {
     });
   }
 
+  private groupsFor: MemberCard[] | null = null;
+  private groupsCache: { key: string; cards: MemberCard[] }[] = [];
+
+  /**
+   * Memoised per cards array: it is read from the template on every change detection, and tilting the card
+   * fires one on each pointer move. A fresh array each time made ngFor rebuild every card (flicker + lag).
+   */
   groups(cards: MemberCard[]): { key: string; cards: MemberCard[] }[] {
+    if (this.groupsFor !== cards) {
+      this.groupsFor = cards;
+      this.groupsCache = this.buildGroups(cards);
+    }
+    return this.groupsCache;
+  }
+
+  trackGroup(_index: number, group: { key: string }): string {
+    return group.key;
+  }
+
+  private buildGroups(cards: MemberCard[]): { key: string; cards: MemberCard[] }[] {
     const active = cards.filter((card) => card.cardStatus === 'active');
     const expired = cards.filter((card) => card.cardStatus === 'expired');
     const blocked = cards.filter((card) => BLOCKED.includes(card.cardStatus));
@@ -119,6 +120,117 @@ export class MyCardsPageComponent implements OnInit, OnDestroy {
   }
 }
 
+/** One member card drawn as the real card, front and back. Shared by the home page and "My cards". */
+@Component({
+  selector: 'sx-pass-card',
+  host: { class: 'sx-pass-host' },
+  template: `
+    <ng-container *ngIf="card as c">
+        <article class="sx-pcard" [class.is-forto]="isForto(c)" [class.is-flipped]="flipped" [class.is-quiet]="c.cardStatus !== 'active'" (pointermove)="tilt($event)" (pointerleave)="untilt($event)">
+          <div class="sx-pcard-stage" role="button" tabindex="0" [attr.aria-label]="c.cardNumber" (click)="flip()" (keydown.enter)="flip()">
+            <div class="sx-pcard-body">
+              <div class="sx-pcard-face is-front is-forto" *ngIf="isForto(c)">
+                <div class="sx-fp-brand">
+                  <svg class="sx-fp-shield" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 37 9v16c0 9-8 16-17 19C11 41 3 34 3 25V9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12.5 14h3.2v3h2.3v-3h4v3h2.3v-3h3.2v7l-2.2 2.2V33H14.7V23.2L12.5 21z" fill="currentColor"/><path d="M18 33v-5a2 2 0 0 1 4 0v5z" fill="#14110f"/></svg>
+                  <div class="sx-fp-title"><b>FORTO <em>PASS</em></b><small>CAR CENTER MEMBERSHIP</small></div>
+                </div>
+                <i class="sx-fp-chip" aria-hidden="true"></i>
+                <b class="sx-fp-plan">{{ (c.plan | loc) || '—' }}</b>
+                <svg class="sx-fp-nfc" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7c2 3 2 7 0 10M11 5c3 4 3 10 0 14M15 3c4 5 4 13 0 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <div class="sx-fp-member"><small>MEMBER</small><b>{{ holder }}</b></div>
+                <div class="sx-fp-no"><small>CARD NO.</small><code dir="ltr">{{ c.cardNumber }}</code></div>
+                <i class="sx-fp-strip" aria-hidden="true"></i>
+                <span class="sx-pcard-glare" aria-hidden="true"></span>
+              </div>
+              <div class="sx-pcard-face is-back is-forto" *ngIf="isForto(c)">
+                <div class="sx-fp-brand is-small">
+                  <svg class="sx-fp-shield" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 37 9v16c0 9-8 16-17 19C11 41 3 34 3 25V9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12.5 14h3.2v3h2.3v-3h4v3h2.3v-3h3.2v7l-2.2 2.2V33H14.7V23.2L12.5 21z" fill="currentColor"/><path d="M18 33v-5a2 2 0 0 1 4 0v5z" fill="#14110f"/></svg>
+                  <div class="sx-fp-title"><b>FORTO <em>PASS</em></b></div>
+                </div>
+                <div class="sx-pcard-id"><small>CARD NO.</small><code dir="ltr">{{ c.cardNumber }}</code></div>
+                <dl>
+                  <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ holder }}</dd></div>
+                  <div><dt>{{ 'cards.validity' | t }}</dt><dd class="sx-num">{{ c.startDate || c.endDate ? ((c.startDate | sdate) + ' – ' + (c.endDate | sdate)) : '—' }}</dd></div>
+                </dl>
+                <i class="sx-fp-strip" aria-hidden="true"></i>
+                <span class="sx-pcard-glare" aria-hidden="true"></span>
+              </div>
+              <div class="sx-pcard-face is-front" *ngIf="!isForto(c)">
+                <i class="sx-pcard-bar is-tl" aria-hidden="true"></i>
+                <i class="sx-pcard-bar is-br" aria-hidden="true"></i>
+                <img class="sx-pcard-ghost" src="assets/brand/loya-mark.png" alt="" aria-hidden="true" />
+                <span class="sx-pcard-days" *ngIf="c.remainingDays !== null"><sx-icon name="calendar"></sx-icon><b class="sx-num">{{ c.remainingDays | snum }}</b><small>{{ 'cards.daysShort' | t }}</small></span>
+                <img class="sx-pcard-logo" src="assets/brand/loya-logo.png" alt="Loya" />
+                <b class="sx-pcard-plan">{{ (c.plan | loc) || '—' }}</b>
+                <span class="sx-pcard-pill">{{ 'cards.membership' | t }}</span>
+                <p class="sx-pcard-issued">{{ 'cards.issuedBy' | t }} <b>{{ c.merchant | loc }}</b></p>
+                <code class="sx-pcard-num" dir="ltr">{{ c.cardNumber }}</code>
+                <span class="sx-pcard-glare" aria-hidden="true"></span>
+              </div>
+              <div class="sx-pcard-face is-back" *ngIf="!isForto(c)">
+                <img class="sx-pcard-logo is-brand" src="assets/brand/loya-logo.png" alt="Loya" />
+                <div class="sx-pcard-id"><small>{{ 'common.cardNumber' | t }}</small><code dir="ltr">{{ c.cardNumber }}</code></div>
+                <dl>
+                  <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ holder }}</dd></div>
+                  <div><dt>{{ 'cards.validity' | t }}</dt><dd class="sx-num">{{ c.startDate || c.endDate ? ((c.startDate | sdate) + ' – ' + (c.endDate | sdate)) : '—' }}</dd></div>
+                </dl>
+                <span class="sx-pcard-glare" aria-hidden="true"></span>
+              </div>
+            </div>
+          </div>
+          <footer class="sx-pcard-meta">
+            <div class="sx-pcard-who">
+              <b>{{ c.merchant | loc }}</b>
+              <sx-badge kind="card" [value]="c.cardStatus"></sx-badge>
+            </div>
+            <div class="sx-row-actions">
+              <button type="button" class="btn btn-icon" [attr.title]="'cards.flip' | t" [attr.aria-label]="'cards.flip' | t" (click)="flip()"><sx-icon name="swap"></sx-icon></button>
+              <a *ngIf="c.subscriptionId" class="btn btn-ghost sx-view-btn" [routerLink]="['/subscriptions/my-cards', c.subscriptionId]"><sx-icon name="eye"></sx-icon>{{ 'common.view' | t }}</a>
+            </div>
+          </footer>
+          <p class="cx-pcard-note" *ngIf="c.remainingDays !== null || c.canRenew === true || c.canRenew === false">
+            <span *ngIf="c.remainingDays !== null">{{ 'subs.remaining' | t }} · {{ 'common.days' | t: { n: c.remainingDays } }}</span>
+            <span *ngIf="c.canRenew === true || c.canRenew === false">{{ c.canRenew ? ('customer.canRenew' | t) : ('customer.renewClosed' | t) }}</span>
+            <span *ngIf="benefits !== null">{{ 'content.membership' | t }} · {{ benefits }}</span>
+          </p>
+        </article>
+    </ng-container>
+  `,
+})
+export class PassCardComponent {
+  @Input() card!: MemberCard;
+  @Input() holder = '';
+  @Input() benefits: number | null = null;
+  flipped = false;
+
+  isForto(card: MemberCard): boolean {
+    return /forto|فورتو/i.test(`${card.merchant?.ar ?? ''} ${card.merchant?.en ?? ''}`);
+  }
+
+  flip(): void {
+    this.flipped = !this.flipped;
+  }
+
+  /** Card tilts toward the pointer and the glare follows it. Pure presentation. */
+  tilt(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return;
+    const stage = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.sx-pcard-stage');
+    if (!stage) return;
+    const box = stage.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width;
+    const y = (event.clientY - box.top) / box.height;
+    stage.style.setProperty('--ry', `${((x - 0.5) * 14).toFixed(2)}deg`);
+    stage.style.setProperty('--rx', `${((0.5 - y) * 12).toFixed(2)}deg`);
+    stage.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`);
+    stage.style.setProperty('--gy', `${(y * 100).toFixed(1)}%`);
+  }
+
+  untilt(event: PointerEvent): void {
+    const stage = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.sx-pcard-stage');
+    stage?.style.removeProperty('--ry');
+    stage?.style.removeProperty('--rx');
+  }
+}
 /** Draws the cashier-scannable QR from the Backend hex. The payload is never invented here. */
 @Component({
   selector: 'sx-member-qr',
@@ -162,58 +274,71 @@ export class MemberQrComponent implements OnChanges {
 @Component({
   selector: 'sx-my-card-detail-page',
   template: `
-    <div class="cx">
+    <div class="cx cx-detail" [class.is-forto]="!!loader.data && isForto(loader.data)">
       <a class="cx-back" routerLink="/subscriptions/my-cards"><sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon>{{ 'myCards.back' | t }}</a>
 
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
       <div *ngIf="!loader.data && !loader.error" class="cx-skel" aria-busy="true"></div>
 
       <ng-container *ngIf="loader.data as s">
-        <div class="cx-split">
-          <article class="cx-pass" [style.--cx-accent]="s.accent || null">
-            <img *ngIf="s.coverUrl" class="cx-cover" [src]="s.coverUrl" alt="" loading="lazy" decoding="async" />
-            <span class="cx-pass-top">
+        <header class="cxd-hero" [class.is-forto]="isForto(s)" [class.is-quiet]="s.subscriptionStatus === 'suspended'" [style.--cx-accent]="isForto(s) ? null : (s.accent || null)">
+          <img *ngIf="s.coverUrl && !isForto(s)" class="cxd-cover" [src]="s.coverUrl" alt="" loading="lazy" decoding="async" />
+          <i class="cxe-forto-strip" *ngIf="isForto(s)" aria-hidden="true"></i>
+          <div class="cxd-hero-main">
+            <span class="cxd-forto" *ngIf="isForto(s)">
+              <svg viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 37 9v16c0 9-8 16-17 19C11 41 3 34 3 25V9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12.5 14h3.2v3h2.3v-3h4v3h2.3v-3h3.2v7l-2.2 2.2V33H14.7V23.2L12.5 21z" fill="currentColor"/><path d="M18 33v-5a2 2 0 0 1 4 0v5z" fill="#14110f"/></svg>
+              <span><b>FORTO <em>PASS</em></b><small>CAR CENTER MEMBERSHIP</small></span>
+            </span>
+            <span class="cxd-merchant" *ngIf="!isForto(s)">
               <span class="cx-logo">
                 <img *ngIf="s.merchantLogo; else initial" [src]="s.merchantLogo" alt="" loading="lazy" decoding="async" />
                 <ng-template #initial>{{ (s.merchant | loc).charAt(0) }}</ng-template>
               </span>
-              <span>
-                <b>{{ s.merchant | loc }}</b>
-                <small>{{ s.plan | loc }}</small>
-              </span>
+              <b>{{ s.merchant | loc }}</b>
             </span>
-            <code *ngIf="s.cardLinked && s.cardNumber" dir="ltr">{{ s.cardNumber }}</code>
-            <sx-member-qr *ngIf="canShowQr(s)" [card]="s"></sx-member-qr>
-            <button *ngIf="canShowQr(s)" type="button" class="cx-cta" (click)="qrOpen = true">{{ 'myCards.enlargeQr' | t }}</button>
-            <p *ngIf="s.subscriptionStatus === 'pendingPayment'">{{ 'customer.pendingNoCard' | t }}</p>
-            <p *ngIf="s.subscriptionStatus !== 'pendingPayment' && s.cardsUnavailable">{{ 'customer.cardsUnavailable' | t }}</p>
-            <p *ngIf="s.subscriptionStatus !== 'pendingPayment' && !s.cardsUnavailable && s.cardLinked === false">{{ 'customer.noCard' | t }}</p>
-            <p *ngIf="s.cardLinked && !s.cardNumber && s.cardStatus === 'unassigned'">{{ 'customer.cardUnassigned' | t }}</p>
-            <p *ngIf="s.cardLinked && !canShowQr(s) && s.cardStatus !== 'unassigned'">{{ 'myCards.qrHidden' | t }}</p>
-          </article>
-          <article class="cx-sheet">
-            <div class="cx-row">
-              <h2>{{ s.plan | loc }}</h2>
+            <h1>{{ s.plan | loc }}</h1>
+            <div class="cxd-pills">
               <sx-badge *ngIf="s.subscriptionStatus" kind="subscription" [value]="s.subscriptionStatus"></sx-badge>
+              <sx-badge *ngIf="s.cardLinked && s.cardNumber" kind="card" [value]="s.cardStatus"></sx-badge>
+              <span class="cxd-pill" *ngIf="s.canRenew === true || s.canRenew === false">{{ s.canRenew ? ('customer.canRenew' | t) : ('customer.renewClosed' | t) }}</span>
             </div>
-            <p>{{ s.merchant | loc }}</p>
-            <p *ngIf="s.agreementStatus">{{ 'customer.agreement' | t }}: {{ s.agreementStatus }}</p>
-            <p *ngIf="s.cardLinked && s.cardNumber"><sx-badge kind="card" [value]="s.cardStatus"></sx-badge></p>
-            <p *ngIf="s.subscriptionId">{{ 'customer.subscriptionRef' | t }}: {{ s.subscriptionId }}</p>
-            <p *ngIf="s.recordedPrice != null">{{ 'customer.recordedPrice' | t }}: {{ s.recordedPrice | money }}</p>
-            <p *ngIf="s.recordedDurationDays != null">{{ 'customer.recordedDuration' | t }}: {{ 'common.days' | t: { n: s.recordedDurationDays } }}</p>
-            <p *ngIf="s.startDate || s.endDate">{{ s.startDate | sdate }} – {{ s.endDate | sdate }}</p>
-            <p *ngIf="s.remainingDays !== null">{{ 'subs.remaining' | t }} · {{ 'common.days' | t: { n: s.remainingDays } }}</p>
-            <p *ngIf="s.canRenew === true || s.canRenew === false">{{ s.canRenew ? ('customer.canRenew' | t) : ('customer.renewClosed' | t) }}</p>
-            <p *ngIf="s.renewalUnavailableReason">{{ s.renewalUnavailableReason }}</p>
-            <p *ngIf="s.renewedFromSubscriptionId">{{ 'customer.renewedFrom' | t }}: {{ s.renewedFromSubscriptionId }}</p>
-            <p *ngIf="s.nextSubscriptionId">{{ 'customer.renewedTo' | t }}: {{ s.nextSubscriptionId }}</p>
-            <p *ngIf="s.subscriptionStatus === 'suspended'">{{ 'customer.suspended' | t }}</p>
-            <button *ngIf="s.subscriptionStatus === 'pendingPayment'" type="button" class="cx-quiet" (click)="cancel(s)">{{ 'customer.cancelRequest' | t }}</button>
-          </article>
+            <code class="cxd-num" *ngIf="s.cardLinked && s.cardNumber" dir="ltr">{{ s.cardNumber }}</code>
+            <p class="cxd-msg" *ngIf="s.subscriptionStatus === 'pendingPayment'">{{ 'customer.pendingNoCard' | t }}</p>
+            <p class="cxd-msg" *ngIf="s.subscriptionStatus !== 'pendingPayment' && s.cardsUnavailable">{{ 'customer.cardsUnavailable' | t }}</p>
+            <p class="cxd-msg" *ngIf="s.subscriptionStatus !== 'pendingPayment' && !s.cardsUnavailable && s.cardLinked === false">{{ 'customer.noCard' | t }}</p>
+            <p class="cxd-msg" *ngIf="s.cardLinked && !s.cardNumber && s.cardStatus === 'unassigned'">{{ 'customer.cardUnassigned' | t }}</p>
+            <p class="cxd-msg" *ngIf="s.cardLinked && !canShowQr(s) && s.cardStatus !== 'unassigned'">{{ 'myCards.qrHidden' | t }}</p>
+          </div>
+          <div class="cxd-hero-side">
+            <div class="cxd-ring" *ngIf="progress(s) !== null" [style.--p]="progress(s)">
+              <b class="sx-num">{{ s.remainingDays | snum }}</b>
+              <small>{{ 'cards.daysShort' | t }}</small>
+            </div>
+            <div class="cxd-qr" *ngIf="canShowQr(s)">
+              <sx-member-qr [card]="s"></sx-member-qr>
+              <button type="button" class="cxd-qr-btn" (click)="qrOpen = true">{{ 'myCards.enlargeQr' | t }}</button>
+            </div>
+          </div>
+        </header>
+
+        <div class="cxd-stats">
+          <div *ngIf="s.startDate || s.endDate"><small>{{ 'cards.validity' | t }}</small><b class="sx-num">{{ s.startDate | sdate }} – {{ s.endDate | sdate }}</b></div>
+          <div *ngIf="s.remainingDays !== null"><small>{{ 'subs.remaining' | t }}</small><b>{{ 'common.days' | t: { n: s.remainingDays } }}</b></div>
+          <div *ngIf="s.recordedPrice != null"><small>{{ 'customer.recordedPrice' | t }}</small><b>{{ s.recordedPrice | money }}</b></div>
+          <div *ngIf="s.recordedDurationDays != null"><small>{{ 'customer.recordedDuration' | t }}</small><b>{{ 'common.days' | t: { n: s.recordedDurationDays } }}</b></div>
+          <div *ngIf="s.agreementStatus"><small>{{ 'customer.agreement' | t }}</small><b>{{ s.agreementStatus }}</b></div>
+          <div *ngIf="s.subscriptionId"><small>{{ 'customer.subscriptionRef' | t }}</small><b dir="ltr">{{ s.subscriptionId }}</b></div>
         </div>
 
-        <section>
+        <div class="cxd-notes" *ngIf="s.renewalUnavailableReason || s.renewedFromSubscriptionId || s.nextSubscriptionId || s.subscriptionStatus === 'suspended' || s.subscriptionStatus === 'pendingPayment'">
+          <span *ngIf="s.renewalUnavailableReason">{{ s.renewalUnavailableReason }}</span>
+          <span *ngIf="s.renewedFromSubscriptionId">{{ 'customer.renewedFrom' | t }}: {{ s.renewedFromSubscriptionId }}</span>
+          <span *ngIf="s.nextSubscriptionId">{{ 'customer.renewedTo' | t }}: {{ s.nextSubscriptionId }}</span>
+          <span *ngIf="s.subscriptionStatus === 'suspended'">{{ 'customer.suspended' | t }}</span>
+          <button *ngIf="s.subscriptionStatus === 'pendingPayment'" type="button" class="cx-quiet" (click)="cancel(s)">{{ 'customer.cancelRequest' | t }}</button>
+        </div>
+
+        <section class="cxd-card cxd-content" [class.is-forto]="isForto(s)">
           <h3>{{ 'content.membership' | t }}</h3>
           <p class="cx-note">{{ 'myCards.howToUse' | t }}</p>
           <sx-state *ngIf="s.benefits === null" [compact]="true" code="UNKNOWN" [message]="'subs.benefitsUnavailable' | t"></sx-state>
@@ -221,9 +346,14 @@ export class MemberQrComponent implements OnChanges {
           <sx-membership-content *ngIf="s.benefits?.length" [benefits]="s.benefits" [branches]="branchChoices"></sx-membership-content>
         </section>
 
-        <div class="cx-split">
-          <article class="cx-sheet">
-            <h2>{{ 'myCards.history' | t }}</h2>
+        <article class="cxd-card cxd-activity">
+          <nav class="cxd-tabs" role="tablist">
+            <button type="button" role="tab" [class.on]="tab === 'usage'" [attr.aria-selected]="tab === 'usage'" (click)="tab = 'usage'">{{ 'myCards.history' | t }}<em *ngIf="s.history?.length">{{ s.history?.length | snum }}</em></button>
+            <button type="button" role="tab" [class.on]="tab === 'payments'" [attr.aria-selected]="tab === 'payments'" (click)="tab = 'payments'">{{ 'customer.payments' | t }}<em *ngIf="payments?.length">{{ payments?.length | snum }}</em></button>
+            <button type="button" role="tab" [class.on]="tab === 'periods'" [attr.aria-selected]="tab === 'periods'" (click)="tab = 'periods'">{{ 'subs.tab.periods' | t }}<em *ngIf="periods?.length">{{ periods?.length | snum }}</em></button>
+          </nav>
+
+          <ng-container *ngIf="tab === 'usage'">
             <p class="cx-note" *ngIf="s.history === null">{{ 'customer.historyMissing' | t }}</p>
             <div class="cx-table" *ngIf="s.history?.length">
               <div *ngFor="let u of s.history">
@@ -233,10 +363,9 @@ export class MemberQrComponent implements OnChanges {
               </div>
             </div>
             <sx-state *ngIf="s.history && !s.history.length" [compact]="true" code="EMPTY"></sx-state>
-          </article>
+          </ng-container>
 
-          <article class="cx-sheet">
-            <h2>{{ 'customer.payments' | t }}</h2>
+          <ng-container *ngIf="tab === 'payments'">
             <div *ngIf="!paymentsReady" class="cx-skel" aria-busy="true"></div>
             <p class="cx-note" *ngIf="paymentsReady && payments === null">{{ 'customer.historyLoadFailed' | t }}</p>
             <div class="cx-table" *ngIf="paymentsReady && payments?.length">
@@ -248,24 +377,23 @@ export class MemberQrComponent implements OnChanges {
             </div>
             <sx-state *ngIf="paymentsReady && payments && !payments.length" [compact]="true" code="EMPTY"></sx-state>
             <a class="cx-quiet" routerLink="/subscriptions/history" [queryParams]="{ tab: 'payments', subscriptionId: s.subscriptionId }">{{ 'customer.moreHistory' | t }}</a>
-          </article>
-        </div>
+          </ng-container>
 
-        <article class="cx-sheet">
-          <h2>{{ 'subs.tab.periods' | t }}</h2>
-          <div *ngIf="!periodsReady" class="cx-skel" aria-busy="true"></div>
-          <p class="cx-note" *ngIf="periodsReady && periods === null">{{ 'customer.historyLoadFailed' | t }}</p>
-          <div class="cx-table" *ngIf="periodsReady && periods?.length">
-            <div *ngFor="let p of periods">
-              <b>{{ p.startsAt | sdate }} – {{ p.endsAt | sdate }}</b>
-              <small *ngIf="p.subscriptionPeriodId">{{ 'customer.periodId' | t }}: {{ p.subscriptionPeriodId }}</small>
-              <small *ngIf="p.recordedPrice != null">{{ p.recordedPrice | money }}</small>
-              <small *ngIf="p.recordedDurationDays != null">{{ 'common.days' | t: { n: p.recordedDurationDays } }}</small>
-              <small>{{ p.status }}</small>
+          <ng-container *ngIf="tab === 'periods'">
+            <div *ngIf="!periodsReady" class="cx-skel" aria-busy="true"></div>
+            <p class="cx-note" *ngIf="periodsReady && periods === null">{{ 'customer.historyLoadFailed' | t }}</p>
+            <div class="cx-table" *ngIf="periodsReady && periods?.length">
+              <div *ngFor="let p of periods">
+                <b>{{ p.startsAt | sdate }} – {{ p.endsAt | sdate }}</b>
+                <small *ngIf="p.subscriptionPeriodId">{{ 'customer.periodId' | t }}: {{ p.subscriptionPeriodId }}</small>
+                <small *ngIf="p.recordedPrice != null">{{ p.recordedPrice | money }}</small>
+                <small *ngIf="p.recordedDurationDays != null">{{ 'common.days' | t: { n: p.recordedDurationDays } }}</small>
+                <small>{{ p.status }}</small>
+              </div>
             </div>
-          </div>
-          <sx-state *ngIf="periodsReady && periods && !periods.length" [compact]="true" code="EMPTY"></sx-state>
-          <a class="cx-quiet" routerLink="/subscriptions/history" [queryParams]="{ tab: 'periods', subscriptionId: s.subscriptionId }">{{ 'customer.moreHistory' | t }}</a>
+            <sx-state *ngIf="periodsReady && periods && !periods.length" [compact]="true" code="EMPTY"></sx-state>
+            <a class="cx-quiet" routerLink="/subscriptions/history" [queryParams]="{ tab: 'periods', subscriptionId: s.subscriptionId }">{{ 'customer.moreHistory' | t }}</a>
+          </ng-container>
         </article>
       </ng-container>
 
@@ -312,6 +440,7 @@ export class MemberQrComponent implements OnChanges {
 export class MyCardDetailPageComponent implements OnInit, OnDestroy {
   readonly loader = new Loader<MemberSubscription>();
   qrOpen = false;
+  tab: 'usage' | 'payments' | 'periods' = 'usage';
   openBenefit: PeriodBenefit | null = null;
   payments: CustomerPaymentHistory[] | null = null;
   periods: CustomerPeriodHistory[] | null = null;
@@ -335,6 +464,16 @@ export class MyCardDetailPageComponent implements OnInit, OnDestroy {
   days(benefit: PeriodBenefit): string {
     if (benefit.daysOfWeek == null) return '';
     return [0, 1, 2, 3, 4, 5, 6].filter((bit) => ((benefit.daysOfWeek ?? 0) & (1 << bit)) !== 0).map((bit) => this.i18n.t(`benefit.day.${bit}`)).join(' · ');
+  }
+
+  /** Share of the paid period still left, 0 to 100, for the countdown ring. Null when it cannot be computed. */
+  progress(card: MemberSubscription): number | null {
+    const total = card.totalDays ?? card.recordedDurationDays ?? null;
+    if (card.remainingDays === null || card.remainingDays === undefined || !total || total <= 0) return null;
+    return Math.max(0, Math.min(100, Math.round((card.remainingDays / total) * 100)));
+  }
+  isForto(card: MemberCard): boolean {
+    return /forto|فورتو/i.test(`${card.merchant?.ar ?? ''} ${card.merchant?.en ?? ''}`);
   }
 
   canShowQr(card: MemberCard): boolean {

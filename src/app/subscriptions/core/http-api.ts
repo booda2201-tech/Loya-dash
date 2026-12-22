@@ -1378,7 +1378,15 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
       params = params.set('sort', sort);
       if (query['sortDirection'] === 'asc' || query['sortDirection'] === 'desc') params = params.set('sortDirection', String(query['sortDirection']));
     }
-    return this.getPage('/admin/subscriptions/redemptions', params).pipe(map((result) => toPage(result, list(result.body).map(redemption), query.page, query.pageSize)));
+    // The register can be narrowed to completed or cancelled. The backend flag is sent along; rows are also checked here so the list is right even if it is ignored.
+    const wanted = query['status'] === 'completed' || query['status'] === 'cancelled' ? (query['status'] as 'completed' | 'cancelled') : null;
+    if (wanted) params = params.set('isCancelled', wanted === 'cancelled');
+    return this.getPage('/admin/subscriptions/redemptions', params).pipe(
+      map((result) => {
+        const rows = list(result.body).map(redemption).filter((row) => !wanted || row.status === wanted);
+        return toPage(result, rows, query.page, query.pageSize);
+      }),
+    );
   }
 
   cancelRedemption(redemptionId: string, reason: string): Observable<OpResult> {
@@ -3461,6 +3469,7 @@ function inventoryCard(row: Rec): InventoryCard {
     assignment: assignmentOf(row),
     assigned: typeof row['assigned'] === 'boolean' ? (row['assigned'] as boolean) : null,
     createdAt: text(row, 'createdAt'),
+    customerName: text(row, 'userFullName', 'customerName', 'fullName') || null,
   };
 }
 

@@ -1,0 +1,204 @@
+// Loya motion system — one place for easing, entrances, indicators, accordions and toasts.
+// GPU-only: every animation here moves `transform` / `opacity` (SVG draw-ins use dash offsets on tiny paths).
+// `prefers-reduced-motion: reduce` turns all of it into instant state changes.
+
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --motion-enter: 260ms;
+  --motion-step: 30ms;
+  --drawer-from: 104%;
+}
+
+html[dir='rtl'] {
+  --drawer-from: -104%;
+}
+
+@keyframes sx-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes sx-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sx-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes sx-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes sx-drawer-in {
+  from {
+    opacity: 0.4;
+    transform: translateX(var(--drawer-from));
+  }
+}
+
+@keyframes sx-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateY(22px) scale(0.9);
+  }
+
+  60% {
+    opacity: 1;
+  }
+}
+
+@keyframes sx-check-glow {
+  0% {
+    transform: scale(0.4) rotate(-20deg);
+    opacity: 0;
+  }
+
+  70% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+@keyframes sx-pulse-dot {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+
+  80%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes sx-unclip {
+  to {
+    overflow: visible;
+  }
+}
+
+// ───────────── Staggered entrance (pages, bento grids, table rows) ─────────────
+$sx-stagger-hosts: '.sx-main .sx-page > *', '.sx-live-grid > *', '.sx-kpi-row > *', '.sx-hello-counters > *',
+  '.sx-stock-tiles > *', '.sx-store-grid > *', '.sx-report-grid > *';
+
+@mixin sx-stagger($selector, $count) {
+  #{$selector} {
+    animation: sx-enter var(--motion-enter) var(--ease-out) backwards;
+  }
+
+  @for $i from 2 through $count {
+    #{$selector}:nth-child(#{$i}) {
+      animation-delay: calc(var(--motion-step) * #{$i - 1});
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @each $host in $sx-stagger-hosts {
+    @include sx-stagger($host, 12);
+  }
+
+  @include sx-stagger('.sx-table tbody:not(.sx-rowgroup) tr', 14);
+  @include sx-stagger('.sx-table tbody.sx-rowgroup', 15);
+  @include sx-stagger('.sx-obsidian-list > li', 10);
+}
+
+// ───────────── Sliding active indicator ([sxSlide] hosts) ─────────────
+.has-slide {
+  position: relative;
+  isolation: isolate;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    width: var(--slide-w, 0);
+    height: var(--slide-h, 0);
+    border-radius: 999px;
+    background: var(--pill-on-bg);
+    box-shadow: var(--pill-on-shadow);
+    transform: translate(var(--slide-x, 0), var(--slide-y, 0));
+    pointer-events: none;
+  }
+
+  &.is-sliding::before {
+    transition: transform 0.42s var(--ease-spring), width 0.32s var(--ease-out), height 0.32s var(--ease-out);
+  }
+
+  &:not(:has(.is-active, .is-on))::before {
+    opacity: 0;
+  }
+}
+
+// ───────────── Accordion (grid rows 0fr → 1fr) ─────────────
+.sx-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.34s var(--ease-out), opacity 0.22s ease;
+
+  > .sx-collapse-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  &.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+
+    > .sx-collapse-inner {
+      animation: sx-unclip 0s 0.34s forwards;
+    }
+  }
+}
+
+// ───────────── Reduced motion: final states, no movement ─────────────
+@media (prefers-reduced-motion: reduce) {
+  .has-slide.is-sliding::before,
+  .sx-collapse,
+  .sx-ratio-cap,
+  .sx-ratio-cap b,
+  .sx-caps-fill,
+  .sx-caps-tip,
+  .sx-gauge-fill,
+  .sx-gauge-ticks line,
+  .sx-table tbody tr,
+  .sx-table td,
+  .sx-value-pill,
+  .sx-obsidian,
+  .sx-obsidian-list li {
+    transition: none !important;
+  }
+
+  .sx-spark-line,
+  .sx-spark-area,
+  .sx-toast,
+  .sx-toast > sx-icon:first-child,
+  .sx-modal.is-drawer,
+  .sx-pulse::after,
+  .sx-coltog-pop {
+    animation: none !important;
+  }
+
+  .sx-spark-line {
+    stroke-dashoffset: 0;
+  }
+
+  .sx-collapse.is-open > .sx-collapse-inner {
+    overflow: visible;
+  }
+}

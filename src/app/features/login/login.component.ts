@@ -39,6 +39,11 @@ export class LoginComponent implements OnInit {
 
   submit(): void {
     if (this.busy) return;
+    const missing = !this.email.trim() || !this.password || (this.mode === 'register' && (!this.fullName.trim() || !this.phoneNumber.trim()));
+    if (missing) {
+      this.error = this.i18n.t('validation.required');
+      return;
+    }
     this.error = '';
     this.busy = true;
     const request =

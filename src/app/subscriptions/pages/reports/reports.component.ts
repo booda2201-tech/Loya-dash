@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { Subject, debounceTime } from 'rxjs';
@@ -10,25 +10,37 @@ import { SubLookupsService } from '../../core/lookups.service';
 import { categoryOptions, loadAllCategories } from '../../core/marketing';
 import { BENEFIT_TYPES, ListQuery, Loc, ReportCell, ReportColumn, ReportResult, ReportType, USAGE_LIMIT_TYPES } from '../../core/models';
 import { SubScopeService } from '../../core/scope.service';
+import { CapsuleBar } from '../../ui/charts.component';
+import { ToggleCol } from '../../ui/luxe.components';
 
-const GROUPS: { key: string; items: { type: ReportType | 'audit'; icon: string; link: string[] }[] }[] = [
-  { key: 'subscriptions', items: [{ type: 'subscriptions', icon: 'subscriptions', link: ['/subscriptions/reports', 'subscriptions'] }] },
-  { key: 'payments', items: [{ type: 'payments', icon: 'payments', link: ['/subscriptions/reports', 'payments'] }] },
-  {
-    key: 'cards',
-    items: [
-      { type: 'cardInventory', icon: 'inbox', link: ['/subscriptions/reports', 'cardInventory'] },
-      { type: 'cardAllocation', icon: 'card', link: ['/subscriptions/reports', 'cardAllocation'] },
-    ],
-  },
-  { key: 'redemptions', items: [{ type: 'redemptions', icon: 'redeem', link: ['/subscriptions/reports', 'redemptions'] }] },
-  { key: 'benefit', items: [{ type: 'benefitUsage', icon: 'gift', link: ['/subscriptions/reports', 'benefitUsage'] }] },
-  { key: 'offers', items: [{ type: 'offerVersionUsage', icon: 'tag', link: ['/subscriptions/reports', 'offerVersionUsage'] }] },
-  { key: 'shared', items: [{ type: 'sharedUsage', icon: 'gift', link: ['/subscriptions/reports', 'sharedUsage'] }] },
-  { key: 'operations', items: [{ type: 'operations', icon: 'cashier', link: ['/subscriptions/reports', 'operations'] }] },
-  { key: 'audit', items: [{ type: 'audit', icon: 'audit', link: ['/subscriptions/audit'] }] },
-  { key: 'integrations', items: [{ type: 'integrations', icon: 'spark', link: ['/subscriptions/reports', 'integrations'] }] },
+const REPORT_TABS: { type: ReportType | 'audit'; icon: string; link: string[] }[] = [
+  { type: 'subscriptions', icon: 'subscriptions', link: ['/subscriptions/reports', 'subscriptions'] },
+  { type: 'payments', icon: 'payments', link: ['/subscriptions/reports', 'payments'] },
+  { type: 'cardInventory', icon: 'inbox', link: ['/subscriptions/reports', 'cardInventory'] },
+  { type: 'cardAllocation', icon: 'card', link: ['/subscriptions/reports', 'cardAllocation'] },
+  { type: 'redemptions', icon: 'redeem', link: ['/subscriptions/reports', 'redemptions'] },
+  { type: 'benefitUsage', icon: 'gift', link: ['/subscriptions/reports', 'benefitUsage'] },
+  { type: 'offerVersionUsage', icon: 'tag', link: ['/subscriptions/reports', 'offerVersionUsage'] },
+  { type: 'sharedUsage', icon: 'spark', link: ['/subscriptions/reports', 'sharedUsage'] },
+  { type: 'operations', icon: 'cashier', link: ['/subscriptions/reports', 'operations'] },
+  { type: 'audit', icon: 'audit', link: ['/subscriptions/audit'] },
+  { type: 'integrations', icon: 'globe', link: ['/subscriptions/reports', 'integrations'] },
 ];
+
+const SUMMARY_ICONS: Partial<Record<ReportType, string[]>> = {
+  subscriptions: ['subscriptions', 'digital', 'calendar', 'customers'],
+  payments: ['payments', 'wallet', 'checkCircle', 'calendar'],
+  cardInventory: ['card', 'inbox', 'alert', 'tag'],
+  cardAllocation: ['card', 'checkCircle', 'swap', 'ban'],
+  redemptions: ['redeem', 'gift', 'customers', 'xCircle'],
+  benefitUsage: ['gift', 'customers', 'checkCircle', 'spark'],
+  offerVersionUsage: ['tag', 'checkCircle', 'customers', 'xCircle'],
+  sharedUsage: ['spark', 'gift', 'customers', 'subscriptions'],
+  operations: ['cashier', 'activate', 'renew', 'redeem'],
+  integrations: ['globe', 'customers', 'checkCircle', 'spark'],
+};
+
+const SUMMARY_TONES: ('brand' | 'ok' | 'violet' | 'warn')[] = ['brand', 'ok', 'violet', 'warn'];
 
 const REPORT_TYPES: ReportType[] = [
   'subscriptions',
@@ -88,139 +100,211 @@ const SUBSCRIPTION_STATUSES = [
 @Component({
   selector: 'sx-reports-page',
   template: `
-    <div class="sx-page sx-report-layout">
-      <sx-head [title]="'reports.title' | t" [subtitle]="'reports.subtitle' | t"></sx-head>
+    <div class="sx-page sx-reports-page">
+      <sx-head [title]="'reports.title' | t" [subtitle]="('reports.hint.' + type) | t">
+        <button type="button" class="btn sx-export-btn" [disabled]="!canExport" (click)="exportExcel()">
+          <sx-icon name="download"></sx-icon>{{ 'reports.exportExcel' | t }}
+        </button>
+      </sx-head>
 
-      <nav class="sx-report-nav" aria-label="reports">
-        <div class="sx-report-group" *ngFor="let group of groups">
-          <small>{{ 'reports.group.' + group.key | t }}</small>
-          <div class="sx-report-tiles">
-            <a *ngFor="let r of group.items" [routerLink]="r.link" class="sx-report-tile" [class.on]="r.type === type">
-              <sx-icon [name]="r.icon"></sx-icon>
-              <span>{{ (r.type === 'audit' ? 'audit.title' : 'reports.' + r.type) | t }}</span>
-            </a>
+      <div class="sx-tabs-rail" [class.can-prev]="canPrev" [class.can-next]="canNext">
+        <button type="button" class="sx-rail-btn is-prev" tabindex="-1" [attr.aria-label]="'reports.scrollPrev' | t" (click)="scrollTabs(-1)">
+          <sx-icon [name]="i18n.isRtl ? 'chevronEnd' : 'chevronStart'"></sx-icon>
+        </button>
+        <nav #tabsNav class="sx-report-tabs" sxSlide [attr.aria-label]="'reports.title' | t" (scroll)="measureTabs()">
+          <a *ngFor="let r of tabs" [routerLink]="r.link" class="sx-report-pill" [class.is-on]="r.type === type">
+            <sx-icon [name]="r.icon"></sx-icon>
+            <span>{{ (r.type === 'audit' ? 'audit.title' : 'reports.' + r.type) | t }}</span>
+          </a>
+        </nav>
+        <button type="button" class="sx-rail-btn is-next" tabindex="-1" [attr.aria-label]="'reports.scrollNext' | t" (click)="scrollTabs(1)">
+          <sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon>
+        </button>
+      </div>
+
+      <div class="sx-toolbar card sx-report-toolbar">
+        <div class="sx-report-toolbar-main">
+          <sx-scope [branch]="scopeBranch" [dates]="scopeDates"></sx-scope>
+          <div class="sx-filters">
+            <div class="sx-field is-inline" *ngIf="shows('plan')">
+              <app-pick [options]="planOptions" [ngModel]="planId" (ngModelChange)="setPlan($event)" [placeholder]="'common.plan' | t"></app-pick>
+            </div>
+            <div class="sx-field is-inline" *ngIf="shows('cashier')">
+              <app-pick [options]="cashierOptions" [ngModel]="cashierId" (ngModelChange)="setCashier($event)" [placeholder]="'reports.cashier' | t"></app-pick>
+            </div>
+            <div class="sx-field is-inline" *ngIf="shows('status')">
+              <app-pick [options]="statusOptions" [ngModel]="status" (ngModelChange)="setStatus($event)" [placeholder]="'common.status' | t"></app-pick>
+            </div>
+            <div class="sx-field is-inline" *ngIf="shows('cardStatus')">
+              <app-pick [options]="cardStatusOptions" [ngModel]="cardStatus" (ngModelChange)="setCardStatus($event)" [placeholder]="'reports.cardStatus' | t"></app-pick>
+            </div>
+            <div class="sx-field is-inline" *ngIf="shows('stock')">
+              <app-pick [options]="stockOptions" [ngModel]="stock" (ngModelChange)="setStock($event)" [placeholder]="'reports.cardInventory' | t"></app-pick>
+            </div>
+            <div class="sx-field is-inline" *ngIf="shows('sort')">
+              <app-pick [options]="sortOptions" [ngModel]="sort" (ngModelChange)="setSort($event)" [placeholder]="'reports.sort' | t"></app-pick>
+            </div>
+            <button
+              *ngIf="hasAdvanced"
+              type="button"
+              class="btn btn-ghost sx-adv-toggle"
+              [class.is-on]="advancedOpen || activeAdvancedCount > 0"
+              [attr.aria-expanded]="advancedOpen"
+              (click)="advancedOpen = !advancedOpen"
+            >
+              <sx-icon name="sliders"></sx-icon>
+              <span>{{ 'reports.advancedFilters' | t }}</span>
+              <em class="sx-adv-count" *ngIf="activeAdvancedCount">{{ activeAdvancedCount | snum }}</em>
+            </button>
+            <button type="button" class="btn btn-ghost" (click)="resetFilters()">{{ 'reports.reset' | t }}</button>
           </div>
         </div>
-      </nav>
 
-      <div class="sx-report-main">
-      <sx-scope [branch]="scopeBranch" [dates]="scopeDates"></sx-scope>
-      <p class="sx-context-note" *ngIf="scopeNote">{{ scopeNote | t }}</p>
-      <div class="sx-filters">
-        <div class="sx-field is-inline" *ngIf="shows('plan')">
-          <app-pick [options]="planOptions" [ngModel]="planId" (ngModelChange)="setPlan($event)" [placeholder]="'common.plan' | t"></app-pick>
+        <div class="sx-collapse" *ngIf="hasAdvanced" [class.is-open]="advancedOpen" [attr.inert]="advancedOpen ? null : ''">
+        <div class="sx-collapse-inner">
+        <div class="sx-filters sx-report-adv">
+          <div class="sx-field is-inline" *ngIf="shows('benefit')">
+            <app-pick [options]="benefitOptions" [ngModel]="benefitType" (ngModelChange)="setBenefit($event)" [placeholder]="'benefit.type' | t"></app-pick>
+          </div>
+          <div class="sx-field is-inline" *ngIf="shows('limit')">
+            <app-pick [options]="limitOptions" [ngModel]="usageLimitType" (ngModelChange)="setLimit($event)" [placeholder]="'reports.usageLimitType' | t"></app-pick>
+          </div>
+          <div class="sx-field is-inline" *ngIf="shows('source')">
+            <app-pick [options]="sourceOptions" [ngModel]="sourceType" (ngModelChange)="setSource($event)" [placeholder]="'reports.sourceType' | t"></app-pick>
+          </div>
+          <div class="sx-field is-inline" *ngIf="shows('cancelled')">
+            <app-pick [options]="cancelledOptions" [ngModel]="cancelled" (ngModelChange)="setCancelled($event)" [placeholder]="'reports.cancelled' | t"></app-pick>
+          </div>
+          <div class="sx-field is-inline" *ngIf="shows('category')">
+            <app-pick [options]="categoryFilterOptions" [ngModel]="categoryId" (ngModelChange)="setCategory($event)" [placeholder]="'reports.category' | t"></app-pick>
+          </div>
+          <div class="sx-field is-inline" *ngIf="shows('sort') && sort !== 'all'">
+            <app-pick [options]="directionOptions" [ngModel]="direction" (ngModelChange)="setDirection($event)" [placeholder]="'reports.direction' | t"></app-pick>
+          </div>
+          <label class="sx-search" *ngIf="shows('customer')">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="customerId" (ngModelChange)="onTyped()" [placeholder]="'reports.customer' | t" />
+          </label>
+          <label class="sx-search" *ngIf="shows('offer')">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="offerId" (ngModelChange)="onTyped()" [placeholder]="'reports.offerId' | t" />
+          </label>
+          <label class="sx-search" *ngIf="shows('offerVersion')">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="offerVersionId" (ngModelChange)="onTyped()" [placeholder]="'reports.offerVersionId' | t" />
+          </label>
+          <label class="sx-search" *ngIf="shows('sourcePlanBenefit')">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="sourcePlanBenefitId" (ngModelChange)="onTyped()" [placeholder]="'reports.sourcePlanBenefitId' | t" />
+          </label>
+          <label class="sx-search" *ngIf="shows('periodBenefit')">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="periodBenefitId" (ngModelChange)="onTyped()" [placeholder]="'reports.periodBenefitId' | t" />
+          </label>
+          <label class="sx-search" *ngIf="shows('batch')">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="batchId" (ngModelChange)="onTyped()" [placeholder]="'reports.batch' | t" />
+          </label>
+          <label class="sx-search" *ngIf="shows('expiring')">
+            <sx-icon name="search"></sx-icon>
+            <input type="search" [(ngModel)]="expiringWithinDays" (ngModelChange)="onTyped()" [placeholder]="'reports.expiringWithinDays' | t" />
+          </label>
         </div>
-        <div class="sx-field is-inline" *ngIf="shows('cashier')">
-          <app-pick [options]="cashierOptions" [ngModel]="cashierId" (ngModelChange)="setCashier($event)" [placeholder]="'reports.cashier' | t"></app-pick>
         </div>
-        <div class="sx-field is-inline" *ngIf="shows('status')">
-          <app-pick [options]="statusOptions" [ngModel]="status" (ngModelChange)="setStatus($event)" [placeholder]="'common.status' | t"></app-pick>
         </div>
-        <div class="sx-field is-inline" *ngIf="shows('cardStatus')">
-          <app-pick [options]="cardStatusOptions" [ngModel]="cardStatus" (ngModelChange)="setCardStatus($event)" [placeholder]="'reports.cardStatus' | t"></app-pick>
-        </div>
-        <div class="sx-field is-inline" *ngIf="shows('stock')">
-          <app-pick [options]="stockOptions" [ngModel]="stock" (ngModelChange)="setStock($event)" [placeholder]="'reports.cardInventory' | t"></app-pick>
-        </div>
-        <div class="sx-field is-inline" *ngIf="shows('benefit')">
-          <app-pick [options]="benefitOptions" [ngModel]="benefitType" (ngModelChange)="setBenefit($event)" [placeholder]="'benefit.type' | t"></app-pick>
-        </div>
-        <div class="sx-field is-inline" *ngIf="shows('limit')">
-          <app-pick [options]="limitOptions" [ngModel]="usageLimitType" (ngModelChange)="setLimit($event)" [placeholder]="'reports.usageLimitType' | t"></app-pick>
-        </div>
-        <div class="sx-field is-inline" *ngIf="shows('source')">
-          <app-pick [options]="sourceOptions" [ngModel]="sourceType" (ngModelChange)="setSource($event)" [placeholder]="'reports.sourceType' | t"></app-pick>
-        </div>
-        <div class="sx-field is-inline" *ngIf="shows('cancelled')">
-          <app-pick [options]="cancelledOptions" [ngModel]="cancelled" (ngModelChange)="setCancelled($event)" [placeholder]="'reports.cancelled' | t"></app-pick>
-        </div>
-        <div class="sx-field is-inline" *ngIf="shows('category')">
-          <app-pick [options]="categoryFilterOptions" [ngModel]="categoryId" (ngModelChange)="setCategory($event)" [placeholder]="'reports.category' | t"></app-pick>
-        </div>
-        <label class="sx-search" *ngIf="shows('customer')">
-          <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="customerId" (ngModelChange)="onTyped()" [placeholder]="'reports.customer' | t" />
-        </label>
-        <label class="sx-search" *ngIf="shows('offer')">
-          <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="offerId" (ngModelChange)="onTyped()" [placeholder]="'reports.offerId' | t" />
-        </label>
-        <label class="sx-search" *ngIf="shows('offerVersion')">
-          <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="offerVersionId" (ngModelChange)="onTyped()" [placeholder]="'reports.offerVersionId' | t" />
-        </label>
-        <label class="sx-search" *ngIf="shows('sourcePlanBenefit')">
-          <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="sourcePlanBenefitId" (ngModelChange)="onTyped()" [placeholder]="'reports.sourcePlanBenefitId' | t" />
-        </label>
-        <label class="sx-search" *ngIf="shows('periodBenefit')">
-          <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="periodBenefitId" (ngModelChange)="onTyped()" [placeholder]="'reports.periodBenefitId' | t" />
-        </label>
-        <label class="sx-search" *ngIf="shows('batch')">
-          <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="batchId" (ngModelChange)="onTyped()" [placeholder]="'reports.batch' | t" />
-        </label>
-        <label class="sx-search" *ngIf="shows('expiring')">
-          <sx-icon name="search"></sx-icon>
-          <input type="search" [(ngModel)]="expiringWithinDays" (ngModelChange)="onTyped()" [placeholder]="'reports.expiringWithinDays' | t" />
-        </label>
-        <div class="sx-field is-inline" *ngIf="shows('sort')">
-          <app-pick [options]="sortOptions" [ngModel]="sort" (ngModelChange)="setSort($event)" [placeholder]="'reports.sort' | t"></app-pick>
-        </div>
-        <div class="sx-field is-inline" *ngIf="shows('sort') && sort !== 'all'">
-          <app-pick [options]="directionOptions" [ngModel]="direction" (ngModelChange)="setDirection($event)" [placeholder]="'reports.direction' | t"></app-pick>
-        </div>
-        <button type="button" class="btn btn-ghost" (click)="resetFilters()">{{ 'reports.reset' | t }}</button>
       </div>
 
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
       <div *ngIf="loader.loading && !loader.data" class="sx-skel-stack" aria-busy="true"><i class="sx-skel sx-skel-chart"></i><i class="sx-skel sx-skel-chart"></i></div>
 
       <ng-container *ngIf="loader.data as report">
-        <div class="sx-banner tone-info" *ngIf="report.note || report.noteKey"><sx-icon name="info"></sx-icon><span><ng-container *ngIf="report.noteKey">{{ report.noteKey | t }} </ng-container>{{ report.note }}</span></div>
-        <section class="sx-kpis sx-kpis-fit" *ngIf="report.summary.length" [class.is-busy]="loader.loading">
-          <sx-stat *ngFor="let s of report.summary" [label]="s.label | loc" [value]="summaryValue(s)" icon="reports"></sx-stat>
+        <section class="sx-solo-kpi" *ngIf="report.summary.length === 1" [class.is-busy]="loader.loading">
+          <div class="sx-solo-main">
+            <span class="sx-solo-ico"><sx-icon [name]="summaryIcon(0)"></sx-icon></span>
+            <div class="sx-solo-copy">
+              <small>{{ report.summary[0].label | loc }}</small>
+              <b class="sx-num" [sxCountUp]="summaryValue(report.summary[0])"></b>
+            </div>
+          </div>
+          <div class="sx-solo-chart" *ngIf="soloBars(report) as bars">
+            <sx-capsules *ngIf="bars.length > 1" [bars]="bars"></sx-capsules>
+          </div>
+        </section>
+
+        <section class="sx-kpi-row" *ngIf="report.summary.length > 1" [class.is-busy]="loader.loading">
+          <sx-stat
+            *ngFor="let s of report.summary | slice: 0 : 4; let i = index"
+            [label]="s.label | loc"
+            [value]="summaryValue(s)"
+            [icon]="summaryIcon(i)"
+            [tone]="summaryTone(i)"
+            [featured]="i === 0"
+          ></sx-stat>
+        </section>
+
+        <section class="sx-statline card" *ngIf="report.summary.length > 4" [attr.aria-label]="'reports.moreMetrics' | t" [class.is-busy]="loader.loading">
+          <div class="sx-statline-item" *ngFor="let s of report.summary | slice: 4">
+            <span>{{ s.label | loc }}</span>
+            <b class="sx-num">{{ summaryValue(s) }}</b>
+          </div>
         </section>
 
         <ng-container *ngIf="report.rows.length || report.title || report.sections?.length; else emptyAll">
           <article class="card sx-panel" *ngIf="report.rows.length || report.title" [class.is-busy]="loader.loading">
-            <header class="sx-panel-head" *ngIf="report.title"><h3 class="sx-section-title">{{ report.title | loc }}</h3></header>
-            <div class="sx-scroll" *ngIf="report.rows.length; else emptyTable">
-              <table class="sx-table">
-                <thead><tr><th *ngFor="let c of report.columns" [class.align-end]="isNumeric(c)">{{ c.label | loc }}</th></tr></thead>
-                <tbody>
-                  <tr *ngFor="let row of report.rows">
-                    <td *ngFor="let c of report.columns" [class.align-end]="isNumeric(c)">
-                      <a *ngIf="c.key === 'history' && row['offerId']; else plain" [routerLink]="['/subscriptions/offers']" [queryParams]="{ offerId: row['offerId'] }">{{ 'reports.history' | t }}</a>
-                      <ng-template #plain>{{ cell(row, c) }}</ng-template>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <ng-container *ngIf="grid('main', report.columns) as tb">
+              <header class="sx-panel-head" *ngIf="report.title || tb.toggles.length">
+                <h3 class="sx-section-title">{{ report.title ? (report.title | loc) : '' }}</h3>
+                <sx-col-toggle *ngIf="tb.toggles.length && report.rows.length" [cols]="tb.toggles" [hidden]="tb.hidden" (hiddenChange)="setHidden('main', report.columns, $event)"></sx-col-toggle>
+              </header>
+              <div class="sx-scroll" *ngIf="report.rows.length; else emptyTable">
+                <table class="sx-table">
+                  <thead><tr><th *ngFor="let c of tb.visible" [class.align-end]="isNumeric(c)">{{ c.label | loc }}</th></tr></thead>
+                  <tbody>
+                    <tr *ngFor="let row of report.rows" class="is-clickable" [class.is-selected]="peekRow === row" (click)="openRow(row, report.columns, report.title)">
+                      <td *ngFor="let c of tb.visible" [class.align-end]="isNumeric(c)">
+                        <ng-container *ngTemplateOutlet="cellTpl; context: { row: row, c: c, valueKey: tb.valueKey }"></ng-container>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </ng-container>
             <ng-template #emptyTable><sx-state code="EMPTY_FILTERED"></sx-state></ng-template>
           </article>
 
-          <article class="card sx-panel" *ngFor="let section of report.sections" [class.is-busy]="loader.loading">
-            <header class="sx-panel-head"><h3 class="sx-section-title">{{ section.title | loc }}</h3></header>
-            <p class="sx-muted" *ngIf="section.note">{{ section.note | loc }}</p>
-            <div class="sx-scroll" *ngIf="section.rows.length; else emptySection">
-              <table class="sx-table">
-                <thead><tr><th *ngFor="let c of section.columns" [class.align-end]="isNumeric(c)">{{ c.label | loc }}</th></tr></thead>
-                <tbody>
-                  <tr *ngFor="let row of section.rows">
-                    <td *ngFor="let c of section.columns" [class.align-end]="isNumeric(c)">
-                      <a *ngIf="c.key === 'history' && row['offerId']; else plainSection" [routerLink]="['/subscriptions/offers']" [queryParams]="{ offerId: row['offerId'] }">{{ 'reports.history' | t }}</a>
-                      <ng-template #plainSection>{{ cell(row, c) }}</ng-template>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          <article class="card sx-panel" *ngFor="let section of report.sections; let si = index" [class.is-busy]="loader.loading">
+            <ng-container *ngIf="grid('s' + si, section.columns) as tb">
+              <header class="sx-panel-head">
+                <h3 class="sx-section-title">{{ section.title | loc }}</h3>
+                <sx-col-toggle *ngIf="tb.toggles.length && section.rows.length" [cols]="tb.toggles" [hidden]="tb.hidden" (hiddenChange)="setHidden('s' + si, section.columns, $event)"></sx-col-toggle>
+              </header>
+              <div class="sx-scroll" *ngIf="section.rows.length; else emptySection">
+                <table class="sx-table">
+                  <thead><tr><th *ngFor="let c of tb.visible" [class.align-end]="isNumeric(c)">{{ c.label | loc }}</th></tr></thead>
+                  <tbody>
+                    <tr *ngFor="let row of section.rows" class="is-clickable" [class.is-selected]="peekRow === row" (click)="openRow(row, section.columns, section.title)">
+                      <td *ngFor="let c of tb.visible" [class.align-end]="isNumeric(c)">
+                        <ng-container *ngTemplateOutlet="cellTpl; context: { row: row, c: c, valueKey: tb.valueKey }"></ng-container>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </ng-container>
             <ng-template #emptySection><sx-state code="EMPTY_FILTERED"></sx-state></ng-template>
           </article>
         </ng-container>
+
+        <ng-template #cellTpl let-row="row" let-c="c" let-valueKey="valueKey">
+          <a *ngIf="c.key === 'history' && row['offerId']; else plain" [routerLink]="['/subscriptions/offers']" [queryParams]="{ offerId: row['offerId'] }" (click)="$event.stopPropagation()">{{ 'reports.history' | t }}</a>
+          <ng-template #plain>
+            <code *ngIf="isCodeCol(c.key) && cell(row, c) !== '—'; else plainText" class="sx-code-tag" dir="ltr">{{ cell(row, c) }}</code>
+            <ng-template #plainText>
+              <span *ngIf="c.key === valueKey && cell(row, c) !== '—'; else bare" class="sx-value-pill sx-num">{{ cell(row, c) }}</span>
+              <ng-template #bare>{{ cell(row, c) }}</ng-template>
+            </ng-template>
+          </ng-template>
+        </ng-template>
         <ng-template #emptyAll><sx-state code="EMPTY_FILTERED"></sx-state></ng-template>
 
         <footer class="sx-pager" *ngIf="paged">
@@ -232,15 +316,42 @@ const SUBSCRIPTION_STATUSES = [
           </nav>
         </footer>
       </ng-container>
-      </div>
+
+      <sx-modal [open]="!!peek" [drawer]="true" [title]="peek?.title || ''" [kicker]="peek?.kicker || ''" (closed)="closeRow()">
+        <dl class="sx-kv is-drawer" *ngIf="peek as p">
+          <div *ngFor="let item of p.items">
+            <dt>{{ item.label }}</dt>
+            <dd>
+              <code *ngIf="item.code && item.value !== '—'; else plainValue" class="sx-code-tag" dir="ltr">{{ item.value }}</code>
+              <ng-template #plainValue>{{ item.value }}</ng-template>
+            </dd>
+          </div>
+        </dl>
+        <div sx-footer>
+          <a *ngIf="peek?.offerId" class="btn btn-ghost" [routerLink]="['/subscriptions/offers']" [queryParams]="{ offerId: peek?.offerId }">
+            <sx-icon name="history"></sx-icon>{{ 'reports.history' | t }}
+          </a>
+          <button type="button" class="btn" (click)="closeRow()">{{ 'common.close' | t }}</button>
+        </div>
+      </sx-modal>
     </div>
   `,
 })
-export class ReportsPageComponent implements OnInit {
-  readonly groups = GROUPS;
+export class ReportsPageComponent implements OnInit, AfterViewInit, OnDestroy {
+  readonly tabs = REPORT_TABS;
   readonly loader = new Loader<ReportResult>();
   readonly pageSize = 50;
   type: ReportType = 'subscriptions';
+  advancedOpen = false;
+  canPrev = false;
+  canNext = false;
+  peek: { title: string; kicker: string; items: { label: string; value: string; code: boolean }[]; offerId: string } | null = null;
+  peekRow: Record<string, ReportCell> | null = null;
+  @ViewChild('tabsNav', { static: true }) private tabsNav?: ElementRef<HTMLElement>;
+  private tabsResize?: ResizeObserver;
+  private grids: Record<string, ReportGrid> = {};
+  private chosenHidden: Record<string, string[]> = {};
+  private solo: { report: ReportResult | null; bars: CapsuleBar[] } = { report: null, bars: [] };
   planId = 'all';
   cashierId = 'all';
   status = 'all';
@@ -271,6 +382,7 @@ export class ReportsPageComponent implements OnInit {
     private readonly scope: SubScopeService,
     private readonly lookups: SubLookupsService,
     readonly i18n: I18nService,
+    private readonly zone: NgZone,
     destroyRef: DestroyRef,
   ) {
     this.scope.changes$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
@@ -293,7 +405,11 @@ export class ReportsPageComponent implements OnInit {
       if (!SORTS[this.type]?.includes(this.sort)) this.sort = 'all';
       this.page = 1;
       this.loader.clear();
+      this.closeRow();
       this.load();
+      window.setTimeout(() => {
+        this.tabsNav?.nativeElement.querySelector<HTMLElement>('.is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      });
     });
   }
 
@@ -344,9 +460,9 @@ export class ReportsPageComponent implements OnInit {
   get sourceOptions(): PickOption[] {
     return [
       { value: 'all', label: this.i18n.t('common.allStatuses') },
-      { value: 'Guaranteed', label: this.i18n.t('redemptions.source') + ' · Guaranteed' },
-      { value: 'DynamicOffer', label: 'DynamicOffer' },
-      { value: 'Legacy', label: 'Legacy' },
+      { value: 'Guaranteed', label: this.i18n.t('enum.guaranteed') },
+      { value: 'DynamicOffer', label: this.i18n.t('enum.dynamicOffer') },
+      { value: 'Legacy', label: this.i18n.t('enum.legacy') },
     ];
   }
 
@@ -413,6 +529,87 @@ export class ReportsPageComponent implements OnInit {
   summaryValue(item: { value: number | string; kind: 'number' | 'money' }): string {
     if (typeof item.value !== 'number') return item.value;
     return item.kind === 'money' ? this.i18n.money(item.value) : this.i18n.num(item.value);
+  }
+
+  summaryIcon(index: number): string {
+    const list = SUMMARY_ICONS[this.type] ?? ['reports', 'subscriptions', 'card', 'redeem'];
+    return list[index % list.length];
+  }
+
+  summaryTone(index: number): 'brand' | 'ok' | 'violet' | 'warn' {
+    return SUMMARY_TONES[index % SUMMARY_TONES.length];
+  }
+
+  isCodeCol(key: string): boolean {
+    return key === 'cardNumber' || key === 'card' || key === 'batchCode' || key === 'id' || key === 'paymentId' || key === 'redemptionId';
+  }
+
+  get hasAdvanced(): boolean {
+    return (
+      this.shows('benefit') ||
+      this.shows('limit') ||
+      this.shows('source') ||
+      this.shows('cancelled') ||
+      this.shows('category') ||
+      this.shows('customer') ||
+      this.shows('offer') ||
+      this.shows('offerVersion') ||
+      this.shows('sourcePlanBenefit') ||
+      this.shows('periodBenefit') ||
+      this.shows('batch') ||
+      this.shows('expiring') ||
+      (this.shows('sort') && this.sort !== 'all')
+    );
+  }
+
+  get activeAdvancedCount(): number {
+    let n = 0;
+    if (this.shows('benefit') && this.benefitType !== 'all') n++;
+    if (this.shows('limit') && this.usageLimitType !== 'all') n++;
+    if (this.shows('source') && this.sourceType !== 'all') n++;
+    if (this.shows('cancelled') && this.cancelled !== 'all') n++;
+    if (this.shows('category') && this.categoryId !== 'all') n++;
+    if (this.shows('customer') && this.customerId.trim()) n++;
+    if (this.shows('offer') && this.offerId.trim()) n++;
+    if (this.shows('offerVersion') && this.offerVersionId.trim()) n++;
+    if (this.shows('sourcePlanBenefit') && this.sourcePlanBenefitId.trim()) n++;
+    if (this.shows('periodBenefit') && this.periodBenefitId.trim()) n++;
+    if (this.shows('batch') && this.batchId.trim()) n++;
+    if (this.shows('expiring') && this.expiringWithinDays.trim()) n++;
+    return n;
+  }
+
+  get canExport(): boolean {
+    const report = this.loader.data;
+    if (!report || this.loader.loading) return false;
+    return report.rows.length > 0 || (report.sections?.some((sec) => sec.rows.length > 0) ?? false);
+  }
+
+  exportExcel(): void {
+    const report = this.loader.data;
+    if (!report || !this.canExport) return;
+    const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines: string[] = [];
+    const appendTable = (cols: ReportColumn[], rows: Record<string, ReportCell>[], title?: string) => {
+      if (!rows.length) return;
+      if (title) lines.push(esc(title));
+      lines.push(cols.map((c) => esc(this.i18n.loc(c.label))).join(','));
+      for (const row of rows) {
+        lines.push(cols.map((c) => esc(this.cell(row, c))).join(','));
+      }
+      lines.push('');
+    };
+    appendTable(report.columns, report.rows, report.title ? this.i18n.loc(report.title) : undefined);
+    for (const sec of report.sections ?? []) {
+      appendTable(sec.columns, sec.rows, this.i18n.loc(sec.title));
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `loya-${this.type}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   shows(filter: 'plan' | 'cashier' | 'status' | 'cardStatus' | 'stock' | 'benefit' | 'limit' | 'source' | 'cancelled' | 'category' | 'customer' | 'offer' | 'offerVersion' | 'sourcePlanBenefit' | 'periodBenefit' | 'batch' | 'expiring' | 'sort'): boolean {
@@ -513,6 +710,106 @@ export class ReportsPageComponent implements OnInit {
     return column.kind === 'number' || column.kind === 'money';
   }
 
+  ngAfterViewInit(): void {
+    const nav = this.tabsNav?.nativeElement;
+    if (!nav) return;
+    if (typeof ResizeObserver !== 'undefined') {
+      this.tabsResize = new ResizeObserver(() => this.zone.run(() => this.measureTabs()));
+      this.tabsResize.observe(nav);
+    }
+    window.setTimeout(() => {
+      nav.querySelector<HTMLElement>('.is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      this.measureTabs();
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.tabsResize?.disconnect();
+  }
+
+  /** Arrows and edge fades appear only on the side that still has hidden tabs. RTL scroll offsets are negative in Chromium. */
+  measureTabs(): void {
+    const nav = this.tabsNav?.nativeElement;
+    if (!nav) return;
+    const max = nav.scrollWidth - nav.clientWidth;
+    const pos = Math.abs(nav.scrollLeft);
+    const canPrev = pos > 2;
+    const canNext = max > 2 && pos < max - 2;
+    if (canPrev !== this.canPrev || canNext !== this.canNext) {
+      this.canPrev = canPrev;
+      this.canNext = canNext;
+    }
+  }
+
+  scrollTabs(direction: 1 | -1): void {
+    const nav = this.tabsNav?.nativeElement;
+    if (!nav) return;
+    const delta = direction * Math.max(160, nav.clientWidth * 0.6);
+    nav.scrollBy({ left: this.i18n.isRtl ? -delta : delta, behavior: 'smooth' });
+  }
+
+  /** Visible columns, the "Columns" toggle list and the highlighted value column of one report table. Cached per column set. */
+  grid(key: string, columns: ReportColumn[]): ReportGrid {
+    const current = this.grids[key];
+    if (current && current.columns === columns) return current;
+    const signature = `${this.type}:${key}:${columns.map((c) => c.key).join('|')}`;
+    const hidden = this.chosenHidden[signature] ?? columns.slice(MAX_VISIBLE_COLS).filter((c) => c.key !== 'history').map((c) => c.key);
+    return (this.grids[key] = this.buildGrid(columns, hidden));
+  }
+
+  setHidden(key: string, columns: ReportColumn[], hidden: string[]): void {
+    if (hidden.length >= columns.length - 1) return;
+    this.chosenHidden[`${this.type}:${key}:${columns.map((c) => c.key).join('|')}`] = hidden;
+    this.grids[key] = this.buildGrid(columns, hidden);
+  }
+
+  /** A single-figure report gets a small capsule chart of its first numeric column next to the figure. */
+  soloBars(report: ReportResult): CapsuleBar[] {
+    if (this.solo.report === report) return this.solo.bars;
+    const source = report.rows.length ? { columns: report.columns, rows: report.rows } : report.sections?.find((section) => section.rows.length);
+    const numeric = source?.columns.find((c) => this.isNumeric(c) && !this.isCodeCol(c.key));
+    const name = source?.columns.find((c) => !this.isNumeric(c) && !this.isCodeCol(c.key) && c.key !== 'history');
+    const bars: CapsuleBar[] = source && numeric
+      ? source.rows.slice(0, 12).map((row, i) => {
+          const raw = row[numeric.key];
+          const value = typeof raw === 'number' ? raw : Number(raw) || 0;
+          const title = name ? this.cell(row, name) : '';
+          return { label: this.i18n.num(i + 1), value, text: title && title !== '—' ? `${title} · ${this.cell(row, numeric)}` : this.cell(row, numeric) };
+        })
+      : [];
+    this.solo = { report, bars };
+    return bars;
+  }
+
+  openRow(row: Record<string, ReportCell>, columns: ReportColumn[], title?: Loc | null): void {
+    const first = columns.find((c) => c.key !== 'history');
+    const heading = first ? this.cell(row, first) : '';
+    this.peekRow = row;
+    this.peek = {
+      title: heading && heading !== '—' ? heading : this.i18n.t('reports.rowDetails'),
+      kicker: title ? this.i18n.loc(title) : this.i18n.t(`reports.${this.type}`),
+      items: columns.filter((c) => c.key !== 'history').map((c) => ({ label: this.i18n.loc(c.label), value: this.cell(row, c), code: this.isCodeCol(c.key) })),
+      offerId: columns.some((c) => c.key === 'history') && row['offerId'] ? String(row['offerId']) : '',
+    };
+  }
+
+  closeRow(): void {
+    this.peek = null;
+    this.peekRow = null;
+  }
+
+  private buildGrid(columns: ReportColumn[], hidden: string[]): ReportGrid {
+    const visible = hidden.length ? columns.filter((c) => !hidden.includes(c.key)) : columns;
+    const numeric = visible.filter((c) => this.isNumeric(c) && !this.isCodeCol(c.key));
+    return {
+      columns,
+      visible,
+      hidden,
+      toggles: columns.length > 5 ? columns.slice(1).map((c) => ({ key: c.key, label: this.i18n.loc(c.label) })) : [],
+      valueKey: numeric.length ? numeric[numeric.length - 1].key : '',
+    };
+  }
+
   cell(row: Record<string, ReportCell>, column: ReportColumn): string {
     const named = this.named(row, column.key);
     if (named) return named;
@@ -582,9 +879,59 @@ export class ReportsPageComponent implements OnInit {
       case 'date':
         return this.i18n.date(String(value));
       case 'loc':
-        return typeof value === 'object' ? this.i18n.loc(value as Loc) : String(value);
+        return typeof value === 'object' ? this.i18n.loc(value as Loc) : this.enumText(String(value));
       default:
-        return String(value);
+        return this.enumText(String(value));
     }
   }
+
+  /** Backend enum words ("Published", "InStock", "true") read in the page language. */
+  private enumText(value: string): string {
+    const key = ENUM_TEXT[value.trim().toLowerCase()];
+    return key ? this.i18n.t(key) : value;
+  }
+}
+
+const ENUM_TEXT: Record<string, string> = {
+  published: 'status.offer.published',
+  draft: 'status.offer.draft',
+  stopped: 'status.offer.stopped',
+  active: 'status.plan.active',
+  inactive: 'status.plan.inactive',
+  expired: 'status.card.expired',
+  unassigned: 'status.card.unassigned',
+  blocked: 'status.card.blocked',
+  disabled: 'status.card.disabled',
+  replaced: 'status.card.replaced',
+  revoked: 'status.card.revoked',
+  suspended: 'status.subscription.suspended',
+  terminated: 'status.subscription.terminated',
+  instock: 'cards.stock.InStock',
+  lowstock: 'cards.stock.LowStock',
+  outofstock: 'enum.outOfStock',
+  guaranteed: 'enum.guaranteed',
+  dynamicoffer: 'enum.dynamicOffer',
+  legacy: 'enum.legacy',
+  cash: 'enum.cash',
+  digital: 'enum.digital',
+  pending: 'enum.pending',
+  completed: 'enum.completed',
+  cancelled: 'enum.cancelled',
+  canceled: 'enum.cancelled',
+  confirmed: 'enum.confirmed',
+  current: 'enum.current',
+  future: 'enum.future',
+  true: 'enum.yes',
+  false: 'enum.no',
+};
+
+const MAX_VISIBLE_COLS = 7;
+
+interface ReportGrid {
+  columns: ReportColumn[];
+  visible: ReportColumn[];
+  hidden: string[];
+  toggles: ToggleCol[];
+  /** Column whose value is shown as the row's highlighted pill. */
+  valueKey: string;
 }
