@@ -19,8 +19,9 @@ export class AuthInterceptor implements HttpInterceptor {
   intercept(req: HttpRequest<unknown>, next: HttpHandler): Observable<HttpEvent<unknown>> {
     const token = localStorage.getItem(TOKEN_KEY);
     const isApi = req.url.startsWith(environment.apiUrl) || req.url.includes('/api/');
+    const preset = req.headers.has('Authorization');
     const authReq =
-      token && isApi && !req.url.includes('/Auth/login') && !req.url.includes('/Auth/register')
+      !preset && token && isApi && !req.url.includes('/Auth/login') && !req.url.includes('/Auth/register')
         ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
         : req;
 
@@ -28,7 +29,8 @@ export class AuthInterceptor implements HttpInterceptor {
       catchError((error: HttpErrorResponse) => {
         const auth = this.injector.get(AuthService);
         const signingIn = req.url.includes('/Auth/login') || req.url.includes('/Auth/register');
-        const sessionDead = error.status === 401 && isApi && !signingIn && auth.isLoggedIn;
+        const usedSession = !preset || req.headers.get('Authorization') === `Bearer ${token}`;
+        const sessionDead = error.status === 401 && isApi && !signingIn && auth.isLoggedIn && usedSession;
         if (sessionDead) {
           auth.expire();
         }

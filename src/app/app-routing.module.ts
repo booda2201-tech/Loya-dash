@@ -1,11 +1,9 @@
 import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
-import { GuestGuard } from './core/guards/guest.guard';
 
 const routes: Routes = [
   {
     path: 'login',
-    canActivate: [GuestGuard],
     loadChildren: () => import('./features/login/login.module').then((m) => m.LoginModule),
   },
   {

@@ -97,6 +97,7 @@ export interface PlanBenefitInput extends Omit<PlanBenefit, 'id'> {
   clearOriginalPrice?: boolean;
   clearImageUrl?: boolean;
   clearCategory?: boolean;
+  imageFile?: File | null;
 }
 
 
@@ -267,6 +268,8 @@ export interface PlanInput {
   benefits: PlanBenefitInput[];
   cardCoverImageUrl?: string | null;
   primaryColor?: string | null;
+  coverFile?: File | null;
+  clearCover?: boolean;
 }
 
 export interface PhysicalCard {
@@ -410,6 +413,7 @@ export interface OfferInput {
   clearOriginalPrice?: boolean;
   clearImageUrl?: boolean;
   clearCategory?: boolean;
+  imageFile?: File | null;
 }
 
 export interface UsageGroupMember {
@@ -611,6 +615,25 @@ export interface MerchantProfileInput {
   instagram: string | null;
   facebook: string | null;
   cityId: string | null;
+  logoFile?: File | null;
+  clearLogo?: boolean;
+}
+
+export interface MerchantCreateInput {
+  fullName: string;
+  email: string;
+  password: string;
+  phoneNumber: string;
+  businessName: Loc;
+  category: number;
+  description: Loc;
+  phone: string;
+  businessEmail: string;
+  website: string | null;
+  instagram: string | null;
+  facebook: string | null;
+  cityId: string | null;
+  logoFile?: File | null;
 }
 
 export interface CardBatch {
@@ -654,6 +677,7 @@ export interface CashierInput {
   login: string;
   merchantId: string;
   branchIds: string[];
+  password?: string;
 }
 
 export interface TempPassword {
@@ -863,6 +887,7 @@ export interface CustomerLookup {
 
 export interface OpResult {
   message?: string;
+  id?: string;
 }
 
 export interface RedeemResult extends OpResult {
@@ -1152,6 +1177,7 @@ export interface SubscriptionCategoryInput {
   isActive: boolean;
   imageUrl?: string | null;
   clearImageUrl?: boolean;
+  imageFile?: File | null;
 }
 
 export interface CustomerHistoryQuery {

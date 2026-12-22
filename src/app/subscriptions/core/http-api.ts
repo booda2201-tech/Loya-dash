@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Observable, forkJoin, from, of, throwError } from 'rxjs';
 import { catchError, map, switchMap } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
-import { TOKEN_KEY, decodeJwt } from '../../core/api/loya';
+import { TOKEN_KEY, decodeJwt, extractToken, roleFromAuth } from '../../core/api/loya';
 import { AuthService } from '../../core/services/auth.service';
 import { ApiError, ApiErrorCode, ScopeQuery, SubscriptionsApi } from './api';
 import { cairoDate } from './dates';
@@ -47,6 +47,7 @@ import {
   MemberCard,
   MemberSubscription,
   MemberUsage,
+  MerchantCreateInput,
   MerchantProfile,
   MerchantProfileInput,
   Offer,
@@ -581,7 +582,11 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
               catchError(() => of([] as PlanBenefit[])),
             )
           : of([] as PlanBenefit[]);
-        return existing.pipe(switchMap((current) => this.saveBenefits(savedId, input.benefits, current)));
+        return existing.pipe(
+          switchMap((current) => this.saveBenefits(savedId, input.benefits, current)),
+          switchMap(() => this.syncPlanImages(savedId, input)),
+          map(() => ({ id: savedId })),
+        );
       }),
     );
   }
@@ -789,7 +794,12 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
         audience: AUDIENCE_NAME[input.audience],
         appliesToAllPlans: input.appliesToAllPlans,
         planIds: input.planIds.map(num).filter((value) => value !== undefined),
-      }).pipe(map(() => ({})));
+      }).pipe(
+        switchMap((created) => {
+          const offerId = id(one(created));
+          return this.syncOfferImage(offerId, input).pipe(map(() => ({ id: offerId })));
+        }),
+      );
     }
     const writeTerms = options?.terms !== false;
     const termsCall = !writeTerms
@@ -805,7 +815,8 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
         appliesToAllPlans: input.appliesToAllPlans,
         planIds: input.appliesToAllPlans ? [] : input.planIds.map(num).filter((value) => value !== undefined),
       })),
-      map(() => ({})),
+      switchMap(() => this.syncOfferImage(offerId, input)),
+      map(() => ({ id: offerId })),
     );
   }
 
@@ -948,7 +959,54 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
       cityId: input.cityId ? num(input.cityId) ?? null : null,
     };
     const call = create ? this.post('/Merchants/profile', body) : this.put('/Merchants/profile', body);
-    return call.pipe(map(() => ({})));
+    return call.pipe(
+      switchMap(() => this.syncMerchantLogo(null, input.logoFile, !!input.clearLogo)),
+      map(() => ({})),
+    );
+  }
+
+  override createMerchant(input: MerchantCreateInput): Observable<OpResult> {
+    if (!this.auth.isAdmin) {
+      return throwError(() => new ApiError('FORBIDDEN', 'إضافة التاجر متاحة للأدمن فقط.', 403));
+    }
+    return this.merchantSignupToken(input).pipe(
+        switchMap((token) => {
+          if (!token) {
+            return throwError(() => new ApiError('UNKNOWN', 'تم إنشاء الحساب لكن الخادم لم يُرجع رمز الدخول، فلم يكتمل ملف التاجر.', 500));
+          }
+          const headers = new HttpHeaders({ Authorization: `Bearer ${token}` });
+          return this.http
+            .post<unknown>(
+              `${environment.apiUrl}/Merchants/profile`,
+              {
+                businessNameAr: input.businessName.ar,
+                businessNameEn: input.businessName.en,
+                category: input.category,
+                logoUrl: null,
+                coverImageUrl: null,
+                descriptionAr: input.description.ar,
+                descriptionEn: input.description.en,
+                phone: input.phone,
+                businessEmail: input.businessEmail,
+                website: input.website,
+                application: null,
+                instagram: input.instagram,
+                facebook: input.facebook,
+                cityId: input.cityId ? num(input.cityId) ?? null : null,
+              },
+              { headers },
+            )
+            .pipe(catchError((error) => throwError(() => asError(error))));
+        }),
+        switchMap((profile) => {
+          const merchantId = id(one(profile));
+          if (!input.logoFile) return of({ id: merchantId });
+          if (!merchantId) {
+            return throwError(() => new ApiError('UNKNOWN', 'تم حفظ ملف التاجر لكن الخادم لم يُرجع رقمه، فلم يُرفع الشعار.', 500));
+          }
+          return this.syncMerchantLogo(merchantId, input.logoFile, false).pipe(map(() => ({ id: merchantId })));
+        }),
+      );
   }
 
   // ───────────────────────────── subscriptions ─────────────────────────────
@@ -1397,8 +1455,9 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
 
   cashiers(query: ListQuery): Observable<Page<CashierAccount>> {
     return this.get<unknown>('/cashiers', this.merchantParams(query.merchantId)).pipe(
-      map((body) => {
-        let rows = list(body).map(cashier);
+      switchMap((body) => this.withCashierMerchants(list(body).map(cashier), query.merchantId)),
+      map((mapped) => {
+        let rows = mapped;
         const wanted = query['status'];
         if (wanted === 'enabled' || wanted === 'disabled') rows = rows.filter((row) => row.accountStatus === wanted);
         return clientPage(rows, query, (row) => `${row.name} ${row.login}`);
@@ -1407,21 +1466,34 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   saveCashier(cashierId: string | null, input: CashierInput): Observable<OpResult & TempPassword> {
+    const merchant = this.cashierMerchant(input.merchantId);
+    if (merchant.error) return throwError(() => merchant.error!);
+    const branchIds = input.branchIds.map(num).filter((value) => value !== undefined);
+    if (!cashierId && !branchIds.length) {
+      return throwError(() => new ApiError('VALIDATION', 'يجب تعيين الكاشير على فرع واحد على الأقل.', 400));
+    }
     const call = cashierId
-      ? this.put(`/cashiers/${cashierId}`, { fullName: input.name, phoneNumber: input.login, ...this.merchantBody() })
+      ? this.put(`/cashiers/${cashierId}`, { fullName: input.name, phoneNumber: input.login, ...merchant.body })
       : this.post('/cashiers', {
           fullName: input.name,
           phoneNumber: input.login,
-          branchIds: input.branchIds.map(num).filter((value) => value !== undefined),
-          ...this.merchantBody(),
+          password: input.password,
+          branchIds,
+          ...merchant.body,
         });
     return call.pipe(map((body) => ({ tempPassword: text(one(body), 'tempPassword', 'temporaryPassword', 'password') || undefined })));
   }
 
-  assignBranches(cashierId: string, branchIds: string[]): Observable<OpResult> {
+  assignBranches(cashierId: string, branchIds: string[], merchantId?: string): Observable<OpResult> {
+    const ids = branchIds.map(num).filter((value) => value !== undefined);
+    if (!ids.length) {
+      return throwError(() => new ApiError('VALIDATION', 'يجب تعيين الكاشير على فرع واحد على الأقل.', 400));
+    }
+    const merchant = this.cashierMerchant(merchantId);
+    if (merchant.error) return throwError(() => merchant.error!);
     return this.put(`/cashiers/${cashierId}/branches`, {
-      branchIds: branchIds.map(num).filter((value) => value !== undefined),
-      ...this.merchantBody(),
+      branchIds: ids,
+      ...merchant.body,
     }).pipe(map(() => ({})));
   }
 
@@ -1467,12 +1539,21 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
       phone: input.phone,
       isActive: input.active,
     };
+    if (!this.auth.isMerchant) {
+      // UpsertBranchRequest has no merchant field: create and update belong to the merchant account.
+      return throwError(() => new ApiError('FORBIDDEN', 'إضافة الفرع وتعديله يتمّان من حساب التاجر نفسه.', 403));
+    }
     if (!branchId) {
-      if (!this.auth.isMerchant) {
-        // UpsertBranchRequest has no merchant field: a branch is created by the merchant account itself.
-        return throwError(() => new ApiError('FORBIDDEN', 'إنشاء فرع يتم من حساب التاجر نفسه؛ عقد الـ API الحالي لا يسمح بتحديد التاجر.', 403));
-      }
-      return this.post('/Branches', fields).pipe(map(() => ({})));
+      return this.post('/Branches', {
+        ...fields,
+        countryAr: '',
+        countryEn: '',
+        governorateAr: '',
+        governorateEn: '',
+        cityId: null,
+        latitude: 0,
+        longitude: 0,
+      }).pipe(map(() => ({})));
     }
     // Fields this screen does not edit (country, governorate, city, location) are sent back unchanged.
     return this.get<unknown>(`/Branches/${branchId}`).pipe(
@@ -1653,7 +1734,12 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
       ...(input.clearImageUrl ? { clearImageUrl: true } : input.imageUrl !== undefined ? { imageUrl: input.imageUrl } : {}),
     };
     const call = categoryId ? this.put(`/subscription-categories/${categoryId}`, body) : this.post('/subscription-categories', body);
-    return call.pipe(map(() => ({})));
+    return call.pipe(
+      switchMap((saved) => {
+        const savedId = categoryId || id(one(saved));
+        return this.syncCategoryImage(savedId, input).pipe(map(() => ({ id: savedId })));
+      }),
+    );
   }
 
   override setCategoryActive(categoryId: string, active: boolean): Observable<OpResult> {
@@ -1885,6 +1971,57 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     if (!this.auth.isAdmin) return {};
     const merchantId = this.merchant();
     return merchantId === undefined ? {} : { merchantId };
+  }
+
+  /**
+   * Cashier create and branch relink take the merchant from the form or the cashier record.
+   * Admin must send that id. A merchant may send it, and it has to be the signed-in merchant.
+   */
+  private cashierMerchant(explicit?: string): { body: { merchantId?: number }; error?: ApiError } {
+    const chosen = explicit ? num(explicit) : undefined;
+    if (this.auth.isAdmin) {
+      const merchantId = chosen ?? this.merchant();
+      if (merchantId === undefined) {
+        return { body: {}, error: new ApiError('VALIDATION', 'التاجر مطلوب.', 400) };
+      }
+      return { body: { merchantId } };
+    }
+    const own = this.auth.merchantId ? num(this.auth.merchantId) : undefined;
+    if (chosen !== undefined && own !== undefined && chosen !== own) {
+      return { body: {}, error: new ApiError('FORBIDDEN', 'التاجر لا يطابق السجل.', 403) };
+    }
+    const merchantId = chosen ?? own;
+    return { body: merchantId === undefined ? {} : { merchantId } };
+  }
+
+  /** CashierDto has no merchant id. Fill it from the request scope, the merchant session, or the cashier branches. */
+  private withCashierMerchants(rows: CashierAccount[], queryMerchant?: string): Observable<CashierAccount[]> {
+    const hinted =
+      (queryMerchant && queryMerchant !== 'all' ? queryMerchant : '') ||
+      (!this.auth.isAdmin ? this.auth.merchantId || '' : this.scope.merchantId !== 'all' ? this.scope.merchantId : '');
+    if (hinted) {
+      return of(rows.map((row) => (row.merchantId ? row : { ...row, merchantId: hinted })));
+    }
+    if (!rows.some((row) => !row.merchantId && row.branches.length)) {
+      return of(rows);
+    }
+    return this.get<unknown>('/Merchants').pipe(
+      switchMap((merchants) =>
+        this.branchesOfMerchants(list(merchants).map((row) => id(row))).pipe(
+          map((branches) => {
+            const names = new Map(list(merchants).map((row) => [id(row), loc(row, 'businessName', 'name')]));
+            return rows.map((row) => {
+              if (row.merchantId) return row;
+              const hit = branches.find((branch) => row.branches.some((item) => item.id === id(branch)));
+              const merchantId = hit ? id(hit, 'merchantId', 'merchantProfileId') : '';
+              const merchant = names.get(merchantId);
+              return merchantId ? { ...row, merchantId, merchant: merchant ?? row.merchant } : row;
+            });
+          }),
+        ),
+      ),
+      catchError(() => of(rows)),
+    );
   }
 
   /** Both cashier operation lists accept operationTypes, including both redemption kinds. */
@@ -2123,6 +2260,114 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   private put(path: string, body: unknown): Observable<unknown> {
     return this.http.put(`${environment.apiUrl}${path}`, body, { headers: idempotencyHeaders(body) }).pipe(catchError((error) => throwError(() => asError(error))));
   }
+
+  /** Register a merchant, or resume an unfinished merchant account that already owns this email. */
+  private merchantSignupToken(input: MerchantCreateInput): Observable<string> {
+    return this.http
+      .post<unknown>(`${environment.apiUrl}/Auth/register`, {
+        fullName: input.fullName,
+        email: input.email,
+        password: input.password,
+        phoneNumber: input.phoneNumber,
+        role: 'Merchant',
+      })
+      .pipe(
+        catchError((error) => {
+          const err = asError(error);
+          if (!/already registered/i.test(err.message)) return throwError(() => err);
+          return this.resumeMerchantSignup(input);
+        }),
+        switchMap((payload) => {
+          const token = typeof payload === 'string' ? payload : extractToken(payload);
+          if (token) return of(token);
+          return this.loginMerchant(input.email, input.password);
+        }),
+      );
+  }
+
+  private resumeMerchantSignup(input: MerchantCreateInput): Observable<string> {
+    return this.loginMerchant(input.email, input.password).pipe(
+      catchError(() => throwError(() => new ApiError('CONFLICT', 'هذا البريد مسجّل بالفعل. استخدم بريدًا آخر، أو أعد المحاولة بنفس كلمة مرور الحساب إن كان إنشاء التاجر لم يكتمل.', 409))),
+      switchMap((token) => {
+        if (roleFromAuth({}, decodeJwt(token)) !== 'merchant') {
+          return throwError(() => new ApiError('CONFLICT', 'هذا البريد مسجّل لحساب آخر. استخدم بريدًا غير مستخدم.', 409));
+        }
+        const headers = new HttpHeaders({ Authorization: `Bearer ${token}` });
+        return this.http.get<unknown>(`${environment.apiUrl}/Merchants/me`, { headers }).pipe(
+          switchMap(() => throwError(() => new ApiError('CONFLICT', 'هذا البريد مرتبط بتاجر مكتمل بالفعل.', 409))),
+          catchError((error) => {
+            const err = asError(error);
+            if (err.code === 'NOT_FOUND' || /complete your business profile/i.test(err.message)) return of(token);
+            return throwError(() => err);
+          }),
+        );
+      }),
+    );
+  }
+
+  private loginMerchant(email: string, password: string): Observable<string> {
+    return this.http.post<unknown>(`${environment.apiUrl}/Auth/login`, { emailOrPhone: email, password }).pipe(
+      catchError((error) => throwError(() => asError(error))),
+      map((login) => extractToken(login) || ''),
+    );
+  }
+
+  private upload(path: string, file: File): Observable<unknown> {
+    const body = new FormData();
+    body.append('file', file);
+    return this.http.post(`${environment.apiUrl}${path}`, body).pipe(catchError((error) => throwError(() => asError(error))));
+  }
+
+  private remove(path: string): Observable<unknown> {
+    return this.http.delete(`${environment.apiUrl}${path}`).pipe(catchError((error) => throwError(() => asError(error))));
+  }
+
+  private syncPlanImages(planId: string, input: PlanInput): Observable<unknown> {
+    const cover = input.coverFile
+      ? this.upload(`/subscription-plans/${planId}/cover-image`, input.coverFile)
+      : input.clearCover
+        ? this.remove(`/subscription-plans/${planId}/cover-image`)
+        : of(null);
+    return cover.pipe(
+      switchMap(() => this.get<unknown>(`/subscription-plans/${planId}/benefits`)),
+      switchMap((body) => {
+        const saved = list(body).map(planBenefit);
+        const calls = input.benefits
+          .map((item) => {
+            const row = item.id
+              ? saved.find((benefit) => benefit.id === item.id)
+              : saved.find((benefit) => benefit.sortOrder === item.sortOrder && benefit.name.ar === item.name.ar && benefit.name.en === item.name.en);
+            if (!row) return null;
+            if (item.imageFile) return this.upload(`/subscription-plans/${planId}/benefits/${row.id}/image`, item.imageFile);
+            if (item.clearImageUrl) return this.remove(`/subscription-plans/${planId}/benefits/${row.id}/image`);
+            return null;
+          })
+          .filter((call): call is Observable<unknown> => !!call);
+        return calls.length ? forkJoin(calls) : of(null);
+      }),
+    );
+  }
+
+  private syncOfferImage(offerId: string, input: OfferInput): Observable<unknown> {
+    if (!offerId) return of(null);
+    if (input.imageFile) return this.upload(`/subscription-offers/${offerId}/image`, input.imageFile);
+    if (input.clearImageUrl) return this.remove(`/subscription-offers/${offerId}/image`);
+    return of(null);
+  }
+
+  private syncCategoryImage(categoryId: string, input: SubscriptionCategoryInput): Observable<unknown> {
+    if (!categoryId) return of(null);
+    if (input.imageFile) return this.upload(`/subscription-categories/${categoryId}/image`, input.imageFile);
+    if (input.clearImageUrl) return this.remove(`/subscription-categories/${categoryId}/image`);
+    return of(null);
+  }
+
+  private syncMerchantLogo(merchantId: string | null, file: File | null | undefined, clear: boolean): Observable<unknown> {
+    const path = merchantId ? `/merchants/${merchantId}/logo` : '/merchants/logo';
+    if (file) return this.upload(path, file);
+    if (clear) return this.remove(path);
+    return of(null);
+  }
 }
 
 // ───────────────────────────── tolerant readers ─────────────────────────────
@@ -2143,7 +2388,11 @@ function statusMessage(status: number): string {
 }
 
 function problemMessage(body: Rec): string {
-  const errors = body['errors'];
+  const errors = body['errors'] ?? body['Errors'];
+  if (Array.isArray(errors)) {
+    const lines = errors.filter((item): item is string => typeof item === 'string' && !!item.trim()).map((item) => item.trim());
+    if (lines.length) return lines.join(' ');
+  }
   if (errors && typeof errors === 'object' && !Array.isArray(errors)) {
     const lines: string[] = [];
     for (const value of Object.values(errors as Record<string, unknown>)) {
@@ -2157,6 +2406,13 @@ function problemMessage(body: Rec): string {
   return text(body, 'message', 'detail', 'title');
 }
 
+function localizeBackend(message: string): string {
+  const textValue = message.trim();
+  if (textValue === 'Complete your business profile first.') return 'أكمل ملف النشاط أولًا.';
+  if (textValue === 'Maximum 20 branches allowed.') return 'الحد الأقصى 20 فرعًا للتاجر.';
+  return message;
+}
+
 function asError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
   if (!(error instanceof HttpErrorResponse)) return new ApiError('NETWORK', 'تعذر الاتصال بالخادم.', 0);
@@ -2165,7 +2421,7 @@ function asError(error: unknown): ApiError {
     (body && typeof body === 'object' && (problemMessage(body as Rec) || '')) ||
     (typeof body === 'string' && !body.trim().startsWith('<') ? body : '') ||
     '';
-  const message = rawMessage || statusMessage(error.status);
+  const message = localizeBackend(rawMessage || statusMessage(error.status));
   const reasonName = body && typeof body === 'object' ? text(body as Rec, 'reasonName', 'code', 'errorCode').toLowerCase() : '';
   const named: ApiErrorCode | null = reasonName.includes('limit')
     ? 'LIMIT_REACHED'

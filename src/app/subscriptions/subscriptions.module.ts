@@ -41,7 +41,7 @@ import { PendingRequestsPageComponent } from './pages/pending/pending.component'
 import { SubscriptionDetailPageComponent, SubscriptionsPageComponent } from './pages/subscriptions/subscriptions.components';
 import { SubShellComponent } from './shell/shell.component';
 import { InfoTipComponent, PageHeadComponent, ModalComponent, StatCardComponent, StateViewComponent, StatusBadgeComponent } from './ui/basic.components';
-import { BenefitCardComponent, BenefitsEditorComponent, ImagePreviewComponent, PlanBenefitsComponent } from './ui/benefits.components';
+import { BenefitCardComponent, BenefitsEditorComponent, ImagePickComponent, ImagePreviewComponent, PlanBenefitsComponent } from './ui/benefits.components';
 import { ContentBrowserComponent, ContentCardComponent, MembershipContentComponent, PlanContentComponent } from './ui/content.components';
 import {
   CapsuleBarsComponent,
@@ -155,6 +155,7 @@ const routes: Routes = [
     MembershipContentComponent,
     BenefitsEditorComponent,
     ImagePreviewComponent,
+    ImagePickComponent,
     MemberQrComponent,
     PassCardComponent,
     // helpers

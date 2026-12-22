@@ -56,7 +56,7 @@ const PHONE = /^\+?[\d\s-]{7,20}$/;
             </dl>
             <footer class="sx-rec-foot">
               <span></span>
-              <div class="sx-row-actions" *appCan="'branches.manage'">
+              <div class="sx-row-actions" *ngIf="session.isMerchant">
                 <button type="button" class="btn btn-icon" [attr.title]="'common.edit' | t" [attr.aria-label]="'common.edit' | t" (click)="openForm(row)"><sx-icon name="edit"></sx-icon></button>
                 <sx-menu [actions]="menuFor(row)" (pick)="onMenu(row, $event)"></sx-menu>
               </div>
@@ -143,6 +143,9 @@ export class BranchesPageComponent implements OnInit {
   }
 
   openForm(row: BranchRecord | null): void {
+    if (!this.session.isMerchant) {
+      return;
+    }
     this.editing = row;
     this.errors = {};
     this.saveError = null;
@@ -189,6 +192,7 @@ export class BranchesPageComponent implements OnInit {
 
   /** Flips the active flag through the same upsert the edit form uses, keeping every other field. */
   async toggle(row: BranchRecord, active: boolean): Promise<void> {
+    if (!this.session.isMerchant) return;
     const confirmed = await this.dialog.confirm({
       title: this.i18n.t(active ? 'branches.activate' : 'branches.deactivate'),
       message: this.i18n.loc(row.name),
@@ -212,6 +216,7 @@ export class BranchesPageComponent implements OnInit {
   }
 
   async remove(row: BranchRecord): Promise<void> {
+    if (!this.session.isMerchant) return;
     const removed = await this.dialog.confirm({
       title: this.i18n.t('branches.deleteTitle'),
       message: this.i18n.t('branches.deleteMsg'),
@@ -235,7 +240,7 @@ export class BranchesPageComponent implements OnInit {
 
   save(): void {
     const f = this.form;
-    if (!f || this.saving) {
+    if (!f || this.saving || !this.session.isMerchant) {
       return;
     }
     const t = (key: string) => this.i18n.t(key);
@@ -249,7 +254,7 @@ export class BranchesPageComponent implements OnInit {
     if (f.phone.trim() && !PHONE.test(f.phone.trim())) {
       errors['phone'] = t('validation.phone');
     }
-    if (!f.merchantId) {
+    if (!this.session.isMerchant && !f.merchantId) {
       errors['merchantId'] = t('validation.merchantContext');
     }
     this.errors = errors;

@@ -133,6 +133,38 @@ export class AuthService {
       );
   }
 
+  forgotPassword(email: string): Observable<string> {
+    return this.http
+      .post<unknown>(`${environment.apiUrl}/Auth/forgot-password`, {
+        email: email.trim(),
+        resetBaseUrl: window.location.origin,
+      })
+      .pipe(
+        map((payload) => {
+          const row = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+          const message = typeof row['message'] === 'string' ? row['message'].trim() : '';
+          return message || 'إذا كان البريد مسجلاً، هيوصلك رابط إعادة التعيين.';
+        }),
+      );
+  }
+
+  resetPassword(email: string, token: string, newPassword: string): Observable<void> {
+    return this.http
+      .post<unknown>(`${environment.apiUrl}/Auth/reset-password`, {
+        email: email.trim(),
+        token: token.trim(),
+        newPassword,
+      })
+      .pipe(
+        map((payload) => {
+          const denied = authFailure(payload);
+          if (denied) {
+            throw new Error(denied);
+          }
+        }),
+      );
+  }
+
   enter(user: AuthUser): void {
     this.setSession(user);
     void this.router.navigateByUrl('/');

@@ -91,6 +91,10 @@ export function apiMessage(error: unknown, fallback: string): string {
       return row['title'];
     }
     const errors = row['errors'];
+    if (Array.isArray(errors)) {
+      const text = errors.filter((item) => typeof item === 'string' && item.trim()).join(' ');
+      if (text) return text;
+    }
     if (errors && typeof errors === 'object') {
       const first = Object.values(errors as Record<string, unknown>)[0];
       if (Array.isArray(first) && typeof first[0] === 'string') {

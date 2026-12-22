@@ -827,6 +827,29 @@
   font-weight: 500;
 }
 
+.sx-image-pick {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.sx-image-pick-actions {
+  display: grid;
+  gap: 0.45rem;
+  justify-items: start;
+}
+
+.sx-image-pick-actions .btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.sx-image-pick-actions input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .sx-image-preview {
   display: grid;
   place-items: center;

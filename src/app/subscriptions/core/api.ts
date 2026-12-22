@@ -29,6 +29,7 @@ import {
   InventoryCard,
   InventoryPlan,
   Lookups,
+  MerchantCreateInput,
   MerchantProfile,
   MerchantProfileInput,
   MemberCard,
@@ -198,7 +199,7 @@ export abstract class SubscriptionsApi {
 
   abstract cashiers(query: ListQuery): Observable<Page<CashierAccount>>;
   abstract saveCashier(id: string | null, input: CashierInput): Observable<OpResult & TempPassword>;
-  abstract assignBranches(id: string, branchIds: string[]): Observable<OpResult>;
+  abstract assignBranches(id: string, branchIds: string[], merchantId?: string): Observable<OpResult>;
   abstract setCashierEnabled(id: string, enabled: boolean, reason: string): Observable<OpResult>;
   abstract resetCashierPassword(id: string): Observable<OpResult & TempPassword>;
   abstract cashierOperations(id: string, query: ListQuery): Observable<Page<CashierTransaction>>;
@@ -319,6 +320,10 @@ export abstract class SubscriptionsApi {
 
   saveMerchantProfile(_input: MerchantProfileInput, _create: boolean): Observable<OpResult> {
     return throwError(() => new ApiError('UNKNOWN', 'تعديل ملف التاجر غير متاح في هذا الوضع.', 404));
+  }
+
+  createMerchant(_input: MerchantCreateInput): Observable<OpResult> {
+    return throwError(() => new ApiError('UNKNOWN', 'إضافة التاجر غير متاحة في هذا الوضع.', 404));
   }
 
   offers(_query: ListQuery): Observable<Page<Offer>> {

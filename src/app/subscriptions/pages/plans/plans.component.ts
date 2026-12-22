@@ -6,7 +6,7 @@ import { DialogService } from '../../core/dialog.service';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
 import { benefitInput, cleanBenefit, emptyBenefit, validateBenefits } from '../../core/benefits';
-import { categoryOptions, hexColor, httpsImageUrl, loadAllCategories } from '../../core/marketing';
+import { categoryOptions, hexColor, imageFileError, loadAllCategories } from '../../core/marketing';
 import { AssignmentMode, Loc, Plan, PlanBenefitInput, PlanInput } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
@@ -30,6 +30,8 @@ interface PlanForm {
   lowStockThreshold: number | null;
   benefits: PlanBenefitInput[];
   cardCoverImageUrl: string;
+  coverFile: File | null;
+  clearCover: boolean;
   primaryColor: string;
 }
 
@@ -148,13 +150,10 @@ interface PlanForm {
           <h3 class="sx-section-title">{{ 'forms.marketing' | t }}</h3>
           <div class="sx-form-grid">
             <div class="sx-field">
-              <label>{{ 'marketing.coverUrl' | t }}</label>
-              <input class="sx-input" dir="ltr" name="cover" [(ngModel)]="f.cardCoverImageUrl" [disabled]="saving" />
-              <p class="sx-hint">{{ 'marketing.imageHint' | t }}</p>
+              <label>{{ 'marketing.cover' | t }}</label>
+              <sx-image-pick [url]="f.clearCover ? '' : f.cardCoverImageUrl" [file]="f.coverFile" [disabled]="saving" (fileChange)="onCover(f, $event)" (cleared)="clearCover(f)"></sx-image-pick>
               <small class="sx-error" *ngIf="errors['cardCoverImageUrl']">{{ errors['cardCoverImageUrl'] }}</small>
-              <button *ngIf="f.cardCoverImageUrl" type="button" class="btn btn-ghost" (click)="f.cardCoverImageUrl = ''" [disabled]="saving">{{ 'marketing.clearImage' | t }}</button>
             </div>
-            <sx-image-preview [url]="f.cardCoverImageUrl"></sx-image-preview>
             <div class="sx-field">
               <label>{{ 'marketing.primaryColor' | t }}</label>
               <div class="sx-color-row">
@@ -359,6 +358,8 @@ export class PlansPageComponent implements OnInit {
         lowStockThreshold: 0,
         benefits: [emptyBenefit(1)],
         cardCoverImageUrl: '',
+        coverFile: null,
+        clearCover: false,
         primaryColor: '',
       };
       this.loadCategories(this.form.merchantId);
@@ -383,6 +384,8 @@ export class PlansPageComponent implements OnInit {
           lowStockThreshold: detail.lowStockThreshold,
           benefits: detail.benefits.map(benefitInput),
           cardCoverImageUrl: detail.cardCoverImageUrl ?? '',
+          coverFile: null,
+          clearCover: false,
           primaryColor: detail.primaryColor ?? '',
         };
         this.loadCategories(detail.merchantId);
@@ -417,6 +420,17 @@ export class PlansPageComponent implements OnInit {
     }
   }
 
+  onCover(form: PlanForm, file: File | null): void {
+    form.coverFile = file;
+    if (file) form.clearCover = false;
+  }
+
+  clearCover(form: PlanForm): void {
+    form.coverFile = null;
+    form.clearCover = !!form.id && !!form.cardCoverImageUrl;
+    form.cardCoverImageUrl = '';
+  }
+
   save(): void {
     const f = this.form;
     if (!f || this.saving) {
@@ -442,8 +456,9 @@ export class PlansPageComponent implements OnInit {
     if (f.lowStockThreshold === null || f.lowStockThreshold < 0 || !Number.isInteger(Number(f.lowStockThreshold))) {
       errors['lowStock'] = this.i18n.t('validation.positiveIntOrZero');
     }
-    if (f.cardCoverImageUrl.trim() && !httpsImageUrl(f.cardCoverImageUrl)) {
-      errors['cardCoverImageUrl'] = this.i18n.t('validation.imageUrl');
+    if (f.coverFile) {
+      const fileError = imageFileError(f.coverFile);
+      if (fileError) errors['cardCoverImageUrl'] = this.i18n.t(fileError === 'size' ? 'validation.imageSize' : 'validation.imageFile');
     }
     if (!hexColor(f.primaryColor)) {
       errors['primaryColor'] = this.i18n.t('validation.hexColor');
@@ -465,7 +480,9 @@ export class PlansPageComponent implements OnInit {
       assignmentMode: f.assignmentMode,
       lowStockThreshold: Number(f.lowStockThreshold),
       benefits: f.benefits.map(cleanBenefit),
-      cardCoverImageUrl: f.cardCoverImageUrl.trim() || null,
+      cardCoverImageUrl: f.clearCover ? null : f.cardCoverImageUrl.trim() || null,
+      coverFile: f.coverFile,
+      clearCover: f.clearCover,
       primaryColor: f.primaryColor.trim() || null,
     };
     this.saving = true;

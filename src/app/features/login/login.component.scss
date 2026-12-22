@@ -316,6 +316,25 @@ input:focus-visible {
   stroke-linejoin: round;
 }
 
+.text-link {
+  justify-self: start;
+  color: var(--primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.text-link:hover {
+  text-decoration: underline;
+}
+
+.ok {
+  margin: 0;
+  color: var(--ok, #0f7a45);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
 .err {
   margin: 0;
   color: var(--danger);

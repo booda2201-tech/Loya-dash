@@ -7,7 +7,7 @@ import { WEEK_BITS, dayChecked, toggleDay } from '../../core/benefits';
 import { DialogService } from '../../core/dialog.service';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
-import { categoryOptions, httpsImageUrl, loadAllCategories, marketingPriceError, optionalMoney } from '../../core/marketing';
+import { categoryOptions, imageFileError, loadAllCategories, marketingPriceError, optionalMoney } from '../../core/marketing';
 import { BENEFIT_TYPES, BenefitType, Offer, OfferAudienceName, OfferInput, OfferStatusName, OfferVersionView, USAGE_LIMIT_TYPES, UsageLimitType } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -42,6 +42,7 @@ interface OfferForm {
   categoryId: string;
   originalPrice: number | null;
   imageUrl: string;
+  imageFile: File | null;
   clearCategory: boolean;
   clearOriginalPrice: boolean;
   clearImageUrl: boolean;
@@ -180,13 +181,10 @@ interface OfferForm {
               <p class="sx-hint" *ngIf="selectedCategoryInactive()">{{ 'benefit.categoryInactive' | t }}</p>
             </div>
             <div class="sx-field">
-              <label>{{ 'marketing.imageUrl' | t }}</label>
-              <input class="sx-input" dir="ltr" name="imageUrl" [ngModel]="f.imageUrl" (ngModelChange)="onImage($event)" />
-              <p class="sx-hint">{{ 'marketing.imageHint' | t }}</p>
-              <button *ngIf="f.imageUrl || f.clearImageUrl" type="button" class="btn btn-ghost" (click)="clearImage()">{{ 'marketing.clearImage' | t }}</button>
+              <label>{{ 'marketing.image' | t }}</label>
+              <sx-image-pick [url]="f.clearImageUrl ? '' : f.imageUrl" [file]="f.imageFile" (fileChange)="onImageFile($event)" (cleared)="clearImage()"></sx-image-pick>
               <small class="sx-error" *ngIf="errors['imageUrl']">{{ errors['imageUrl'] }}</small>
             </div>
-            <sx-image-preview [url]="f.clearImageUrl ? '' : f.imageUrl"></sx-image-preview>
           </div>
           <h3 class="sx-section-title">{{ 'forms.pricing' | t }}</h3>
           <div class="sx-form-grid">
@@ -471,14 +469,15 @@ export class OffersPageComponent implements OnInit {
     this.form.clearOriginalPrice = !!this.form.id && this.form.loadedOriginalPrice != null;
   }
 
-  onImage(value: string): void {
+  onImageFile(file: File | null): void {
     if (!this.form) return;
-    this.form.imageUrl = value;
-    this.form.clearImageUrl = false;
+    this.form.imageFile = file;
+    if (file) this.form.clearImageUrl = false;
   }
 
   clearImage(): void {
     if (!this.form) return;
+    this.form.imageFile = null;
     this.form.imageUrl = '';
     this.form.clearImageUrl = !!this.form.id && !!this.form.loadedImageUrl;
   }
@@ -501,8 +500,10 @@ export class OffersPageComponent implements OnInit {
     else if (!f.clearOriginalPrice && !optionalMoney(f.originalPrice)) errors['originalPrice'] = this.i18n.t('validation.originalPrice');
     const priceError = marketingPriceError(this.i18n, f.type, f.clearOriginalPrice ? null : f.originalPrice, f.type === 'specialPrice' ? Number(f.specialPrice) : null, f.type === 'fixedDiscount' ? Number(f.fixedAmount) : null);
     if (priceError && !errors['originalPrice']) errors['originalPrice'] = priceError;
-    if (f.clearImageUrl && f.imageUrl.trim()) errors['imageUrl'] = this.i18n.t('validation.clearConflict');
-    else if (!f.clearImageUrl && f.imageUrl.trim() && !httpsImageUrl(f.imageUrl)) errors['imageUrl'] = this.i18n.t('validation.imageUrl');
+    if (f.imageFile) {
+      const fileError = imageFileError(f.imageFile);
+      if (fileError) errors['imageUrl'] = this.i18n.t(fileError === 'size' ? 'validation.imageSize' : 'validation.imageFile');
+    }
     this.errors = errors;
     if (Object.keys(errors).length) {
       this.saveError = Object.values(errors)[0];
@@ -643,6 +644,7 @@ export class OffersPageComponent implements OnInit {
       categoryId: '',
       originalPrice: null,
       imageUrl: '',
+      imageFile: null,
       clearCategory: false,
       clearOriginalPrice: false,
       clearImageUrl: false,
@@ -720,9 +722,8 @@ export class OffersPageComponent implements OnInit {
     if (f.clearOriginalPrice) input.clearOriginalPrice = true;
     else if (f.originalPrice != null && (!f.id || f.originalPrice !== f.loadedOriginalPrice)) input.originalPrice = Number(f.originalPrice);
     else if (!f.id && f.originalPrice != null) input.originalPrice = Number(f.originalPrice);
-    if (f.clearImageUrl) input.clearImageUrl = true;
-    else if (f.imageUrl.trim() && (!f.id || f.imageUrl.trim() !== f.loadedImageUrl)) input.imageUrl = f.imageUrl.trim();
-    else if (!f.id && f.imageUrl.trim()) input.imageUrl = f.imageUrl.trim();
+    if (f.imageFile) input.imageFile = f.imageFile;
+    else if (f.clearImageUrl) input.clearImageUrl = true;
     return input;
   }
 
@@ -738,7 +739,7 @@ export class OffersPageComponent implements OnInit {
     if (f.branchIds.join() !== base.branchIds.join()) return true;
     if (f.clearOriginalPrice || f.clearImageUrl) return true;
     if (Number(f.originalPrice ?? NaN) !== Number(base.originalPrice ?? NaN) && !(f.originalPrice == null && base.originalPrice == null)) return true;
-    if (f.imageUrl.trim() !== base.imageUrl.trim()) return true;
+    if (f.imageFile || f.clearImageUrl) return true;
     return false;
   }
 }

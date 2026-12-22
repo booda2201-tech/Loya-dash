@@ -5,19 +5,20 @@ import { PickOption } from '../../../shared/pick/pick.component';
 import { environment } from '../../../../environments/environment';
 import { SubscriptionsApi, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
+import { imageFileError } from '../../core/marketing';
 import { Loader } from '../../core/loader';
 import { MerchantProfile, MerchantProfileInput } from '../../core/models';
 import { SubSessionService } from '../../core/session.service';
 import { ToastService } from '../../core/toast.service';
 
 const CATEGORIES: PickOption[] = [
-  { value: '1', label: 'Cafe' },
-  { value: '2', label: 'Restaurant' },
-  { value: '3', label: 'CarWash' },
-  { value: '4', label: 'Salon' },
-  { value: '5', label: 'Gym' },
-  { value: '6', label: 'Retail' },
-  { value: '7', label: 'Bakery' },
+  { value: '1', label: 'مقهى' },
+  { value: '2', label: 'مطعم' },
+  { value: '3', label: 'مغسلة سيارات' },
+  { value: '4', label: 'صالون' },
+  { value: '5', label: 'جيم' },
+  { value: '6', label: 'تجزئة' },
+  { value: '7', label: 'مخبز' },
 ];
 
 @Component({
@@ -197,8 +198,14 @@ export class MerchantDetailPageComponent implements OnInit, OnDestroy {
             <div class="sx-field"><label>Website</label><input class="sx-input" dir="ltr" name="website" [(ngModel)]="form.website" /></div>
             <div class="sx-field"><label>Instagram</label><input class="sx-input" dir="ltr" name="instagram" [(ngModel)]="form.instagram" /></div>
             <div class="sx-field"><label>Facebook</label><input class="sx-input" dir="ltr" name="facebook" [(ngModel)]="form.facebook" /></div>
-            <div class="sx-field"><label>Logo URL</label><input class="sx-input" dir="ltr" name="logo" [(ngModel)]="form.logoUrl" /></div>
-            <div class="sx-field"><label>Cover URL</label><input class="sx-input" dir="ltr" name="cover" [(ngModel)]="form.coverImageUrl" /></div>
+            <div class="sx-field">
+              <label>{{ 'marketing.logo' | t }}</label>
+              <sx-image-pick [url]="clearLogo ? '' : form.logoUrl" [file]="logoFile" (fileChange)="onLogo($event)" (cleared)="onClearLogo()"></sx-image-pick>
+            </div>
+            <div class="sx-field" *ngIf="form.coverImageUrl">
+              <label>{{ 'marketing.cover' | t }}</label>
+              <sx-image-preview [url]="form.coverImageUrl"></sx-image-preview>
+            </div>
           </div>
           <div class="sx-banner tone-bad" *ngIf="saveError"><span>{{ saveError }}</span></div>
           <div class="sx-banner tone-ok" *ngIf="saved">{{ 'merchants.saved' | t }}</div>
@@ -219,6 +226,8 @@ export class MerchantProfilePageComponent implements OnInit, OnDestroy {
   saving = false;
   saved = false;
   saveError = '';
+  logoFile: File | null = null;
+  clearLogo = false;
 
   constructor(
     private readonly api: SubscriptionsApi,
@@ -229,6 +238,7 @@ export class MerchantProfilePageComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
+    this.categories = CATEGORIES.map((item) => ({ value: item.value, label: this.i18n.t('merchants.cat.' + item.value) }));
     if (!this.session.isMerchant) return;
     this.http.get<unknown>(`${environment.apiUrl}/Cities`).subscribe({
       next: (body) => {
@@ -294,9 +304,12 @@ export class MerchantProfilePageComponent implements OnInit, OnDestroy {
       this.saveError = this.i18n.t('validation.required');
       return;
     }
-    if ((this.form.logoUrl && !/^https:\/\//i.test(this.form.logoUrl)) || (this.form.coverImageUrl && !/^https:\/\//i.test(this.form.coverImageUrl))) {
-      this.saveError = this.i18n.t('validation.imageUrl');
-      return;
+    if (this.logoFile) {
+      const fileError = imageFileError(this.logoFile);
+      if (fileError) {
+        this.saveError = this.i18n.t(fileError === 'size' ? 'validation.imageSize' : 'validation.imageFile');
+        return;
+      }
     }
     this.saving = true;
     this.saved = false;
@@ -307,8 +320,10 @@ export class MerchantProfilePageComponent implements OnInit, OnDestroy {
           ...this.form,
           category: Number(this.category) || 1,
           cityId: this.cityId || null,
-          logoUrl: this.form.logoUrl?.trim() || null,
+          logoUrl: this.clearLogo ? null : this.form.logoUrl?.trim() || null,
           coverImageUrl: this.form.coverImageUrl?.trim() || null,
+          logoFile: this.logoFile,
+          clearLogo: this.clearLogo,
           website: this.form.website?.trim() || null,
           instagram: this.form.instagram?.trim() || null,
           facebook: this.form.facebook?.trim() || null,
@@ -320,6 +335,8 @@ export class MerchantProfilePageComponent implements OnInit, OnDestroy {
           this.saving = false;
           this.saved = true;
           this.creating = false;
+          this.logoFile = null;
+          this.clearLogo = false;
           this.toast.success(this.i18n.t('merchants.saved'));
           this.load();
         },
@@ -347,5 +364,17 @@ export class MerchantProfilePageComponent implements OnInit, OnDestroy {
     };
     this.category = String(profile.category ?? 1);
     this.cityId = profile.cityId ?? '';
+    this.logoFile = null;
+    this.clearLogo = false;
+  }
+
+  onLogo(file: File | null): void {
+    this.logoFile = file;
+    if (file) this.clearLogo = false;
+  }
+
+  onClearLogo(): void {
+    this.logoFile = null;
+    this.clearLogo = !!this.form?.logoUrl;
   }
 }

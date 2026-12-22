@@ -2,7 +2,7 @@ import { Component, EventEmitter, Input, OnChanges, OnInit, Output } from '@angu
 import { PickOption } from '../../shared/pick/pick.component';
 import { BENEFIT_ICON, WEEK_BITS, benefitValue, branchText, dayChecked, emptyBenefit, groupByCategory, remainingText, scheduleText, sharedRuleText, toggleDay, usageText, usedShare } from '../core/benefits';
 import { I18nService } from '../core/i18n.service';
-import { httpsPreview } from '../core/marketing';
+import { httpsPreview, imageFileError } from '../core/marketing';
 import { BENEFIT_TYPES, CatalogOffer, Loc, PeriodBenefit, Plan, PlanBenefit, PlanBenefitInput, SharedUsageRule, USAGE_LIMIT_TYPES } from '../core/models';
 import { periodContentCard } from './content.components';
 
@@ -34,6 +34,67 @@ export class ImagePreviewComponent implements OnChanges {
 
   ngOnChanges(): void {
     this.failed = false;
+  }
+}
+
+@Component({
+  selector: 'sx-image-pick',
+  template: `
+    <div class="sx-image-pick">
+      <sx-image-preview *ngIf="preview" [url]="preview"></sx-image-preview>
+      <div class="sx-image-pick-actions">
+        <label class="btn btn-ghost">
+          {{ 'marketing.chooseFile' | t }}
+          <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" [disabled]="disabled" (change)="onFile($event)" />
+        </label>
+        <button *ngIf="preview" type="button" class="btn btn-ghost" (click)="clear()" [disabled]="disabled">{{ 'marketing.clearImage' | t }}</button>
+        <p class="sx-hint">{{ 'marketing.imageHint' | t }}</p>
+        <small class="sx-error" *ngIf="error">{{ error }}</small>
+      </div>
+    </div>
+  `,
+})
+export class ImagePickComponent {
+  @Input() url: string | null | undefined = '';
+  @Input() file: File | null = null;
+  @Input() disabled = false;
+  @Output() fileChange = new EventEmitter<File | null>();
+  @Output() cleared = new EventEmitter<void>();
+  error = '';
+  private objectUrl = '';
+
+  constructor(private readonly i18n: I18nService) {}
+
+  get preview(): string {
+    return this.objectUrl || httpsPreview(this.url) || '';
+  }
+
+  onFile(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    input.value = '';
+    if (!file) return;
+    const problem = imageFileError(file);
+    if (problem) {
+      this.error = this.i18n.t(problem === 'size' ? 'validation.imageSize' : 'validation.imageFile');
+      return;
+    }
+    this.error = '';
+    this.revoke();
+    this.objectUrl = URL.createObjectURL(file);
+    this.fileChange.emit(file);
+  }
+
+  clear(): void {
+    this.error = '';
+    this.revoke();
+    this.fileChange.emit(null);
+    this.cleared.emit();
+  }
+
+  private revoke(): void {
+    if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
+    this.objectUrl = '';
   }
 }
 
@@ -247,13 +308,10 @@ export class PlanBenefitsComponent {
             <p class="sx-hint" *ngIf="categoryInactive(b)">{{ 'benefit.categoryInactive' | t }}</p>
           </div>
           <div class="sx-field">
-            <label [for]="'b' + i + '-image'">{{ 'marketing.imageUrl' | t }}</label>
-            <input [id]="'b' + i + '-image'" class="sx-input" dir="ltr" [name]="'b' + i + '-image'" [ngModel]="b.imageUrl || ''" (ngModelChange)="onImage(b, $event)" [disabled]="disabled" />
-            <p class="sx-hint">{{ 'marketing.imageHint' | t }}</p>
-            <button *ngIf="b.imageUrl || b.clearImageUrl" type="button" class="btn btn-ghost" (click)="clearImage(b)" [disabled]="disabled">{{ 'marketing.clearImage' | t }}</button>
+            <label>{{ 'marketing.image' | t }}</label>
+            <sx-image-pick [url]="b.clearImageUrl ? '' : b.imageUrl" [file]="b.imageFile || null" [disabled]="disabled" (fileChange)="onImageFile(b, $event)" (cleared)="clearImage(b)"></sx-image-pick>
             <small class="sx-error" *ngIf="err(i, 'imageUrl') as e">{{ e }}</small>
           </div>
-          <sx-image-preview [url]="b.clearImageUrl ? '' : b.imageUrl"></sx-image-preview>
         </div>
         <h4 class="sx-section-title">{{ 'forms.pricing' | t }}</h4>
         <div class="sx-form-grid">
@@ -444,17 +502,13 @@ export class BenefitsEditorComponent implements OnInit {
     b.clearOriginalPrice = !!b.id;
   }
 
-  onImage(b: PlanBenefitInput, value: string): void {
-    const url = (value ?? '').trim();
-    if (!url) {
-      this.clearImage(b);
-      return;
-    }
-    b.imageUrl = url;
-    b.clearImageUrl = false;
+  onImageFile(b: PlanBenefitInput, file: File | null): void {
+    b.imageFile = file;
+    if (file) b.clearImageUrl = false;
   }
 
   clearImage(b: PlanBenefitInput): void {
+    b.imageFile = null;
     b.imageUrl = null;
     b.clearImageUrl = !!b.id;
   }

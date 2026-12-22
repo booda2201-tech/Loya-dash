@@ -5,7 +5,7 @@ import { SubscriptionsApi, asApiError } from '../../core/api';
 import { DialogService } from '../../core/dialog.service';
 import { I18nService } from '../../core/i18n.service';
 import { SubLookupsService } from '../../core/lookups.service';
-import { httpsImageUrl } from '../../core/marketing';
+import { imageFileError } from '../../core/marketing';
 import { SubscriptionCategory, SubscriptionCategoryInput } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
@@ -24,6 +24,7 @@ interface CategoryForm {
   sortOrder: number | null;
   isActive: boolean;
   imageUrl: string;
+  imageFile: File | null;
   clearImageUrl: boolean;
   loadedImageUrl: string;
 }
@@ -106,13 +107,10 @@ interface CategoryForm {
           <h3 class="sx-section-title">{{ 'forms.marketing' | t }}</h3>
           <div class="sx-form-grid">
             <div class="sx-field">
-              <label>{{ 'marketing.imageUrl' | t }}</label>
-              <input class="sx-input" dir="ltr" name="imageUrl" [ngModel]="f.imageUrl" (ngModelChange)="onImage($event)" [disabled]="saving" />
-              <p class="sx-hint">{{ 'marketing.imageHint' | t }}</p>
+              <label>{{ 'marketing.image' | t }}</label>
+              <sx-image-pick [url]="f.clearImageUrl ? '' : f.imageUrl" [file]="f.imageFile" [disabled]="saving" (fileChange)="onImageFile($event)" (cleared)="clearImage()"></sx-image-pick>
               <small class="sx-error" *ngIf="errors['imageUrl']">{{ errors['imageUrl'] }}</small>
-              <button *ngIf="f.imageUrl || f.loadedImageUrl" type="button" class="btn btn-ghost" (click)="clearImage()" [disabled]="saving">{{ 'marketing.clearImage' | t }}</button>
             </div>
-            <sx-image-preview [url]="f.clearImageUrl ? '' : f.imageUrl"></sx-image-preview>
           </div>
           <div class="sx-banner tone-bad" *ngIf="saveError" role="alert"><span>{{ saveError }}</span></div>
         </form>
@@ -194,6 +192,7 @@ export class CategoriesPageComponent implements OnInit {
         sortOrder: 0,
         isActive: true,
         imageUrl: '',
+        imageFile: null,
         clearImageUrl: false,
         loadedImageUrl: '',
       };
@@ -214,6 +213,7 @@ export class CategoriesPageComponent implements OnInit {
           sortOrder: detail.sortOrder,
           isActive: detail.isActive,
           imageUrl: detail.imageUrl ?? '',
+          imageFile: null,
           clearImageUrl: false,
           loadedImageUrl: detail.imageUrl ?? '',
         };
@@ -230,14 +230,15 @@ export class CategoriesPageComponent implements OnInit {
     this.formLoading = false;
   }
 
-  onImage(value: string): void {
+  onImageFile(file: File | null): void {
     if (!this.form) return;
-    this.form.imageUrl = value;
-    this.form.clearImageUrl = false;
+    this.form.imageFile = file;
+    if (file) this.form.clearImageUrl = false;
   }
 
   clearImage(): void {
     if (!this.form) return;
+    this.form.imageFile = null;
     this.form.imageUrl = '';
     this.form.clearImageUrl = !!this.form.id && !!this.form.loadedImageUrl;
   }
@@ -279,12 +280,13 @@ export class CategoriesPageComponent implements OnInit {
     if (f.sortOrder === null || !Number.isInteger(Number(f.sortOrder)) || Number(f.sortOrder) < 0) {
       errors['sortOrder'] = this.i18n.t('validation.positiveIntOrZero');
     }
-    if (f.clearImageUrl && f.imageUrl.trim()) errors['imageUrl'] = this.i18n.t('validation.clearConflict');
-    else if (!f.clearImageUrl && f.imageUrl.trim() && !httpsImageUrl(f.imageUrl)) errors['imageUrl'] = this.i18n.t('validation.imageUrl');
+    if (f.imageFile) {
+      const fileError = imageFileError(f.imageFile);
+      if (fileError) errors['imageUrl'] = this.i18n.t(fileError === 'size' ? 'validation.imageSize' : 'validation.imageFile');
+    }
     this.errors = errors;
     if (Object.keys(errors).length) return;
 
-    const imageChanged = f.imageUrl.trim() !== f.loadedImageUrl;
     const input: SubscriptionCategoryInput = {
       merchantId: f.merchantId,
       name: { ar: f.nameAr.trim(), en: f.nameEn.trim() },
@@ -292,9 +294,8 @@ export class CategoriesPageComponent implements OnInit {
       sortOrder: Number(f.sortOrder),
       isActive: f.isActive,
     };
-    if (f.clearImageUrl) input.clearImageUrl = true;
-    else if (!f.id && f.imageUrl.trim()) input.imageUrl = f.imageUrl.trim();
-    else if (f.id && imageChanged && f.imageUrl.trim()) input.imageUrl = f.imageUrl.trim();
+    if (f.imageFile) input.imageFile = f.imageFile;
+    else if (f.clearImageUrl) input.clearImageUrl = true;
 
     this.saving = true;
     this.saveError = '';

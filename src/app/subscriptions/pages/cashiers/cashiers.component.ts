@@ -7,6 +7,7 @@ import { Branch, CashierAccount, CashierTransaction } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { PagedList } from '../../core/paged-list';
 import { SubScopeService } from '../../core/scope.service';
+import { SubSessionService } from '../../core/session.service';
 import { ToastService } from '../../core/toast.service';
 import { MenuAction } from '../../ui/menu.component';
 import { ViewStyleService } from '../../ui/luxe.components';
@@ -72,11 +73,16 @@ type FormMode = 'create' | 'edit' | 'branches';
             <small class="sx-error" *ngIf="errors['login']">{{ errors['login'] }}</small>
           </div>
           <div class="sx-field" *ngIf="mode === 'create'">
+            <label for="c-password">{{ 'cashiers.password' | t }} *</label>
+            <input id="c-password" class="sx-input" dir="ltr" type="password" name="password" [(ngModel)]="form.password" [disabled]="saving" autocomplete="new-password" />
+            <small class="sx-error" *ngIf="errors['password']">{{ errors['password'] }}</small>
+          </div>
+          <div class="sx-field" *ngIf="mode === 'create' && session.isAdmin">
             <label>{{ 'common.merchant' | t }} *</label>
             <app-pick [options]="merchantOptions" [(ngModel)]="form.merchantId" name="merchant" (ngModelChange)="onMerchant()" [disabled]="saving" [placeholder]="'common.choose' | t"></app-pick>
             <small class="sx-error" *ngIf="errors['merchantId']">{{ errors['merchantId'] }}</small>
           </div>
-          <fieldset class="sx-field" *ngIf="mode !== null">
+          <fieldset class="sx-field" *ngIf="mode === 'create' || mode === 'branches'">
             <legend>{{ 'cashiers.branches' | t }} *</legend>
             <div class="sx-checks">
               <label class="sx-check" *ngFor="let b of branchChoices">
@@ -145,7 +151,7 @@ export class CashiersPageComponent implements OnInit {
 
   mode: FormMode | null = null;
   editing: CashierAccount | null = null;
-  form = { name: '', login: '', merchantId: '', branchIds: [] as string[] };
+  form = { name: '', login: '', password: '', merchantId: '', branchIds: [] as string[] };
   errors: Record<string, string> = {};
   saving = false;
   saveError: ApiError | null = null;
@@ -166,6 +172,7 @@ export class CashiersPageComponent implements OnInit {
     private readonly toast: ToastService,
     private readonly lookups: SubLookupsService,
     private readonly scope: SubScopeService,
+    readonly session: SubSessionService,
     readonly i18n: I18nService,
     readonly view: ViewStyleService,
     destroyRef: DestroyRef,
@@ -213,20 +220,29 @@ export class CashiersPageComponent implements OnInit {
 
   openCreate(): void {
     this.begin('create', null);
-    this.form.merchantId = this.scope.merchantId !== 'all' ? this.scope.merchantId : (this.merchantOptions[0]?.value ?? '');
+    this.form.merchantId = this.session.isMerchant
+      ? (this.scope.hasMerchant ? this.scope.merchantId : this.lookups.data.branches[0]?.merchantId ?? '')
+      : (this.scope.merchantId !== 'all' ? this.scope.merchantId : '');
     this.onMerchant();
   }
 
   openEdit(row: CashierAccount): void {
     this.begin('edit', row);
-    this.form = { name: row.name, login: row.login, merchantId: row.merchantId, branchIds: row.branches.map((b) => b.id) };
-    this.branchChoices = this.lookups.branchesOf(row.merchantId).filter((b) => b.active || this.form.branchIds.includes(b.id));
+    this.form = { name: row.name, login: row.login, password: '', merchantId: this.merchantOf(row), branchIds: row.branches.map((b) => b.id) };
   }
 
   openBranches(row: CashierAccount): void {
     this.begin('branches', row);
-    this.form = { name: row.name, login: row.login, merchantId: row.merchantId, branchIds: row.branches.map((b) => b.id) };
-    this.branchChoices = this.lookups.branchesOf(row.merchantId).filter((b) => b.active || this.form.branchIds.includes(b.id));
+    const merchantId = this.merchantOf(row);
+    this.form = { name: row.name, login: row.login, password: '', merchantId, branchIds: row.branches.map((b) => b.id) };
+    this.branchChoices = this.lookups.branchesOf(merchantId).filter((b) => b.active || this.form.branchIds.includes(b.id));
+  }
+
+  private merchantOf(row: CashierAccount): string {
+    if (row.merchantId) return row.merchantId;
+    const fromBranch = this.lookups.data.branches.find((branch) => row.branches.some((item) => item.id === branch.id));
+    if (fromBranch?.merchantId) return fromBranch.merchantId;
+    return this.scope.hasMerchant ? this.scope.merchantId : '';
   }
 
   private begin(mode: FormMode, row: CashierAccount | null): void {
@@ -235,7 +251,7 @@ export class CashiersPageComponent implements OnInit {
     this.errors = {};
     this.saveError = null;
     this.saving = false;
-    this.form = { name: '', login: '', merchantId: '', branchIds: [] };
+    this.form = { name: '', login: '', password: '', merchantId: '', branchIds: [] };
     this.branchChoices = [];
   }
 
@@ -254,6 +270,10 @@ export class CashiersPageComponent implements OnInit {
     }
   }
 
+  private validPassword(password: string): boolean {
+    return password.length >= 6 && /[0-9]/.test(password) && /[a-z]/.test(password) && /[A-Z]/.test(password);
+  }
+
   private validate(): boolean {
     const t = (key: string) => this.i18n.t(key);
     const errors: Record<string, string> = {};
@@ -265,11 +285,17 @@ export class CashiersPageComponent implements OnInit {
         errors['login'] = t('validation.required');
       }
     }
-    if (this.mode === 'create' && !this.form.merchantId) {
+    if (this.mode === 'create' && !this.validPassword(this.form.password)) {
+      errors['password'] = t('cashiers.passwordRule');
+    }
+    if (this.mode === 'create' && this.session.isAdmin && !this.form.merchantId) {
       errors['merchantId'] = t('validation.required');
     }
-    if (!this.form.branchIds.length) {
+    if ((this.mode === 'create' || this.mode === 'branches') && !this.form.branchIds.length) {
       errors['branchIds'] = t('cashiers.branchRequired');
+    }
+    if ((this.mode === 'create' || this.mode === 'branches') && this.form.branchIds.some((id) => !this.branchChoices.some((branch) => branch.id === id))) {
+      errors['branchIds'] = t('cashiers.branchMerchant');
     }
     this.errors = errors;
     return Object.keys(errors).length === 0;
@@ -293,12 +319,13 @@ export class CashiersPageComponent implements OnInit {
       this.saveError = asApiError(error);
     };
     if (this.mode === 'branches' && this.editing) {
-      this.api.assignBranches(this.editing.id, this.form.branchIds).subscribe({ next: (r) => done(r.message, 'toast.branchesAssigned'), error: fail });
+      this.api.assignBranches(this.editing.id, this.form.branchIds, this.form.merchantId).subscribe({ next: (r) => done(r.message, 'toast.branchesAssigned'), error: fail });
       return;
     }
-    const input = { name: this.form.name.trim(), login: this.form.login.trim(), merchantId: this.form.merchantId, branchIds: this.form.branchIds };
+    const merchantId = this.form.merchantId || (this.scope.hasMerchant ? this.scope.merchantId : '');
+    const input = { name: this.form.name.trim(), login: this.form.login.trim(), password: this.form.password, merchantId, branchIds: this.form.branchIds };
     this.api.saveCashier(this.editing?.id ?? null, input).subscribe({
-      next: (r) => done(r.message, this.editing ? 'toast.cashierUpdated' : 'toast.cashierCreated', r.tempPassword),
+      next: (r) => done(r.message, this.editing ? 'toast.cashierUpdated' : 'toast.cashierCreated', this.editing ? r.tempPassword : undefined),
       error: fail,
     });
   }

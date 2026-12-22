@@ -23,6 +23,17 @@ export function httpsPreview(value: string | null | undefined): string | null {
   return url && httpsImageUrl(url) ? url : null;
 }
 
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
+
+/** JPEG, PNG, or WebP up to 5 MB. Empty is allowed. */
+export function imageFileError(file: File | null | undefined): string {
+  if (!file) return '';
+  if (file.size > 5 * 1024 * 1024) return 'size';
+  if (!IMAGE_TYPES.has(file.type) || !IMAGE_EXT.test(file.name)) return 'type';
+  return '';
+}
+
 /** Optional marketing amount: empty is fine; otherwise greater than zero with at most two decimals. */
 export function optionalMoney(value: number | null | undefined): boolean {
   if (value === null || value === undefined || (value as unknown) === '') return true;

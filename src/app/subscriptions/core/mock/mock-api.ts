@@ -1902,11 +1902,11 @@ export class SubscriptionsMockApi extends SubscriptionsApi {
       this.log('createCashier', null, null, null, 'enabled', null);
       this.db.audit[0].customerName = created.name;
       this.db.audit[0].merchant = this.merchantName(created.merchantId);
-      return { tempPassword: `Ly-${Math.random().toString(36).slice(2, 8)}${Math.floor(10 + Math.random() * 89)}` };
+      return { tempPassword: input.password?.trim() || `Ly-${Math.random().toString(36).slice(2, 8)}${Math.floor(10 + Math.random() * 89)}` };
     });
   }
 
-  override assignBranches(id: string, branchIds: string[]): Observable<OpResult> {
+  override assignBranches(id: string, branchIds: string[], _merchantId?: string): Observable<OpResult> {
     return this.reply(() => {
       this.adminOnly();
       const row = this.db.cashiers.find((item) => item.id === id);

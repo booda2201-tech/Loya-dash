@@ -1,5 +1,5 @@
 import { I18nService } from './i18n.service';
-import { httpsImageUrl, marketingPriceError, optionalMoney } from './marketing';
+import { imageFileError, marketingPriceError, optionalMoney } from './marketing';
 import { BenefitType, Loc, PeriodBenefit, PlanBenefit, PlanBenefitInput, SharedUsageRule, UsageLimitType } from './models';
 
 /**
@@ -143,6 +143,7 @@ export function emptyBenefit(sortOrder: number): PlanBenefitInput {
     clearOriginalPrice: false,
     clearImageUrl: false,
     clearCategory: false,
+    imageFile: null,
   };
 }
 
@@ -157,6 +158,7 @@ export function benefitInput(benefit: PlanBenefit): PlanBenefitInput {
     clearOriginalPrice: false,
     clearImageUrl: false,
     clearCategory: false,
+    imageFile: null,
   };
 }
 
@@ -242,10 +244,9 @@ export function validateBenefits(
       benefit.type === 'fixedDiscount' ? Number(benefit.fixedAmount) : null,
     );
     if (priceError && !rows[index]?.['originalPrice']) set(index, 'originalPrice', priceError);
-    if (benefit.clearImageUrl && benefit.imageUrl?.trim()) {
-      set(index, 'imageUrl', i18n.t('validation.clearConflict'));
-    } else if (!benefit.clearImageUrl && !httpsImageUrl(benefit.imageUrl)) {
-      set(index, 'imageUrl', i18n.t('validation.imageUrl'));
+    if (benefit.imageFile) {
+      const fileError = imageFileError(benefit.imageFile);
+      if (fileError) set(index, 'imageUrl', i18n.t(fileError === 'size' ? 'validation.imageSize' : 'validation.imageFile'));
     }
     if (benefit.clearCategory && benefit.categoryId) {
       set(index, 'categoryId', i18n.t('validation.clearConflict'));
