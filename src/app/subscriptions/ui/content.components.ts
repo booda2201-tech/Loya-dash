@@ -172,14 +172,14 @@ export class ContentCardComponent {
           <sx-icon name="search"></sx-icon>
           <input type="search" [(ngModel)]="query" [placeholder]="'content.search' | t" />
         </label>
-        <div class="sx-content-nav" role="tablist">
-          <button type="button" [class.is-on]="kind === 'all'" (click)="kind = 'all'">{{ 'content.allKinds' | t }}</button>
-          <button type="button" [class.is-on]="kind === 'guaranteed'" (click)="kind = 'guaranteed'">{{ 'customer.guaranteed' | t }}</button>
-          <button type="button" [class.is-on]="kind === 'offer'" (click)="kind = 'offer'">{{ 'scan.offers' | t }}</button>
+        <div class="sx-content-seg" role="tablist">
+          <button type="button" role="tab" [class.is-on]="kind === 'all'" [attr.aria-selected]="kind === 'all'" (click)="kind = 'all'">{{ 'content.allKinds' | t }}<em>{{ kindCount('all') | snum }}</em></button>
+          <button type="button" role="tab" [class.is-on]="kind === 'guaranteed'" [attr.aria-selected]="kind === 'guaranteed'" (click)="kind = 'guaranteed'">{{ 'customer.guaranteed' | t }}<em>{{ kindCount('guaranteed') | snum }}</em></button>
+          <button type="button" role="tab" [class.is-on]="kind === 'offer'" [attr.aria-selected]="kind === 'offer'" (click)="kind = 'offer'">{{ 'scan.offers' | t }}<em>{{ kindCount('offer') | snum }}</em></button>
         </div>
-        <div class="sx-content-nav" *ngIf="categories.length > 1">
+        <div class="sx-content-cats" *ngIf="categories.length > 1">
           <button type="button" [class.is-on]="!category" (click)="category = ''">{{ 'content.allCategories' | t }}</button>
-          <button type="button" *ngFor="let name of categories" [class.is-on]="category === name" (click)="category = name">{{ name }}</button>
+          <button type="button" *ngFor="let name of categories" [class.is-on]="category === name" (click)="category = name">{{ name }}<em>{{ categoryCount(name) | snum }}</em></button>
         </div>
       </div>
       <p class="sx-pb-none" *ngIf="!visible.length">{{ 'content.noMatch' | t }}</p>
@@ -212,6 +212,14 @@ export class ContentBrowserComponent {
     const names = new Set<string>();
     this.items.forEach((item) => names.add(item.categoryName ? this.i18n.loc(item.categoryName) : this.i18n.t('scan.uncategorized')));
     return [...names];
+  }
+
+  kindCount(kind: 'all' | ContentKind): number {
+    return kind === 'all' ? this.items.length : this.items.filter((item) => item.kind === kind).length;
+  }
+
+  categoryCount(name: string): number {
+    return this.items.filter((item) => (item.categoryName ? this.i18n.loc(item.categoryName) : this.i18n.t('scan.uncategorized')) === name).length;
   }
 
   get visible(): ContentCardModel[] {

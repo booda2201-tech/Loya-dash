@@ -267,28 +267,90 @@
   gap: 0.65rem;
 }
 
-.sx-content-nav {
-  display: flex;
-  gap: 0.4rem;
-  overflow-x: auto;
-  padding-bottom: 0.15rem;
+.sx-content-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.22rem;
+  border-radius: 0.95rem;
+  background: color-mix(in srgb, var(--ink) 5.5%, transparent);
 }
 
-.sx-content-nav button {
-  flex: none;
-  min-height: 2.2rem;
-  padding: 0.3rem 0.75rem;
-  border: 1px solid var(--line);
+.sx-content-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-width: 0;
+  min-height: 2.15rem;
+  padding: 0.3rem 0.45rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sx-content-seg button em,
+.sx-content-cats button em {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding-inline: 0.28rem;
   border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 700;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: inherit;
+  font-size: 0.68rem;
+  font-style: normal;
+  font-weight: 800;
 }
 
-.sx-content-nav button.is-on {
-  border-color: var(--primary);
+.sx-content-seg button.is-on {
+  background: var(--surface);
   color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 6px 12px -8px rgba(15, 23, 42, 0.2);
+}
+
+.sx-content-seg button.is-on em {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+
+.sx-content-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.sx-content-cats button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.7rem;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 4.5%, transparent);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sx-content-cats button.is-on {
+  background: var(--primary);
+  color: #fff;
+}
+
+.sx-content-cats button.is-on em {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
 }
 
 .sx-content-grid {

@@ -28,24 +28,85 @@ const CATEGORIES: PickOption[] = [
       <sx-head [title]="'merchants.details' | t" [subtitle]="'merchants.adminReadOnly' | t"></sx-head>
       <sx-state *ngIf="loader.error as err" [code]="err.code" [message]="err.message" [retryable]="true" (retry)="load()"></sx-state>
       <div *ngIf="!loader.data && !loader.error" class="sx-skel-stack"><i class="sx-skel sx-skel-title"></i><i class="sx-skel sx-skel-chart"></i></div>
-      <article class="card sx-panel" *ngIf="loader.data as m">
-        <dl class="sx-kv is-grid">
-          <div><dt>{{ 'common.name' | t }}</dt><dd>{{ m.businessName | loc }}</dd></div>
-          <div><dt>{{ 'merchants.category' | t }}</dt><dd>{{ m.categoryName || '—' }}</dd></div>
-          <div><dt>{{ 'merchants.city' | t }}</dt><dd>{{ (m.cityName | loc) || '—' }}</dd></div>
-          <div><dt>{{ 'common.phone' | t }}</dt><dd dir="ltr">{{ m.phone || '—' }}</dd></div>
-          <div><dt>{{ 'customer.email' | t }}</dt><dd dir="ltr">{{ m.businessEmail || '—' }}</dd></div>
-          <div><dt>{{ 'common.description' | t }}</dt><dd>{{ (m.description | loc) || '—' }}</dd></div>
-          <div><dt>Website</dt><dd dir="ltr">{{ m.website || '—' }}</dd></div>
-          <div><dt>Instagram</dt><dd dir="ltr">{{ m.instagram || '—' }}</dd></div>
-          <div><dt>Facebook</dt><dd dir="ltr">{{ m.facebook || '—' }}</dd></div>
-        </dl>
+      <article class="sx-merchant-dossier" *ngIf="loader.data as m">
+        <header class="sx-merchant-hero" [class.has-cover]="coverOk && !!coverOf(m)">
+          <img *ngIf="coverOk && coverOf(m)" class="sx-merchant-cover" [src]="coverOf(m)" alt="" (error)="coverOk = false" />
+          <div class="sx-merchant-hero-body">
+            <img *ngIf="logoOk && logoOf(m)" class="sx-merchant-logo" [src]="logoOf(m)" [alt]="nameOf(m)" (error)="logoOk = false" />
+            <i *ngIf="!logoOk || !logoOf(m)" class="sx-merchant-logo is-fallback" aria-hidden="true">{{ initialOf(m) }}</i>
+            <div class="sx-merchant-copy">
+              <div class="sx-merchant-tags">
+                <span *ngIf="m.categoryName">{{ m.categoryName }}</span>
+                <span *ngIf="cityOf(m)"><sx-icon name="mapPin"></sx-icon>{{ cityOf(m) }}</span>
+              </div>
+              <h2>{{ nameOf(m) }}</h2>
+              <p *ngIf="descOf(m)">{{ descOf(m) }}</p>
+            </div>
+          </div>
+        </header>
+
+        <div class="sx-merchant-facts">
+          <div class="sx-merchant-fact">
+            <span class="sx-nav-ico"><sx-icon name="phone"></sx-icon></span>
+            <div>
+              <small>{{ 'common.phone' | t }}</small>
+              <strong dir="ltr">{{ m.phone || '—' }}</strong>
+            </div>
+          </div>
+          <div class="sx-merchant-fact">
+            <span class="sx-nav-ico"><sx-icon name="inbox"></sx-icon></span>
+            <div>
+              <small>{{ 'customer.email' | t }}</small>
+              <strong dir="ltr">{{ m.businessEmail || '—' }}</strong>
+            </div>
+          </div>
+          <div class="sx-merchant-fact">
+            <span class="sx-nav-ico"><sx-icon name="mapPin"></sx-icon></span>
+            <div>
+              <small>{{ 'merchants.city' | t }}</small>
+              <strong>{{ cityOf(m) || '—' }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="sx-merchant-links" *ngIf="m.website || m.instagram || m.facebook || m.application">
+          <a *ngIf="m.website" class="sx-merchant-link" [href]="hrefOf(m.website)" target="_blank" rel="noopener noreferrer">
+            <span class="sx-nav-ico"><sx-icon name="globe"></sx-icon></span>
+            <span>
+              <small>Website</small>
+              <strong dir="ltr">{{ m.website }}</strong>
+            </span>
+          </a>
+          <a *ngIf="m.instagram" class="sx-merchant-link" [href]="hrefOf(m.instagram)" target="_blank" rel="noopener noreferrer">
+            <span class="sx-nav-ico"><sx-icon name="camera"></sx-icon></span>
+            <span>
+              <small>Instagram</small>
+              <strong dir="ltr">{{ m.instagram }}</strong>
+            </span>
+          </a>
+          <a *ngIf="m.facebook" class="sx-merchant-link" [href]="hrefOf(m.facebook)" target="_blank" rel="noopener noreferrer">
+            <span class="sx-nav-ico"><sx-icon name="globe"></sx-icon></span>
+            <span>
+              <small>Facebook</small>
+              <strong dir="ltr">{{ m.facebook }}</strong>
+            </span>
+          </a>
+          <a *ngIf="m.application" class="sx-merchant-link" [href]="hrefOf(m.application)" target="_blank" rel="noopener noreferrer">
+            <span class="sx-nav-ico"><sx-icon name="digital"></sx-icon></span>
+            <span>
+              <small>App</small>
+              <strong dir="ltr">{{ m.application }}</strong>
+            </span>
+          </a>
+        </div>
       </article>
     </div>
   `,
 })
 export class MerchantDetailPageComponent implements OnInit, OnDestroy {
   readonly loader = new Loader<MerchantProfile>();
+  logoOk = true;
+  coverOk = true;
   private id = '';
 
   constructor(
@@ -64,7 +125,53 @@ export class MerchantDetailPageComponent implements OnInit, OnDestroy {
   }
 
   load(): void {
+    this.logoOk = true;
+    this.coverOk = true;
     this.loader.run(this.api.merchantById(this.id));
+  }
+
+  nameOf(merchant: MerchantProfile): string {
+    return this.i18n.loc(merchant.businessName);
+  }
+
+  initialOf(merchant: MerchantProfile): string {
+    return this.nameOf(merchant).trim().slice(0, 2) || 'م';
+  }
+
+  cityOf(merchant: MerchantProfile): string {
+    const city = this.i18n.loc(merchant.cityName);
+    return city === '—' ? '' : city;
+  }
+
+  descOf(merchant: MerchantProfile): string {
+    const description = this.i18n.loc(merchant.description);
+    return description === '—' ? '' : description;
+  }
+
+  hrefOf(url: string): string {
+    return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+  }
+
+  logoOf(merchant: MerchantProfile): string {
+    const name = `${merchant.businessName.ar} ${merchant.businessName.en}`.toLowerCase();
+    if (name.includes('بابل') || name.includes('bubble')) {
+      return 'assets/merchants/bubble-hope-logo.png';
+    }
+    if (name.includes('فورتو') || name.includes('forto')) {
+      return 'assets/merchants/forto-logo.jpg?v=castle';
+    }
+    return merchant.logoUrl ?? '';
+  }
+
+  coverOf(merchant: MerchantProfile): string {
+    const name = `${merchant.businessName.ar} ${merchant.businessName.en}`.toLowerCase();
+    if (name.includes('بابل') || name.includes('bubble')) {
+      return 'assets/merchants/bubble-hope-cover.jpg';
+    }
+    if (name.includes('فورتو') || name.includes('forto')) {
+      return 'assets/merchants/forto-cover.jpg';
+    }
+    return merchant.coverImageUrl ?? '';
   }
 }
 

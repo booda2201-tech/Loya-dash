@@ -30,6 +30,8 @@ interface StoreCard {
   id: string;
   name: string;
   initial: string;
+  logo: string;
+  brand: '' | 'bubble' | 'forto';
   categoryId: string;
   category: string;
   description: string;
@@ -80,10 +82,13 @@ type Row = Record<string, unknown>;
       <div *ngIf="loading" class="sx-skel-stack" aria-busy="true"><i class="sx-skel sx-skel-chart"></i></div>
 
       <section class="sx-store-grid" [attr.data-view]="view.value" *ngIf="!loading && !error && visible.length">
-        <article class="card sx-store" *ngFor="let store of visible; let i = index; trackBy: trackStore" [class.is-off]="store.active === false" [style.--brand-accent]="accentOf(i)">
+        <article class="card sx-store" *ngFor="let store of visible; trackBy: trackStore" [class.is-off]="store.active === false" [class.is-bubble]="store.brand === 'bubble'" [class.is-forto]="store.brand === 'forto'" [style.--brand-accent]="accentOf(store)">
           <i class="sx-store-ribbon" aria-hidden="true"></i>
           <header class="sx-store-id">
-            <i class="sx-store-mark" aria-hidden="true">{{ store.initial }}</i>
+            <i class="sx-store-mark" [class.has-logo]="!!logoOf(store)">
+              <img *ngIf="logoOf(store)" [src]="logoOf(store)" [alt]="store.name" (error)="hideLogo(store.id)" />
+              <span *ngIf="!logoOf(store)">{{ store.initial }}</span>
+            </i>
             <div class="sx-store-title">
               <h2><a [routerLink]="['/subscriptions/merchants', store.id]">{{ store.name }}</a></h2>
               <div class="sx-store-badges">
@@ -129,6 +134,7 @@ export class MerchantsPageComponent implements OnInit {
   search = '';
   loading = false;
   error: ApiError | null = null;
+  private readonly failedLogos = new Set<string>();
 
   readonly links = [
     { path: '/subscriptions/branches', label: 'nav.branches', icon: 'store' },
@@ -145,8 +151,22 @@ export class MerchantsPageComponent implements OnInit {
     icon: link.icon,
   }));
 
-  accentOf(index: number): string {
-    return BRAND_ACCENTS[index % BRAND_ACCENTS.length];
+  accentOf(store: StoreCard): string {
+    if (store.brand === 'bubble') {
+      return 'linear-gradient(90deg, #1a8fb5 0%, #f07a2a 100%)';
+    }
+    if (store.brand === 'forto') {
+      return 'linear-gradient(90deg, #f07a12 0%, #f99621 100%)';
+    }
+    return BRAND_ACCENTS[0];
+  }
+
+  logoOf(store: StoreCard): string {
+    return this.failedLogos.has(store.id) ? '' : store.logo;
+  }
+
+  hideLogo(id: string): void {
+    this.failedLogos.add(id);
   }
 
   onMenu(store: StoreCard, action: MenuAction): void {
@@ -223,10 +243,13 @@ export class MerchantsPageComponent implements OnInit {
           const id = str(row, 'id');
           const categoryId = str(row, 'category', 'categoryId');
           const name = str(row, 'businessNameAr', 'nameAr', 'name') || str(row, 'businessNameEn', 'nameEn');
+          const brand = brandOf(name, str(row, 'businessNameEn', 'nameEn'));
           return {
             id,
             name,
             initial: name.trim().charAt(0) || 'م',
+            logo: logoOf(brand, str(row, 'logoUrl')),
+            brand,
             categoryId,
             category: categoryAr(str(row, 'categoryNameAr') || categoryName.get(categoryId) || str(row, 'categoryName', 'category')),
             description: str(row, 'descriptionAr', 'description') || str(row, 'descriptionEn'),
@@ -267,6 +290,27 @@ function num(row: Row, ...keys: string[]): number {
     if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value);
   }
   return 0;
+}
+
+function brandOf(...names: string[]): '' | 'bubble' | 'forto' {
+  const text = names.join(' ').toLowerCase();
+  if (text.includes('بابل') || text.includes('bubble')) {
+    return 'bubble';
+  }
+  if (text.includes('فورتو') || text.includes('forto')) {
+    return 'forto';
+  }
+  return '';
+}
+
+function logoOf(brand: '' | 'bubble' | 'forto', apiLogo: string): string {
+  if (brand === 'bubble') {
+    return 'assets/merchants/bubble-hope-logo.png';
+  }
+  if (brand === 'forto') {
+    return 'assets/merchants/forto-logo.jpg?v=castle';
+  }
+  return apiLogo;
 }
 
 const CATEGORY_AR: Record<string, string> = {
