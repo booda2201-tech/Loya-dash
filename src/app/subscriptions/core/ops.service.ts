@@ -255,10 +255,10 @@ export class SubOpsService {
         label: this.i18n.t('activate.allocation'),
         type: 'pick',
         required: true,
-        value: 'Digital',
+        value: '',
         options: [
-          { value: 'Digital', label: this.i18n.t('activate.digital') },
           { value: 'Physical', label: this.i18n.t('activate.physical') },
+          { value: 'Digital', label: this.i18n.t('activate.digital') },
         ],
       });
     }
@@ -287,7 +287,10 @@ export class SubOpsService {
         fields,
         confirmLabel: this.i18n.t('ops.confirmPayment.confirm'),
         run: (values) => {
-          const assignment = mode === 'physicalOnly' || values['assignment'] === 'Physical' ? 'Physical' : 'Digital';
+          const assignment = mode === 'physicalOnly' || values['assignment'] === 'Physical' ? 'Physical' : mode === 'digitalOnly' || values['assignment'] === 'Digital' ? 'Digital' : '';
+          if (assignment !== 'Physical' && assignment !== 'Digital') {
+            return throwError(() => new ApiError('VALIDATION', this.i18n.t('activate.allocation'), 400));
+          }
           const cardCode = assignment === 'Physical' ? values['cardCode'] ?? '' : '';
           if (assignment === 'Physical' && !cardCode) {
             return throwError(() => new ApiError('VALIDATION', this.i18n.t('validation.required'), 400));

@@ -12,6 +12,7 @@ import { SubLookupsService } from './core/lookups.service';
 import { SubscriptionsHttpApi } from './core/http-api';
 import { SubscriptionsMockApi } from './core/mock/mock-api';
 import { SubOpsService } from './core/ops.service';
+import { PendingCountService } from './core/pending-count.service';
 import { LocPipe, MoneyPipe, SDatePipe, SDateTimePipe, SNumPipe, StatusTextPipe, TPipe } from './core/pipes';
 import { SubScopeService } from './core/scope.service';
 import { SubSessionService } from './core/session.service';
@@ -216,6 +217,7 @@ const routes: Routes = [
     ToastService,
     SubOpsService,
     SubActionRunner,
+    PendingCountService,
   ],
 })
 export class SubscriptionsModule {}

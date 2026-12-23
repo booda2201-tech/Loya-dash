@@ -5,14 +5,14 @@ import { ApiError, SubscriptionsApi, asApiError } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
 import { attemptKey, clearAttempt, isUnresolvedFailure, markUnresolved, unresolvedConflict } from '../../core/attempt-key';
 import { SubLookupsService } from '../../core/lookups.service';
-import { ActivationQuote, ActivationResult, CustomerLookup, Payment } from '../../core/models';
+import { ActivationQuote, ActivationResult, AssignmentMode, CustomerLookup, Payment } from '../../core/models';
 import { SubOpsService } from '../../core/ops.service';
 import { SubScopeService } from '../../core/scope.service';
 import { SubSessionService } from '../../core/session.service';
 import { ToastService } from '../../core/toast.service';
 import { FinderComponent } from '../../ui/finder.component';
 
-type Step = 1 | 2 | 3 | 4;
+type Step = 1 | 2 | 3;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?\d{10,15}$/;
@@ -22,9 +22,22 @@ const PHONE = /^\+?\d{10,15}$/;
   styles: [`
     tr.is-selected td { background: color-mix(in srgb, var(--primary) 12%, transparent); }
     .sx-applicants { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1.25rem; }
+    .sx-alloc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+    .sx-alloc-btn {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem;
+      min-height: 6.4rem; padding: 1rem 1.05rem; border: 1px solid var(--line); border-radius: 1.1rem;
+      background: var(--surface); color: inherit; text-align: start; cursor: pointer;
+    }
+    .sx-alloc-btn b { font-size: 1rem; }
+    .sx-alloc-btn small { color: var(--muted); line-height: 1.45; }
+    .sx-alloc-btn.is-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
+    .sx-alloc-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .sx-activate-card { max-width: 22rem; margin-inline: auto; }
+    .sx-activate-card .sx-pcard-stage { cursor: default; }
+    @media (max-width: 640px) { .sx-alloc { grid-template-columns: 1fr; } }
   `],
   template: `
-    <div class="sx-page">
+    <div class="sx-page is-narrow">
       <sx-head [title]="'activate.title' | t" [subtitle]="'activate.subtitle' | t"></sx-head>
 
       <ol class="sx-steps" aria-label="steps">
@@ -105,19 +118,29 @@ const PHONE = /^\+?\d{10,15}$/;
         </article>
       </ng-container>
 
-      <!-- 2 · Card -->
+      <!-- 2 · Card and confirm -->
       <ng-container *ngIf="step === 2">
         <div class="sx-banner tone-ok">
           <sx-icon name="user"></sx-icon>
           <span>{{ 'activate.forCustomer' | t }}: <b>{{ customerLabel }}</b><ng-container *ngIf="phone.trim()"> · <span dir="ltr">{{ phone.trim() }}</span></ng-container></span>
         </div>
-        <div class="sx-filters">
-          <button type="button" class="btn" [class.btn-ghost]="allocation !== 'physical'" [disabled]="!allowsPhysical" (click)="setAllocation('physical')">{{ 'activate.physical' | t }}</button>
-          <button type="button" class="btn" [class.btn-ghost]="allocation !== 'digital'" [disabled]="!allowsDigital" (click)="setAllocation('digital')">{{ 'activate.digital' | t }}</button>
-        </div>
-        <p class="sx-hint" *ngIf="quote as q">{{ 'plans.assignment' | t }}: {{ ('plans.mode.' + q.plan.assignmentMode) | t }}</p>
-        <p class="sx-hint" *ngIf="stockLabel">{{ 'activate.stock' | t }}: {{ stockLabel }}</p>
-        <p class="sx-hint">{{ (allocation === 'digital' ? 'activate.digitalHint' : 'activate.physicalHint') | t }}</p>
+
+        <article class="card sx-panel">
+          <div class="sx-panel-head"><h2>{{ 'activate.allocation' | t }}</h2></div>
+          <div class="sx-alloc" role="group" [attr.aria-label]="'activate.allocation' | t">
+            <button type="button" class="sx-alloc-btn" [class.is-on]="allocation === 'physical'" [disabled]="!allowsPhysical" (click)="setAllocation('physical')">
+              <b>{{ 'activate.physical' | t }}</b>
+              <small>{{ 'activate.physicalHint' | t }}</small>
+            </button>
+            <button type="button" class="sx-alloc-btn" [class.is-on]="allocation === 'digital'" [disabled]="!allowsDigital" (click)="setAllocation('digital')">
+              <b>{{ 'activate.digital' | t }}</b>
+              <small>{{ 'activate.digitalHint' | t }}</small>
+            </button>
+          </div>
+          <p class="sx-hint" *ngIf="quote as q">{{ 'plans.assignment' | t }}: {{ ('plans.mode.' + q.plan.assignmentMode) | t }}</p>
+          <p class="sx-hint" *ngIf="stockLabel">{{ 'activate.stock' | t }}: {{ stockLabel }}</p>
+        </article>
+
         <sx-finder *ngIf="allocation === 'physical'" #finder [busy]="validating" [label]="'activate.cardLabel' | t" [submitLabel]="'activate.validate' | t" (search)="validate($event)"></sx-finder>
         <div class="sx-field" *ngIf="allocation === 'digital' && !selectedApplicant">
           <label>{{ 'common.plan' | t }} *</label>
@@ -127,61 +150,60 @@ const PHONE = /^\+?\d{10,15}$/;
         <sx-state *ngIf="cardError as err" [code]="err.code" [message]="err.message" [retryable]="err.code === 'NETWORK' || err.code === 'UNKNOWN'" (retry)="validate(cardNumber)"></sx-state>
 
         <article class="card sx-panel" *ngIf="quote as q">
-          <div class="sx-panel-head"><h2>{{ 'activate.planDetails' | t }}</h2><sx-badge kind="card" [value]="q.card.status"></sx-badge></div>
+          <div class="sx-panel-head">
+            <h2>{{ 'activate.cardPreview' | t }}</h2>
+            <sx-badge kind="card" [value]="q.card.status"></sx-badge>
+          </div>
+          <article class="sx-pcard sx-activate-card">
+            <div class="sx-pcard-stage">
+              <div class="sx-pcard-body">
+                <div class="sx-pcard-face is-front">
+                  <i class="sx-pcard-bar is-tl" aria-hidden="true"></i>
+                  <i class="sx-pcard-bar is-br" aria-hidden="true"></i>
+                  <img class="sx-pcard-ghost" src="assets/brand/loya-mark.png" alt="" aria-hidden="true" />
+                  <img class="sx-pcard-logo" src="assets/brand/loya-logo.png" alt="Loya" />
+                  <b class="sx-pcard-plan">{{ q.plan.name | loc }}</b>
+                  <span class="sx-pcard-pill">{{ 'cards.membership' | t }}</span>
+                  <p class="sx-pcard-issued">{{ 'cards.issuedBy' | t }} <b>{{ q.card.merchant | loc }}</b></p>
+                  <code class="sx-pcard-num" dir="ltr">{{ q.card.cardNumber || ('activate.systemCard' | t) }}</code>
+                  <span class="sx-pcard-glare" aria-hidden="true"></span>
+                </div>
+              </div>
+            </div>
+          </article>
           <dl class="sx-kv is-grid">
-            <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ q.card.cardNumber }}</code></dd></div>
-            <div><dt>{{ 'common.merchant' | t }}</dt><dd>{{ q.card.merchant | loc }}</dd></div>
-            <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ q.plan.name | loc }}</dd></div>
             <div><dt>{{ 'common.price' | t }}</dt><dd class="sx-big">{{ q.price | money }}</dd></div>
-            <div><dt>{{ 'plans.assignment' | t }}</dt><dd>{{ ('plans.mode.' + q.plan.assignmentMode) | t }}</dd></div>
             <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ 'common.days' | t: { n: q.durationDays } }}</dd></div>
             <div *ngIf="q.startDate"><dt>{{ 'activate.starts' | t }}</dt><dd>{{ q.startDate | sdate }}</dd></div>
             <div *ngIf="q.endDate"><dt>{{ 'activate.ends' | t }}</dt><dd>{{ q.endDate | sdate }}</dd></div>
+            <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ customerLabel }}</dd></div>
+            <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ branchName || '—' }}</dd></div>
           </dl>
-          <sx-plan-content [plan]="q.plan" [branches]="branchChoices(q.plan.merchantId || q.card.merchantId)"></sx-plan-content>
+          <div class="sx-form-actions">
+            <button type="button" class="btn btn-ghost" (click)="detailsOpen = true">{{ 'activate.showDetails' | t }}</button>
+          </div>
           <div class="sx-banner tone-info"><sx-icon name="shield"></sx-icon><span>{{ 'activate.readonly' | t }}</span></div>
           <div class="sx-field" *ngIf="!session.isCashier">
             <label>{{ 'common.branch' | t }} *</label>
             <app-pick [options]="branchOptions" [(ngModel)]="branchId" name="branch" [placeholder]="'common.choose' | t"></app-pick>
           </div>
-        </article>
-
-        <div class="sx-form-actions">
-          <button type="button" class="btn btn-ghost" (click)="step = 1">{{ 'common.back' | t }}</button>
-          <button type="button" class="btn" [disabled]="!quote || !branchChosen" (click)="toConfirm()">{{ 'common.next' | t }}<sx-icon [name]="i18n.isRtl ? 'chevronStart' : 'chevronEnd'"></sx-icon></button>
-        </div>
-      </ng-container>
-
-      <!-- 3 · Confirm -->
-      <ng-container *ngIf="step === 3 && quote as q">
-        <article class="card sx-panel">
-          <div class="sx-panel-head"><h2>{{ 'activate.confirm' | t }}</h2></div>
-          <dl class="sx-kv is-grid">
-            <div><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code" *ngIf="q.card.cardNumber; else stockCard" dir="ltr">{{ q.card.cardNumber }}</code><ng-template #stockCard>{{ 'activate.digitalHint' | t }}</ng-template></dd></div>
-            <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ q.plan.name | loc }}</dd></div>
-            <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ customerLabel }}<span class="sx-tag" *ngIf="!lookupResult?.found">{{ 'activate.newTag' | t }}</span></dd></div>
-            <div *ngIf="phone.trim()"><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ phone }}</span></dd></div>
-            <div *ngIf="!lookupResult?.found && email.trim()"><dt>{{ 'activate.email' | t }}</dt><dd><span dir="ltr">{{ email.trim() }}</span></dd></div>
-            <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ branchName }}</dd></div>
-            <div><dt>{{ 'activate.period' | t }}</dt><dd>{{ q.startDate | sdate }} → {{ q.endDate | sdate }}</dd></div>
-          </dl>
-          <sx-plan-content [plan]="q.plan" [detailed]="false" [branches]="branchChoices(q.plan.merchantId || q.card.merchantId)"></sx-plan-content>
           <div class="sx-amount-due"><small>{{ 'activate.amountDue' | t }}</small><b>{{ q.price | money }}</b></div>
           <div class="sx-banner tone-warn"><sx-icon name="info"></sx-icon><span>{{ 'activate.collect' | t }}</span></div>
           <div class="sx-banner tone-bad" *ngIf="submitError as err" role="alert">
             <sx-icon name="xCircle"></sx-icon><span>{{ err.message || ('error.generic' | t) }}</span>
           </div>
-          <div class="sx-form-actions">
-            <button type="button" class="btn btn-ghost" (click)="toCard()" [disabled]="submitting">{{ 'common.back' | t }}</button>
-            <button type="button" class="btn" (click)="submit()" [disabled]="submitting">
-              <i class="sx-spinner" *ngIf="submitting"></i>{{ submitting ? ('common.working' | t) : (submitError ? ('common.retry' | t) : ('activate.confirmBtn' | t)) }}
-            </button>
-          </div>
         </article>
+
+        <div class="sx-form-actions">
+          <button type="button" class="btn btn-ghost" (click)="step = 1" [disabled]="submitting">{{ 'common.back' | t }}</button>
+          <button type="button" class="btn" [disabled]="!canConfirm || submitting" (click)="submit()">
+            <i class="sx-spinner" *ngIf="submitting"></i>{{ submitting ? ('common.working' | t) : (submitError ? ('common.retry' | t) : ('activate.confirmBtn' | t)) }}
+          </button>
+        </div>
       </ng-container>
 
-      <!-- 4 · Result -->
-      <ng-container *ngIf="step === 4 && result as r">
+      <!-- 3 · Result -->
+      <ng-container *ngIf="step === 3 && result as r">
         <article class="card sx-panel sx-success">
           <sx-state code="SUCCESS" [message]="r.message"></sx-state>
           <dl class="sx-kv is-grid">
@@ -198,13 +220,18 @@ const PHONE = /^\+?\d{10,15}$/;
           </div>
         </article>
       </ng-container>
+
+      <sx-modal [open]="detailsOpen && !!quote" [title]="'activate.planDetails' | t" size="xl" (closed)="detailsOpen = false">
+        <sx-plan-content *ngIf="quote as q" [plan]="q.plan" [branches]="branchChoices(q.plan.merchantId || q.card.merchantId)"></sx-plan-content>
+        <div sx-footer><button type="button" class="btn" (click)="detailsOpen = false">{{ 'common.close' | t }}</button></div>
+      </sx-modal>
     </div>
   `,
 })
 export class ActivatePageComponent implements OnInit {
   @ViewChild('finder') private finder?: FinderComponent;
 
-  readonly stepLabels = ['activate.step1', 'activate.step2', 'activate.step3', 'activate.step4'];
+  readonly stepLabels = ['activate.step1', 'activate.step2', 'activate.step3'];
   step: Step = 1;
 
   allocation: 'physical' | 'digital' = 'physical';
@@ -213,9 +240,11 @@ export class ActivatePageComponent implements OnInit {
   cardNumber = '';
   validating = false;
   quote: ActivationQuote | null = null;
+  planMode: AssignmentMode | null = null;
   cardError: ApiError | null = null;
   branchId = '';
   branchOptions: PickOption[] = [];
+  detailsOpen = false;
 
   phone = '';
   customerName = '';
@@ -263,13 +292,18 @@ export class ActivatePageComponent implements OnInit {
   }
 
   get allowsPhysical(): boolean {
-    const mode = this.quote?.plan.assignmentMode;
-    return mode !== 'digitalOnly';
+    return this.planMode !== 'digitalOnly';
   }
 
   get allowsDigital(): boolean {
-    const mode = this.quote?.plan.assignmentMode;
-    return mode !== 'physicalOnly';
+    return this.planMode !== 'physicalOnly';
+  }
+
+  get canConfirm(): boolean {
+    if (!this.quote || !this.branchChosen) {
+      return false;
+    }
+    return this.allocation === 'digital' || !!this.quote.card.cardNumber;
   }
 
   get branchName(): string {
@@ -384,8 +418,18 @@ export class ActivatePageComponent implements OnInit {
     this.allocation = mode;
     this.quote = null;
     this.cardError = null;
-    this.planId = '';
     this.stockLabel = '';
+    this.submitError = null;
+    this.detailsOpen = false;
+    if (!this.selectedApplicant) {
+      this.planMode = null;
+    }
+    if (mode === 'digital' && this.selectedApplicant?.planId) {
+      this.planId = this.selectedApplicant.planId;
+      this.choosePlan(this.planId);
+      return;
+    }
+    this.planId = '';
   }
 
   private applyPlanMode(mode: string): void {
@@ -414,6 +458,14 @@ export class ActivatePageComponent implements OnInit {
     }
     this.api.plan(plan.id).subscribe({
       next: (chosen) => {
+        this.planMode = chosen.assignmentMode;
+        this.applyPlanMode(chosen.assignmentMode);
+        this.branchOptions = this.lookups.branchOptions(chosen.merchantId, false).filter((option) => !!option.value);
+        this.loadStock(chosen.id);
+        if (this.allocation === 'physical') {
+          this.quote = null;
+          return;
+        }
         this.quote = {
           card: {
             id: '',
@@ -449,9 +501,6 @@ export class ActivatePageComponent implements OnInit {
           startDate: '',
           endDate: '',
         };
-        this.branchOptions = this.lookups.branchOptions(chosen.merchantId, false).filter((option) => !!option.value);
-        this.applyPlanMode(chosen.assignmentMode);
-        this.loadStock(chosen.id);
       },
       error: (error: unknown) => {
         this.cardError = asApiError(error);
@@ -470,6 +519,17 @@ export class ActivatePageComponent implements OnInit {
         if (quote.card.status && quote.card.status !== 'unassigned') {
           this.quote = null;
           this.cardError = new ApiError('CONFLICT', this.i18n.t('activate.cardNotEligible'));
+          return;
+        }
+        if (this.selectedApplicant?.planId && quote.plan.id !== this.selectedApplicant.planId) {
+          this.quote = null;
+          this.cardError = new ApiError('VALIDATION', this.i18n.t('activate.cardPlanMismatch'));
+          return;
+        }
+        this.planMode = quote.plan.assignmentMode;
+        if (quote.plan.assignmentMode === 'digitalOnly') {
+          this.quote = null;
+          this.cardError = new ApiError('VALIDATION', this.i18n.t('activate.modeBlocked'));
           return;
         }
         this.quote = quote;
@@ -551,16 +611,8 @@ export class ActivatePageComponent implements OnInit {
     });
   }
 
-  toConfirm(): void {
-    if (!this.quote || !this.branchChosen) {
-      return;
-    }
-    this.submitError = null;
-    this.step = 3;
-  }
-
   submit(): void {
-    if (this.submitting || !this.quote) {
+    if (this.submitting || !this.canConfirm || !this.quote) {
       return;
     }
     const phone = this.phone.trim();
@@ -621,7 +673,7 @@ export class ActivatePageComponent implements OnInit {
               },
               payment: { ...applicant, amount: quote.price },
             };
-            this.step = 4;
+            this.step = 3;
             this.toast.success(result.message || this.i18n.t('toast.paymentConfirmed'));
           },
           error: (error: unknown) => {
@@ -654,7 +706,7 @@ export class ActivatePageComponent implements OnInit {
           clearAttempt(identity);
           this.submitting = false;
           this.result = result;
-          this.step = 4;
+          this.step = 3;
           this.toast.success(result.message || this.i18n.t('toast.activated'));
           void this.ops.revealPassword(result.tempPassword);
         },
@@ -684,6 +736,7 @@ export class ActivatePageComponent implements OnInit {
   reset(): void {
     this.step = 1;
     this.quote = null;
+    this.planMode = null;
     this.cardNumber = '';
     this.phone = '';
     this.customerName = '';
@@ -697,11 +750,14 @@ export class ActivatePageComponent implements OnInit {
     this.phoneError = '';
     this.nameError = '';
     this.continueAfterLookup = false;
+    this.detailsOpen = false;
     clearTimeout(this.lookupTimer);
     this.result = null;
     this.submitError = null;
     this.branchId = '';
     this.cardError = null;
     this.attemptId = '';
+    this.allocation = 'physical';
+    this.planId = '';
   }
 }

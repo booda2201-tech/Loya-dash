@@ -198,12 +198,12 @@ const TRANSACTION_TYPES: TransactionType[] = ['activation', 'renewal', 'paymentC
           <dl class="sx-kv">
             <div><dt>{{ 'common.customer' | t }}</dt><dd>{{ r.customerName || '—' }}</dd></div>
             <div *ngIf="r.cardNumber"><dt>{{ 'common.cardNumber' | t }}</dt><dd><code class="sx-code">{{ r.cardNumber }}</code></dd></div>
-            <div><dt>{{ 'benefit.one' | t }}</dt><dd>{{ r.benefit ? (r.benefit | loc) : '—' }}</dd></div>
+            <div *ngIf="r.benefit"><dt>{{ 'benefit.one' | t }}</dt><dd>{{ r.benefit | loc }}</dd></div>
             <div><dt>{{ 'transactions.plan' | t }}</dt><dd>{{ r.plan ? (r.plan | loc) : '—' }}</dd></div>
             <div><dt>{{ 'common.branch' | t }}</dt><dd>{{ (r.branch | loc) || '—' }}</dd></div>
             <div><dt>{{ 'common.amount' | t }}</dt><dd>{{ r.amount === null ? '—' : (r.amount | money) }}</dd></div>
-            <div><dt>{{ 'transactions.paymentId' | t }}</dt><dd>{{ r.paymentId || '—' }}</dd></div>
-            <div><dt>{{ 'transactions.redemptionId' | t }}</dt><dd>{{ r.redemptionId || '—' }}</dd></div>
+            <div *ngIf="r.paymentId"><dt>{{ 'transactions.paymentId' | t }}</dt><dd>{{ r.paymentId }}</dd></div>
+            <div *ngIf="r.redemptionId"><dt>{{ 'transactions.redemptionId' | t }}</dt><dd>{{ r.redemptionId }}</dd></div>
           </dl>
         </div>
         <div sx-footer><button type="button" class="btn" (click)="detail = null">{{ 'common.close' | t }}</button></div>

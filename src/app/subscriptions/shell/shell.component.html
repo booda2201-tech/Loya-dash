@@ -49,8 +49,12 @@
           [routerLinkActiveOptions]="{ exact: item.exact }"
           [attr.title]="showNavLabel ? null : (item.label | t)"
         >
-          <span class="sx-nav-ico" aria-hidden="true"><sx-icon [name]="item.icon"></sx-icon></span>
+          <span class="sx-nav-ico" aria-hidden="true">
+            <sx-icon [name]="item.icon"></sx-icon>
+            <span class="sx-flag is-dot" *ngIf="item.path === 'pending' && pending.count && !showNavLabel" [attr.aria-label]="'pending.flag' | t: { n: pending.count }"></span>
+          </span>
           <span *ngIf="showNavLabel">{{ item.label | t }}</span>
+          <span class="sx-flag" *ngIf="item.path === 'pending' && pending.count && showNavLabel" [attr.aria-label]="'pending.flag' | t: { n: pending.count }">{{ pending.count > 99 ? '99+' : (pending.count | snum) }}</span>
         </a>
         </ng-container>
       </ng-container>
@@ -292,7 +296,10 @@
               [routerLinkActiveOptions]="{ exact: item.exact }"
               (click)="setMore(false)"
             >
-              <span class="sx-sheet-ico"><sx-icon [name]="item.icon"></sx-icon></span>
+              <span class="sx-sheet-ico">
+                <sx-icon [name]="item.icon"></sx-icon>
+                <span class="sx-flag" *ngIf="item.path === 'pending' && pending.count" [attr.aria-label]="'pending.flag' | t: { n: pending.count }">{{ pending.count > 99 ? '99+' : (pending.count | snum) }}</span>
+              </span>
               <span class="sx-sheet-label">{{ item.label | t }}</span>
             </a>
           </div>

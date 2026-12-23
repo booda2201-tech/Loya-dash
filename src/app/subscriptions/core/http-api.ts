@@ -1403,7 +1403,10 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
   }
 
   confirmPayment(paymentId: string, input?: { idempotencyKey?: string; assignment?: string; cardCode?: string; branchId?: string }): Observable<OpResult> {
-    const assignment = input?.assignment === 'Physical' ? 'Physical' : 'Digital';
+    if (input?.assignment !== 'Physical' && input?.assignment !== 'Digital') {
+      return throwError(() => new ApiError('VALIDATION', 'اختار تحدد الكارت بنفسك أو تسيب السيستم يختاره.', 400));
+    }
+    const assignment = input.assignment;
     return this.post(`/user-subscriptions/${paymentId}/confirm`, {
       branchId: num(input?.branchId || this.scope.branchId),
       assignment,
@@ -2029,7 +2032,47 @@ export class SubscriptionsHttpApi extends SubscriptionsApi {
     let params = this.operationParams({ ...query, type: undefined });
     const types = operationTypesParam(query['type']);
     if (types) params = params.set('operationTypes', types);
-    return this.getPage(path, params).pipe(map((result) => toPage(result, list(result.body).map(transaction), query.page, query.pageSize)));
+    return this.getPage(path, params).pipe(
+      map((result) => toPage(result, list(result.body).map(transaction), query.page, query.pageSize)),
+      switchMap((page) => this.completeTransactions(page)),
+    );
+  }
+
+  /** Cashier operations name the subscription, not the plan. Fill the plan, and a missing redemption benefit, from the subscription details. */
+  private completeTransactions(page: Page<CashierTransaction>): Observable<Page<CashierTransaction>> {
+    const ids = [...new Set(page.items.map((row) => row.subscriptionId).filter((value): value is string => !!value))];
+    if (!ids.length) return of(page);
+    return forkJoin(
+      ids.map((subscriptionId) =>
+        this.get<unknown>(`/user-subscriptions/${subscriptionId}/details`, this.merchantParams()).pipe(
+          map((body) => ({ subscriptionId, row: one(body) })),
+          catchError(() => of({ subscriptionId, row: null as Rec | null })),
+        ),
+      ),
+    ).pipe(
+      map((rows) => {
+        const details = new Map(rows.filter((item) => item.row).map((item) => [item.subscriptionId, item.row!]));
+        return {
+          ...page,
+          items: page.items.map((item) => {
+            const row = item.subscriptionId ? details.get(item.subscriptionId) : undefined;
+            if (!row) return item;
+            const plan = loc(row, 'planName', 'plan');
+            const redemption = item.redemptionId
+              ? list(row['redemptions']).find((entry) => id(entry) === item.redemptionId)
+              : undefined;
+            const benefit = redemption ? loc(redemption, 'benefitName', 'benefit') : null;
+            return {
+              ...item,
+              plan: item.plan ?? (hasLoc(plan) ? plan : null),
+              benefit: item.benefit ?? (benefit && hasLoc(benefit) ? benefit : null),
+              cardNumber: item.cardNumber || text(row, 'cardNumber'),
+              customerName: item.customerName || text(row, 'customerName', 'userFullName', 'fullName'),
+            };
+          }),
+        };
+      }),
+    );
   }
 
   private merchantNames(): Observable<Map<string, Loc>> {
@@ -4540,7 +4583,7 @@ function transaction(row: Rec): CashierTransaction {
     reference: text(row, 'redemptionId', 'paymentId', 'reference', 'referenceNumber', 'operationId', 'id'),
     paymentId: id(row, 'paymentId') || null,
     redemptionId: id(row, 'redemptionId') || null,
-    plan: hasLoc(loc(row, 'planName', 'plan')) ? loc(row, 'planName', 'plan') : null,
+    plan: hasLoc(loc(row, 'planName', 'plan', 'currentPlanName')) ? loc(row, 'planName', 'plan', 'currentPlanName') : null,
     operationType: text(row, 'operationType', 'operationTypeName') || undefined,
   };
 }

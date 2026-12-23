@@ -4,6 +4,7 @@ import { SubscriptionsApi } from '../../core/api';
 import { I18nService } from '../../core/i18n.service';
 import { Loader } from '../../core/loader';
 import { AdminOverview, CardStatus, CashierOverview, RecentOperation } from '../../core/models';
+import { PendingCountService } from '../../core/pending-count.service';
 import { SubScopeService } from '../../core/scope.service';
 import { SubSessionService } from '../../core/session.service';
 import { CapsuleBar, ChartSeries, CompareRow, RatioItem, StatusRingItem } from '../../ui/charts.component';
@@ -495,9 +496,10 @@ const TX_ICONS: Record<string, string> = {
       <ng-container *ngIf="!loader.error">
         <h2 class="sx-section-title">{{ 'cashierOverview.quick' | t }}</h2>
         <div class="sx-quick sx-quick-luxe">
-          <a *ngFor="let q of quick" class="sx-quick-item" [routerLink]="q.link" [class.is-primary]="q.primary">
+          <a *ngFor="let q of quick" class="sx-quick-item" [routerLink]="q.link" [class.is-primary]="q.primary" [class.has-flag]="q.link === '/subscriptions/pending' && pending.count">
             <span class="sx-quick-icon"><sx-icon [name]="q.icon"></sx-icon></span>
             <div><strong>{{ q.title | t }}</strong><small>{{ q.hint | t }}</small></div>
+            <span class="sx-flag" *ngIf="q.link === '/subscriptions/pending' && pending.count" [attr.aria-label]="'pending.flag' | t: { n: pending.count }">{{ pending.count > 99 ? '99+' : (pending.count | snum) }}</span>
           </a>
         </div>
 
@@ -622,6 +624,7 @@ export class CashierOverviewComponent implements OnInit, OnDestroy {
     readonly scope: SubScopeService,
     readonly i18n: I18nService,
     readonly session: SubSessionService,
+    readonly pending: PendingCountService,
     destroyRef: DestroyRef,
   ) {
     this.scope.changes$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => this.load());
@@ -636,6 +639,7 @@ export class CashierOverviewComponent implements OnInit, OnDestroy {
   }
 
   load(): void {
+    this.pending.refresh();
     this.loader.run(this.api.cashierOverview(this.scope.query()), (data) => this.build(data));
   }
 

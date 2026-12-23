@@ -12,6 +12,7 @@ import { SubscriptionsApi, asApiError } from '../core/api';
 import { ToastService } from '../core/toast.service';
 import { I18nService } from '../core/i18n.service';
 import { SubLookupsService } from '../core/lookups.service';
+import { PendingCountService } from '../core/pending-count.service';
 import { SubRole } from '../core/models';
 import { SubScopeService } from '../core/scope.service';
 import { PREVIEW_ROLES, SubSessionService } from '../core/session.service';
@@ -60,6 +61,7 @@ export class SubShellComponent implements OnInit, OnDestroy {
     readonly sidebar: SidebarService,
     readonly theme: ThemeService,
     private readonly lookups: SubLookupsService,
+    readonly pending: PendingCountService,
     private readonly auth: AuthService,
     private readonly api: SubscriptionsApi,
     private readonly toast: ToastService,
@@ -81,6 +83,7 @@ export class SubShellComponent implements OnInit, OnDestroy {
         this.readSection();
         this.sidebar.setMobileOpen(false);
         this.setMore(false);
+        this.pending.refresh();
         if (this.isPhone) {
           window.scrollTo(0, 0);
         }
@@ -138,6 +141,7 @@ export class SubShellComponent implements OnInit, OnDestroy {
     this.buildNav();
     this.readTitle();
     this.readBack();
+    this.pending.refresh();
     if (!this.session.bootError) {
       this.loadReference();
     }

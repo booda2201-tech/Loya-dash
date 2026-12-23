@@ -4730,9 +4730,32 @@ sx-table.is-gallery[data-view='bold'] .sx-rec.is-ribbon:not(.is-quiet)::after {
     }
   }
 
-  .sx-quick-item:hover .sx-quick-icon {
+    .sx-quick-item:hover .sx-quick-icon {
     background: var(--primary);
     color: #fff;
+  }
+
+  .sx-flag {
+    position: absolute;
+    top: 0.7rem;
+    inset-inline-end: 0.75rem;
+    min-width: 1.45rem;
+    height: 1.45rem;
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    background: #e11d74;
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 3px var(--surface), 0 0 14px rgba(225, 29, 116, 0.55);
+  }
+
+  .sx-quick-item.has-flag {
+    border-color: color-mix(in srgb, #e11d74 55%, var(--line));
   }
 
   .sx-quick-item.is-primary {
