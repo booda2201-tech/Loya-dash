@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { AfterViewChecked, Component, ElementRef, EventEmitter, HostListener, Input, Output, ViewChild } from '@angular/core';
 import { BENEFIT_ICON, benefitValue, branchText, hoursText, remainingText, sharedRuleText, usageText, weekdayText } from '../core/benefits';
 import { I18nService } from '../core/i18n.service';
 import { httpsPreview } from '../core/marketing';
@@ -183,7 +183,7 @@ export class ContentCardComponent {
         </div>
       </div>
       <p class="sx-pb-none" *ngIf="!visible.length">{{ 'content.noMatch' | t }}</p>
-      <div class="sx-content-grid">
+      <div class="sx-content-grid" #grid>
         <sx-content-card
           *ngFor="let item of visible; trackBy: trackItem"
           [item]="item"
@@ -196,17 +196,53 @@ export class ContentCardComponent {
     </div>
   `,
 })
-export class ContentBrowserComponent {
+export class ContentBrowserComponent implements AfterViewChecked {
   @Input() items: ContentCardModel[] = [];
   @Input() branches: { id: string; name: Loc }[] = [];
   @Input() actionLabel = '';
   @Input() busy = false;
   @Output() use = new EventEmitter<PeriodBenefit>();
+  @ViewChild('grid') grid?: ElementRef<HTMLElement>;
   query = '';
   kind: 'all' | ContentKind = 'all';
   category = '';
+  private equalizeQueued = false;
 
   constructor(private readonly i18n: I18nService) {}
+
+  ngAfterViewChecked(): void {
+    this.queueEqualize();
+  }
+
+  @HostListener('window:resize')
+  onResize(): void {
+    this.queueEqualize();
+  }
+
+  private queueEqualize(): void {
+    if (this.equalizeQueued) return;
+    this.equalizeQueued = true;
+    requestAnimationFrame(() => {
+      this.equalizeQueued = false;
+      this.equalizeCards();
+    });
+  }
+
+  /** Every card in this grid takes the height of the tallest one. */
+  private equalizeCards(): void {
+    const root = this.grid?.nativeElement;
+    if (!root) return;
+    const cards = Array.from(root.querySelectorAll<HTMLElement>('.sx-offer-card'));
+    cards.forEach((card) => {
+      card.style.minHeight = '';
+    });
+    const tallest = cards.reduce((max, card) => Math.max(max, card.offsetHeight), 0);
+    if (!tallest) return;
+    const next = `${tallest}px`;
+    cards.forEach((card) => {
+      if (card.style.minHeight !== next) card.style.minHeight = next;
+    });
+  }
 
   get categories(): string[] {
     const names = new Set<string>();
