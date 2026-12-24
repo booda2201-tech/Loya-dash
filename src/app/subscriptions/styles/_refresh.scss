@@ -2194,6 +2194,22 @@ sx-image-preview.sx-rec-thumb {
     max-width: 46rem;
     margin-inline: auto;
   }
+
+  > .sx-scan {
+    max-width: var(--stage-max, 78rem);
+  }
+}
+
+.sx-scan .sx-content-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 0.9rem;
+  align-items: stretch;
+}
+
+@media (max-width: 640px) {
+  .sx-scan .sx-content-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .dark .sx-scan-page::before {

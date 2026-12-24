@@ -162,7 +162,7 @@ interface Banner {
                 <div><dt>{{ 'plans.duration' | t }}</dt><dd>{{ 'common.days' | t: { n: plan.durationDays } }}</dd></div>
               </ng-container>
             </dl>
-            <sx-plan-content *ngIf="!result.subscription && result.plan as plan" [plan]="plan" [branches]="branchChoices(result)"></sx-plan-content>
+            <sx-plan-content *ngIf="!result.subscription && !membershipOf(result).length && result.plan as plan" [plan]="plan" [branches]="branchChoices(result)"></sx-plan-content>
           </div>
 
           <footer class="sx-scan-actions" *ngIf="result.card">
