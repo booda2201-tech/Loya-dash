@@ -140,6 +140,7 @@ interface Banner {
               <div><dt>{{ 'subs.cardStatus' | t }}</dt><dd><sx-badge *ngIf="result.cardStatusKnown !== false" kind="card" [value]="card.status"></sx-badge><span *ngIf="result.cardStatusKnown === false">{{ 'scan.statusUnknown' | t }}</span></dd></div>
               <div><dt>{{ 'common.plan' | t }}</dt><dd>{{ result.plan?.name | loc }}<sx-badge *ngIf="result.plan?.status === 'inactive'" kind="plan" value="inactive"></sx-badge></dd></div>
               <div *ngIf="!result.subscription && result.customer?.name"><dt>{{ 'common.customer' | t }}</dt><dd>{{ result.customer?.name }}</dd></div>
+              <div *ngIf="!result.subscription && result.customer?.phone"><dt>{{ 'common.phone' | t }}</dt><dd><span dir="ltr" class="sx-num">{{ result.customer?.phone }}</span></dd></div>
               <div *ngIf="result.endsAt && !result.subscription?.endDate"><dt>{{ 'subs.end' | t }}</dt><dd>{{ result.endsAt | sdate }}</dd></div>
               <div *ngIf="result.remainingDays != null && !result.subscription"><dt>{{ 'subs.remaining' | t }}</dt><dd>{{ 'common.days' | t: { n: result.remainingDays } }}</dd></div>
               <div>

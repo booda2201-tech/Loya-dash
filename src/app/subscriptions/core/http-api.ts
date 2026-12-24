@@ -4728,7 +4728,7 @@ function scanResult(row: Rec, query: string, readOnly: boolean): ScanResult {
     card: cardPresent ? item : null,
     subscription: sub,
     plan: planSource ? plan(planSource) : id(row, 'subscriptionPlanId', 'planId') || text(row, 'planName', 'planNameAr') ? plan({ ...row, id: id(row, 'subscriptionPlanId', 'planId'), name: row['planName'], nameAr: row['planNameAr'], nameEn: row['planNameEn'] }) : null,
-    customer: obj(row['customer']) ? customer(obj(row['customer']) as Rec) : text(row, 'fullName', 'customerName') ? customer(row) : null,
+    customer: obj(row['customer']) ? customer(obj(row['customer']) as Rec) : text(row, 'fullName', 'customerName', 'phoneNumber') ? customer(row) : null,
     endsAt: text(row, 'endsAt', 'endDate'),
     cardStatusKnown: !!knownStatus,
     canRenew,
