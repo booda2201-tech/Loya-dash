@@ -207,15 +207,18 @@ export class ContentBrowserComponent implements AfterViewChecked {
   kind: 'all' | ContentKind = 'all';
   category = '';
   private equalizeQueued = false;
+  private equalizedFor = '';
 
   constructor(private readonly i18n: I18nService) {}
 
   ngAfterViewChecked(): void {
+    if (this.layoutSignature() === this.equalizedFor) return;
     this.queueEqualize();
   }
 
   @HostListener('window:resize')
   onResize(): void {
+    this.equalizedFor = '';
     this.queueEqualize();
   }
 
@@ -228,20 +231,43 @@ export class ContentBrowserComponent implements AfterViewChecked {
     });
   }
 
+  /** Scroll and other idle checks must not rewrite card heights, or the page jumps back up. */
+  private layoutSignature(): string {
+    const root = this.grid?.nativeElement;
+    if (!root) return '';
+    const cards = Array.from(root.querySelectorAll<HTMLElement>('.sx-offer-card'));
+    return `${window.innerWidth}|${cards.length}|${cards.map((card) => `${card.offsetWidth}:${card.textContent?.length ?? 0}:${card.querySelector('.sx-offer-details') ? 1 : 0}`).join(',')}`;
+  }
+
   /** Every card in this grid takes the height of the tallest one. */
   private equalizeCards(): void {
     const root = this.grid?.nativeElement;
     if (!root) return;
     const cards = Array.from(root.querySelectorAll<HTMLElement>('.sx-offer-card'));
+    const scroller = this.scrollParent(root);
+    const scrollTop = scroller.scrollTop;
     cards.forEach((card) => {
       card.style.minHeight = '';
     });
     const tallest = cards.reduce((max, card) => Math.max(max, card.offsetHeight), 0);
-    if (!tallest) return;
-    const next = `${tallest}px`;
-    cards.forEach((card) => {
-      if (card.style.minHeight !== next) card.style.minHeight = next;
-    });
+    if (tallest) {
+      const next = `${tallest}px`;
+      cards.forEach((card) => {
+        card.style.minHeight = next;
+      });
+    }
+    scroller.scrollTop = scrollTop;
+    this.equalizedFor = this.layoutSignature();
+  }
+
+  private scrollParent(start: HTMLElement): HTMLElement {
+    let node: HTMLElement | null = start.parentElement;
+    while (node) {
+      const overflow = getComputedStyle(node).overflowY;
+      if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight + 1) return node;
+      node = node.parentElement;
+    }
+    return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
   }
 
   get categories(): string[] {
